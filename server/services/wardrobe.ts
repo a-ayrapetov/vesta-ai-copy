@@ -3,6 +3,7 @@
  * Closet items are never shoppable — no productId / affiliateUrl.
  */
 
+import { createHash, randomUUID } from "crypto";
 import type { WardrobeItem } from "@shared/schema";
 import type { FashionOutfit } from "../../client/src/lib/types";
 import {
@@ -12,7 +13,8 @@ import {
 } from "./fashionIntent";
 
 const WARDROBE_CUES =
-  /\b(my wardrobe|my closet|what i (?:own|have)|from my wardrobe|in my wardrobe|pieces? i (?:own|have)|wardrobe item)\b/i;
+  // CHANGED: "what do I own" (the catalog's own example question, I1) was not covered
+  /\b(my wardrobe|my closet|what (?:do )?i (?:own|have)|do i (?:own|have)|from my wardrobe|in my wardrobe|pieces? i (?:own|have)|wardrobe item)\b/i;
 
 export function mentionsWardrobe(text: string): boolean {
   return WARDROBE_CUES.test(text);
@@ -115,6 +117,21 @@ export function formatWardrobeInventory(items: WardrobeItem[]): string {
       `${i + 1}. id=${item.id} "${item.title}" category=${item.category} tag=${item.tag}`
   );
   return `Wardrobe (user-owned, NOT for sale — never invent affiliate links for these):\n${lines.join("\n")}`;
+}
+
+/** Folder name for a session's uploads: a one-way hash, never the cookie value itself. */
+export function wardrobeOwnerDir(sessionId: string): string {
+  return createHash("sha256").update(sessionId).digest("hex").slice(0, 32);
+}
+
+/**
+ * Storage key for a new wardrobe upload. CHANGED: the folder used to be the
+ * session id, i.e. the secret in the vesta_sid cookie, so every wardrobe image
+ * URL (/uploads/wardrobe/<cookie value>/...) gave away the key to that
+ * shopper's cart, chats and wardrobe.
+ */
+export function wardrobeObjectKey(sessionId: string, ext: string): string {
+  return `wardrobe/${wardrobeOwnerDir(sessionId)}/${randomUUID()}.${ext}`;
 }
 
 /** Infer a garment category from a free-text title when the client omits one. */

@@ -7,13 +7,15 @@ Do not treat this process as production VTO until that path is wired.
 """
 
 from flask import Flask, request, jsonify
-from flask_cors import CORS
 import base64
 import io
+import os
 from PIL import Image
 
 app = Flask(__name__)
-CORS(app)
+# CHANGED: no CORS. Only the Node server calls this service; browsers never do.
+# Largest request body accepted: two base64 images plus JSON overhead.
+app.config['MAX_CONTENT_LENGTH'] = 30 * 1024 * 1024
 
 
 def base64_to_image(base64_string):
@@ -89,4 +91,12 @@ if __name__ == '__main__':
     print("Set VTO_PROVIDER=python to use this process.")
     print("Kolors local weights: docs/KOLORS.md")
     print("=" * 60)
-    app.run(host='0.0.0.0', port=8000, debug=True)
+    # CHANGED: the Flask debugger was always on and the service listened on every
+    # network interface. The debugger lets whoever can reach the port run code on
+    # this machine. It is now off unless FLASK_DEBUG=1, and the service listens on
+    # this machine only unless HOST says otherwise (the Dockerfile sets 0.0.0.0).
+    app.run(
+        host=os.environ.get('HOST', '127.0.0.1'),
+        port=int(os.environ.get('PORT', '8000')),
+        debug=os.environ.get('FLASK_DEBUG') == '1',
+    )

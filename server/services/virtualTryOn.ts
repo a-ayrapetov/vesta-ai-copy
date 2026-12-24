@@ -3,7 +3,19 @@
  * Never log user or product image payloads.
  */
 
+import { decodeBase64Image, inspectImage } from "./imageCheck";
+
 export type VtoMode = "overlay" | "hosted" | "python";
+
+/** The request itself is wrong (not an image); the message is safe to show the shopper. */
+export class TryOnInputError extends Error {}
+
+async function assertRealImage(value: string, what: string): Promise<void> {
+  const info = await inspectImage(decodeBase64Image(value));
+  if (!info) {
+    throw new TryOnInputError(`${what} must be a JPEG, PNG, GIF or WebP image.`);
+  }
+}
 
 export interface VirtualTryOnRequest {
   userPhoto: string;
@@ -252,6 +264,11 @@ export async function processVirtualTryOn(
   request: VirtualTryOnRequest
 ): Promise<VirtualTryOnResponse> {
   const mode = resolveVtoProvider();
+
+  // ADDED: decode both images before anything else. Bad input used to reach
+  // sharp or the paid hosted provider and come back as a 500 with a library error.
+  await assertRealImage(request.userPhoto, "Your photo");
+  await assertRealImage(request.productImage, "The garment image");
 
   try {
     if (mode === "hosted") {

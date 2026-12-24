@@ -150,7 +150,7 @@ npm run check   # typecheck
 npm test        # unit tests + the real API against Postgres (run npm run db:push first)
 ```
 
-CI runs both plus `eval:chat` on every push. Review notes and open items: [docs/REVIEW_2026-11-07.md](docs/REVIEW_2026-11-07.md).
+CI runs both plus `eval:chat` on every push. What was fixed and what is still open: [docs/REVIEW_2026-12-23.md](docs/REVIEW_2026-12-23.md) (latest) and [docs/REVIEW_2026-11-07.md](docs/REVIEW_2026-11-07.md).
 
 ## Conversation / prompt eval (manual)
 

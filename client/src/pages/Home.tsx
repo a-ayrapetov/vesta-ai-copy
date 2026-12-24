@@ -42,6 +42,7 @@ export default function Home() {
             <Button
               variant="ghost"
               size="icon"
+              aria-label="Close chat history"
               className="absolute top-2 right-2"
               onClick={() => setShowSidebar(false)}
             >
@@ -72,6 +73,7 @@ export default function Home() {
           <Button
             variant="outline"
             size="icon"
+              aria-label="Open chat history"
             className="fixed bottom-20 right-4 rounded-full h-12 w-12 shadow-md"
             onClick={() => setShowSidebar(true)}
           >

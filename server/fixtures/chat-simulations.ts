@@ -381,7 +381,6 @@ const PENDING_QUESTIONS: PendingQuestion[] = [
   { id: "H2", user: "what is your return policy", gap: "Merchant-specific; no data" },
   { id: "H3", user: "where is my order", gap: "No merchant-of-record" },
   { id: "H5", user: "do you earn commission on this", gap: "Disclosure exists in cart, not in chat" },
-  { id: "I1", user: "what do I own that is black", gap: "Router misreads 'what' as the accessory 'hat' (substring match) and asks a follow-up; see RISKS_AND_BACKLOG.md" },
   { id: "I2", user: "what am I missing in my wardrobe", gap: "Prose only; no gap analysis" },
   { id: "I3", user: "what should I buy to get more outfits from what I own", gap: "No gap-to-catalog retrieval" },
   { id: "I4", user: "rename my black tee to office tee", gap: "Wardrobe edits are UI-only" },
@@ -391,6 +390,45 @@ const PENDING_QUESTIONS: PendingQuestion[] = [
   { id: "K2", user: "gift ideas under $100 for her", gap: "Price filter" },
   { id: "L5", user: "que me pongo para una boda", gap: "English-only heuristics" },
 ];
+
+// Added with the 2026-12-23 review fixes (docs/REVIEW_2026-12-23.md)
+CHAT_SIMULATIONS.push(
+  {
+    name: "style-casual-navy-outfit",
+    questionIds: [],
+    status: "supported",
+    turns: [
+      {
+        user: "Suggest a casual navy outfit",
+        expect: { kind: "retrieve", intent: "style", outfitsMin: 1 },
+        hint: "a color named inside an outfit request is a filter, not a color question (colorIsTheQuestion in fashionIntent.ts)",
+      },
+    ],
+  },
+  {
+    name: "wardrobe-what-do-i-own-black",
+    questionIds: ["I1"],
+    status: "supported",
+    turns: [
+      {
+        user: "what do I own that is black",
+        wardrobe: [
+          closetItem(1, "Ankle boots", "shoes", ["black"]),
+          closetItem(2, "White linen shirt", "top", ["white"]),
+        ],
+        // The harness calls any turn without catalog cards "followUp"; what matters
+        // here is that 'what' is no longer read as a hat and the closet is shown.
+        expect: {
+          kind: "followUp",
+          intent: "general",
+          wardrobeMin: 1,
+          wardrobeNotShoppable: true,
+        },
+        hint: "whole-word garment matching in fashionIntent.ts; 'what do I own' in WARDROBE_CUES (wardrobe.ts)",
+      },
+    ],
+  }
+);
 
 for (const q of PENDING_QUESTIONS) {
   CHAT_SIMULATIONS.push({

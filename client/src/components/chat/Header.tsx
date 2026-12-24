@@ -47,7 +47,8 @@ export default function Header({ onClearChat, onToggleHistory, showingHistory }:
         )}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-9 w-9 rounded-full">
+            <Button variant="ghost" size="icon"
+              aria-label="Chat menu" className="h-9 w-9 rounded-full">
               <User className="h-5 w-5" />
             </Button>
           </DropdownMenuTrigger>

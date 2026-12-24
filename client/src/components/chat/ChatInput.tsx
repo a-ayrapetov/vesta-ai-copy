@@ -75,7 +75,8 @@ export default function ChatInput({ onSend, isLoading }: ChatInputProps) {
             <div className="max-w-[150px] truncate text-sm">{selectedImage.name}</div>
             <Button 
               variant="ghost" 
-              size="icon" 
+              size="icon"
+              aria-label="Remove attached image" 
               className="h-6 w-6 ml-1"
               onClick={removeSelectedImage}
             >
@@ -107,6 +108,7 @@ export default function ChatInput({ onSend, isLoading }: ChatInputProps) {
             type="button"
             variant="ghost"
             size="icon"
+              aria-label="Attach a photo"
             className="h-9 w-9 rounded-full flex items-center justify-center"
             onClick={triggerFileInput}
             disabled={isLoading}
@@ -119,6 +121,7 @@ export default function ChatInput({ onSend, isLoading }: ChatInputProps) {
           onClick={handleSend}
           disabled={isLoading || (!message.trim() && !selectedImage)}
           size="icon"
+              aria-label="Send message"
         >
           <Send className="h-4 w-4" />
         </Button>

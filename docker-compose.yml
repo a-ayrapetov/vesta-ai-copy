@@ -9,7 +9,8 @@ services:
       POSTGRES_DB: vesta_ai
     ports:
       # Host port is configurable so a local Postgres on 5432 does not block Compose
-      - "${POSTGRES_HOST_PORT:-5432}:5432"
+      # CHANGED: this machine only. The database password is the well-known "vesta".
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5432}:5432"
     volumes:
       - vesta_pg_data:/var/lib/postgresql/data
     healthcheck:
@@ -62,7 +63,7 @@ services:
     restart: unless-stopped
     profiles: ["vto"]
     ports:
-      - "8000:8000"
+      - "127.0.0.1:8000:8000"
     environment:
       FLASK_ENV: production
 

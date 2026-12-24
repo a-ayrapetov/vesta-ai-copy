@@ -12,6 +12,7 @@
     "test:watch": "vitest",
     "db:push": "drizzle-kit push",
     "catalog:ingest": "tsx server/scripts/ingestCatalog.ts",
+    "wardrobe:rehome": "tsx server/scripts/rehomeWardrobe.ts",
     "eval:retrieval": "tsx server/scripts/evalRetrieval.ts",
     "eval:chat": "tsx server/scripts/evalChat.ts",
     "eval:tryon": "tsx server/scripts/evalTryOn.ts",

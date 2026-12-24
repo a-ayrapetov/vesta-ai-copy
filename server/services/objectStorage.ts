@@ -20,6 +20,8 @@ export interface ObjectStorage {
   putObject(key: string, data: Buffer, contentType?: string): Promise<StoredObject>;
   /** Best-effort delete; missing keys are ignored. */
   deleteObject(key: string): Promise<void>;
+  /** Move an object to a new key. Returns false when the source does not exist. */
+  moveObject(fromKey: string, toKey: string): Promise<boolean>;
   getPublicUrl(key: string): string;
 }
 
@@ -54,6 +56,20 @@ class LocalObjectStorage implements ObjectStorage {
     }
   }
 
+  async moveObject(fromKey: string, toKey: string): Promise<boolean> {
+    const clean = (key: string) => key.replace(/^\/+/, "").replace(/\.\./g, "");
+    const from = path.join(this.root, clean(fromKey));
+    const to = path.join(this.root, clean(toKey));
+    try {
+      await fs.mkdir(path.dirname(to), { recursive: true });
+      await fs.rename(from, to);
+      return true;
+    } catch (err: any) {
+      if (err?.code === "ENOENT") return false;
+      throw err;
+    }
+  }
+
   getPublicUrl(key: string): string {
     const safeKey = key.replace(/^\/+/, "");
     return `/uploads/${safeKey}`;
@@ -77,6 +93,11 @@ class S3ObjectStorageStub implements ObjectStorage {
 
   async deleteObject(): Promise<void> {
     await this.ensureReady();
+  }
+
+  async moveObject(): Promise<boolean> {
+    await this.ensureReady();
+    throw new Error("unreachable");
   }
 
   getPublicUrl(key: string): string {

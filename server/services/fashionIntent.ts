@@ -50,6 +50,10 @@ const STRONG_COMBINE_CUES =
   /\b(combin|pair with|what (?:pants|skirt|bottom|shoe|bag)|outfit with|wear with|complete (?:the )?look|styl(?:e|ing) this)\b/i;
 const COLOR_CUES =
   /\b(color|colour|palette|navy|beige|pastel|monochrome|what colors?|colour.?match)\b/i;
+/** The shopper is asking about color itself, not naming a color they want. */
+const COLOR_QUESTION = /\b(colou?rs?|palette|monochrome|colou?r.?match)\b/i;
+/** An outfit is being asked for; a color named next to it is a filter, not the question. */
+const OUTFIT_ASK = /\b(outfits?|looks?|wear|clothes|clothing)\b/i;
 const STYLE_CUES =
   /\b(minimal|office|casual|formal|streetwear|boho|elegant|business|party|weekend|athletic|sporty|chic|vintage)\b/i;
 
@@ -117,6 +121,19 @@ export const COMBINE_TARGETS: Record<GarmentCategory, GarmentCategory[]> = {
   unknown: ["bottom", "shoes", "bag"],
 };
 
+const wordPatternCache = new Map<string, RegExp>();
+/** True when `word` (or its plural) appears in `lowerText` as a word of its own. */
+function wholeWordHit(lowerText: string, word: string): boolean {
+  let pattern = wordPatternCache.get(word);
+  if (!pattern) {
+    const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    // A hyphen ends a word, so "navy-blue" and "party-ready" still match
+    pattern = new RegExp(`(?:^|[^a-z])${escaped}(?:s|es)?(?![a-z])`);
+    wordPatternCache.set(word, pattern);
+  }
+  return pattern.test(lowerText);
+}
+
 export function detectAnchorCategory(text: string): GarmentCategory {
   const lower = text.toLowerCase();
   let best: GarmentCategory = "unknown";
@@ -128,7 +145,9 @@ export function detectAnchorCategory(text: string): GarmentCategory {
     if (cat === "unknown") continue;
     let score = 0;
     for (const w of words) {
-      if (lower.includes(w)) score += w.length > 4 ? 2 : 1;
+      // CHANGED: whole words only. Substring matching found "hat" in "what",
+      // "tee" in "meet", "top" in "stop" and "ring" in "spring".
+      if (wholeWordHit(lower, w)) score += w.length > 4 ? 2 : 1;
     }
     if (score > bestScore) {
       bestScore = score;
@@ -165,7 +184,8 @@ export function extractColorTerms(text: string): string[] {
     "silver",
   ];
   const lower = text.toLowerCase();
-  return palette.filter((c) => lower.includes(c));
+  // CHANGED: was substring matching ("red" in "tailored", "gold" in "golden")
+  return palette.filter((c) => wholeWordHit(lower, c));
 }
 
 export function extractStyleTags(text: string): string[] {
@@ -186,7 +206,8 @@ export function extractStyleTags(text: string): string[] {
     "vintage",
   ];
   const lower = text.toLowerCase();
-  return tags.filter((t) => lower.includes(t));
+  // CHANGED: was substring matching ("chic" in "Chicago", "party" in "partygoers")
+  return tags.filter((t) => wholeWordHit(lower, t));
 }
 
 const FEMININE_GARMENT_CUES =
@@ -317,11 +338,18 @@ export function detectIntentHeuristic(
   let intent: FashionIntent = "general";
   let rationale = "default general";
 
+  // CHANGED: COLOR_CUES lists three color names (navy, beige, pastel), so "a casual
+  // navy outfit" was a color question while "a casual black outfit" was a style
+  // request. A color named inside an outfit or style request is now a filter.
+  const colorIsTheQuestion =
+    COLOR_CUES.test(text) &&
+    (COLOR_QUESTION.test(text) || !(STYLE_CUES.test(text) || OUTFIT_ASK.test(text)));
+
   if (SIMILAR_CUES.test(text) || /\bsimilar\b/i.test(text)) {
     intent = "similar";
     rationale = "similar cue in text";
   } else if (COMBINE_CUES.test(text) || (hasImage && !SIMILAR_CUES.test(text))) {
-    if (COLOR_CUES.test(text) && !hasImage && !STRONG_COMBINE_CUES.test(text)) {
+    if (colorIsTheQuestion && !hasImage && !STRONG_COMBINE_CUES.test(text)) {
       intent = "color";
       rationale = "color cue without a strong combine ask";
     } else {
@@ -334,7 +362,7 @@ export function detectIntentHeuristic(
     // Named garment wins over party/navy style-or-color words
     intent = "browse";
     rationale = "named garment browse";
-  } else if (COLOR_CUES.test(text) && !hasImage) {
+  } else if (colorIsTheQuestion && !hasImage) {
     intent = "color";
     rationale = "color cue without image";
   } else if (STYLE_CUES.test(text)) {

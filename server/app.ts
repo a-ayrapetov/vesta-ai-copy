@@ -4,6 +4,7 @@ import path from "path";
 import { registerRoutes } from "./routes";
 import { log } from "./vite";
 import { anonymousSession } from "./middleware/session";
+import { errorHandler } from "./middleware/errorHandler";
 
 /**
  * Builds the API app (middleware, routes, error handler) without listening.
@@ -11,6 +12,15 @@ import { anonymousSession } from "./middleware/session";
  */
 export async function createApp(): Promise<{ app: Express; server: Server }> {
   const app = express();
+  // ADDED: behind a reverse proxy (nginx, a cloud load balancer) every visitor
+  // arrives from the proxy's address, so the per-address limits would treat all
+  // of them as one. TRUST_PROXY=1 (number of proxies in front) makes Express read
+  // the real address. Off by default: without a proxy, trusting the header would
+  // let a visitor fake an address and dodge the limits.
+  const trustProxy = (process.env.TRUST_PROXY || "").trim();
+  if (trustProxy) {
+    app.set("trust proxy", /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
+  }
   // CHANGED: 50mb -> 25mb. Fits two 10 MB base64 images (try-on) plus history;
   // per-field limits live in validation.ts.
   app.use(express.json({ limit: "25mb" }));
@@ -63,13 +73,7 @@ export async function createApp(): Promise<{ app: Express; server: Server }> {
 
   const server = await registerRoutes(app);
 
-  app.use((err: any, _req: Request, res: Response, _next: NextFunction) => {
-    const status = err.status || err.statusCode || 500;
-    const message = err.message || "Internal Server Error";
-
-    res.status(status).json({ message });
-    throw err;
-  });
+  app.use(errorHandler);
 
   return { app, server };
 }

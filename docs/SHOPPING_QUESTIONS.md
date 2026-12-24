@@ -103,7 +103,7 @@ Baseline code: `server/services/fashionIntent.ts` (intents `similar` / `combine`
 
 | ID | Question | Status | Notes / target |
 |----|----------|--------|----------------|
-| I1 | What do I own that is black? | P | Inventory is in the prompt, but the router reads "what" as the accessory "hat" and asks a follow-up (see Known router bug) |
+| I1 | What do I own that is black? | S | Closet pieces are shown and the inventory is in the prompt (router bug fixed 2026-12-23) |
 | I2 | What am I missing in my wardrobe? | P | Prose only |
 | I3 | What should I buy to get more outfits from what I own? | P | Needs gap-to-catalog retrieval |
 | I4 | Rename or remove a wardrobe item via chat | N | UI only |
@@ -146,6 +146,8 @@ Baseline code: `server/services/fashionIntent.ts` (intents `similar` / `combine`
 | Occasion / season | C1-C5 | Occasion and season tags in retrieval |
 
 ## Known router bug (found while building the M6 sims)
+
+**Fixed 2026-12-23** (whole-word matching; see [REVIEW_2026-12-23.md](REVIEW_2026-12-23.md)). The description below is kept for history.
 
 `detectAnchorCategory` in `server/services/fashionIntent.ts` matches category words with `String.includes`. The accessory word "hat" matches inside "what", so any question starting with "what" and naming no garment (for example "what size should I get", "what is your return policy", "what do I own that is black") is classified as `browse` on `accessory` and answered with the "Are you shopping for men or women?" follow-up. Short words like "tee", "top", "bag" have the same substring risk ("meet", "stop", "baggy"). Fix is word-boundary matching; deliberately not done in M6 (no behavior changes), tracked in [RISKS_AND_BACKLOG.md](RISKS_AND_BACKLOG.md).
 

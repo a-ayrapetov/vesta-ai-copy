@@ -6,7 +6,6 @@ export type WardrobeTag = 'casual' | 'business' | 'colorful' | 'festive' | 'othe
 
 export interface WardrobeItemDto {
   id: number;
-  sessionId: string;
   userId: number | null;
   title: string;
   imageKey: string;

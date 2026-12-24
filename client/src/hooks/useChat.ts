@@ -4,6 +4,7 @@ import { Message, ChatResponse } from '@/lib/types';
 import { nanoid } from 'nanoid';
 import { useToast } from '@/hooks/use-toast';
 import { LOCAL_USER_ID } from '@/lib/localUser';
+import { historyForRequest } from '@shared/chatHistory';
 
 export function useChat() {
   const [messages, setMessages] = useState<Message[]>([]);
@@ -123,7 +124,8 @@ export function useChat() {
       // Prepare request data
       const requestData: any = {
         message: content || "Please analyze this image and provide styling advice",
-        history: messages
+        // CHANGED: text only, last 40. Earlier photos are not re-uploaded.
+        history: historyForRequest(messages)
       };
 
       // Add image data if present

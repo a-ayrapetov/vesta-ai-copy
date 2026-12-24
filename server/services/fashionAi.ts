@@ -17,17 +17,80 @@ import {
 import type { FashionOutfit } from "../../client/src/lib/types";
 import type { MatchQuality } from "./deepFashion";
 
+/** A real key, not empty and not the placeholder from .env.example. */
+function claudeKeyConfigured(): boolean {
+  const key = (process.env.ANTHROPIC_API_KEY || "").trim();
+  return key.length > 0 && key !== "your_anthropic_api_key";
+}
+
 const anthropic = new Anthropic({ 
   apiKey: process.env.ANTHROPIC_API_KEY || "" 
 });
 
-let useLocalDataFallback = false;
+/**
+ * CHANGED: this was `useLocalDataFallback = true`, set on the first 429 and never
+ * cleared, so one busy minute (or one rate limit) moved every shopper to the
+ * rule-based answers until the server was restarted. It is now a time: chat
+ * skips Claude until then and tries again afterwards.
+ */
+let skipClaudeUntil = 0;
+const RATE_LIMIT_WAIT_MS = 60_000;
+const MAX_RATE_LIMIT_WAIT_MS = 5 * 60_000;
+const BAD_KEY_WAIT_MS = 5 * 60_000;
 
-function prepareConversationHistory(history: Message[]) {
-  return history.map(msg => ({
-    role: msg.role,
-    content: msg.content
-  }));
+function claudeAvailable(): boolean {
+  return claudeKeyConfigured() && Date.now() >= skipClaudeUntil;
+}
+
+/** After a failed call: how long to leave Claude alone, if at all. */
+function noteClaudeFailure(error: any): void {
+  const status = error?.status;
+  if (status === 429 || error?.error?.type === "insufficient_quota") {
+    // The SDK gives response headers as a Headers object; older versions, a plain object
+    const headers = error?.headers;
+    const retryAfter = Number(
+      typeof headers?.get === "function" ? headers.get("retry-after") : headers?.["retry-after"]
+    );
+    const wait = Number.isFinite(retryAfter) && retryAfter > 0
+      ? Math.min(retryAfter * 1000, MAX_RATE_LIMIT_WAIT_MS)
+      : RATE_LIMIT_WAIT_MS;
+    skipClaudeUntil = Date.now() + wait;
+    console.log(`Claude API rate limit or quota: rule-based answers for ${Math.round(wait / 1000)}s`);
+  } else if (status === 401 || status === 403) {
+    skipClaudeUntil = Date.now() + BAD_KEY_WAIT_MS;
+    console.error("Claude API rejected the key (check ANTHROPIC_API_KEY): rule-based answers for 5 minutes");
+  } else {
+    console.log("Claude API error, using the rule-based answer for this request");
+  }
+}
+
+export const MAX_HISTORY_MESSAGES = 20;
+export const MAX_HISTORY_MESSAGE_CHARS = 8000;
+
+/**
+ * History as Claude should see it. CHANGED: it was passed through as sent, which
+ * - began with the app's own welcome line (role "assistant"); the Messages API
+ *   expects a conversation to open with a user turn,
+ * - had no bound on how many messages or how long each was (cost per request).
+ * Now: text only, empty messages dropped, the last 20, 8000 characters each,
+ * and never starting with an assistant message.
+ */
+export function prepareConversationHistory(
+  history: Message[]
+): { role: "user" | "assistant"; content: string }[] {
+  const turns = history
+    .map((msg) => ({ role: msg.role, content: (msg.content || "").trim() }))
+    .filter((msg) => msg.content.length > 0)
+    .map((msg) => ({
+      role: msg.role,
+      content:
+        msg.content.length > MAX_HISTORY_MESSAGE_CHARS
+          ? msg.content.slice(0, MAX_HISTORY_MESSAGE_CHARS)
+          : msg.content,
+    }))
+    .slice(-MAX_HISTORY_MESSAGES);
+  const firstUser = turns.findIndex((msg) => msg.role === "user");
+  return firstUser === -1 ? [] : turns.slice(firstUser);
 }
 
 const INTENT_APPENDIX: Record<FashionQueryPlan["intent"], string> = {
@@ -256,7 +319,9 @@ export async function generateFashionResponse(
   const retrievalPlan = buildRetrievalPlan(userMessage, hasImage, priorUserTexts);
   const wardrobeInventory = formatWardrobeInventory(wardrobe);
 
-  if (useLocalDataFallback) {
+  // CHANGED: also covers "no key set", which used to call the API and log a stack
+  // trace on every message
+  if (!claudeAvailable()) {
     const localResponse = await generateLocalFashionResponse(
       userMessage,
       hasImage,
@@ -413,16 +478,11 @@ export async function generateFashionResponse(
       responseType: "text",
     };
   } catch (error: any) {
-    console.error("Error generating fashion response:", error);
-
-    if (error?.status === 429 || error?.error?.type === "insufficient_quota") {
-      console.log("Anthropic API quota exceeded, switching to local data mode");
-      useLocalDataFallback = true;
-    } else {
-      console.log(
-        "Anthropic API error, using local DeepFashion fallback for this request"
-      );
-    }
+    // One line, not the whole error object: the request can hold the shopper's photo
+    console.error(
+      `Error generating fashion response: status=${error?.status ?? "n/a"} ${error?.message ?? error}`
+    );
+    noteClaudeFailure(error);
 
     const localResponse = await generateLocalFashionResponse(
       userMessage,

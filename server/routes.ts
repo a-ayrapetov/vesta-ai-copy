@@ -4,40 +4,43 @@ import { storage } from "./storage";
 import { z } from "zod";
 import { messageSchema } from "@shared/schema";
 import { generateFashionResponse } from "./services/fashionAi";
-import { processVirtualTryOn, resolveVtoProvider, hostedVtoConfigured } from "./services/virtualTryOn";
+import {
+  processVirtualTryOn,
+  resolveVtoProvider,
+  hostedVtoConfigured,
+  TryOnInputError,
+} from "./services/virtualTryOn";
 import { getDeepFashionRecommendations, getDeepFashionOutfits } from "./services/deepFashion";
-import { chatRequestSchema } from "./validation";
+import { chatRequestSchema, imageDataSchema, parseLimit, sanitizeClickSource } from "./validation";
+import { decodeBase64Image, inspectImage } from "./services/imageCheck";
 import { createRateLimiter } from "./middleware/rateLimit";
 import { isSafeHttpUrl } from "@shared/safeUrl";
 import { objectStorage } from "./services/objectStorage";
-import { inferCategoryFromTitle } from "./services/wardrobe";
-import { randomUUID } from "crypto";
+import { inferCategoryFromTitle, wardrobeObjectKey } from "./services/wardrobe";
 
 const WARDROBE_TAGS = ["casual", "business", "colorful", "festive", "other"] as const;
 
-function decodeDataUrl(imageData: string): { buffer: Buffer; contentType: string; ext: string } {
-  let contentType = "image/jpeg";
-  let base64 = imageData.trim();
-  const comma = base64.indexOf(",");
-  if (base64.startsWith("data:") && comma !== -1) {
-    const header = base64.slice(0, comma);
-    base64 = base64.slice(comma + 1);
-    const match = header.match(/data:([^;]+)/);
-    if (match) contentType = match[1];
-  }
-  const ext =
-    contentType.includes("png")
-      ? "png"
-      : contentType.includes("webp")
-        ? "webp"
-        : contentType.includes("gif")
-          ? "gif"
-          : "jpg";
-  return { buffer: Buffer.from(base64.replace(/\s/g, ""), "base64"), contentType, ext };
+
+/**
+ * ADDED: rows carry `sessionId`, which is the value of the HttpOnly vesta_sid
+ * cookie. Sending it back in JSON handed the cookie to page scripts, the one
+ * thing HttpOnly exists to prevent. Every row leaves through this.
+ */
+function withoutSession<T extends { sessionId?: unknown }>(row: T): Omit<T, "sessionId"> {
+  const { sessionId: _secret, ...rest } = row;
+  return rest;
 }
 
 export async function registerRoutes(app: Express): Promise<Server> {
   // ADDED: requests per minute per client IP on /api/chat. EDIT via CHAT_RATE_LIMIT_PER_MIN.
+  // ADDED: try-ons per minute per client IP. EDIT via VTO_RATE_LIMIT_PER_MIN.
+  const tryOnLimiter = createRateLimiter({
+    windowMs: 60_000,
+    max: Number(process.env.VTO_RATE_LIMIT_PER_MIN) || 10,
+  });
+  // ADDED: wardrobe items one browser may keep. EDIT via WARDROBE_MAX_ITEMS.
+  const wardrobeMaxItems = Number(process.env.WARDROBE_MAX_ITEMS) || 200;
+
   const chatLimiter = createRateLimiter({
     windowMs: 60_000,
     max: Number(process.env.CHAT_RATE_LIMIT_PER_MIN) || 20,
@@ -136,7 +139,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ message: 'Chat history not found' });
       }
       
-      return res.json(chatHistory);
+      return res.json(withoutSession(chatHistory));
     } catch (error) {
       console.error('Error retrieving chat history:', error);
       return res.status(500).json({ message: 'Error retrieving chat history' });
@@ -155,7 +158,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const chatHistories = await storage.getChatHistoriesForSession(req.sessionId);
       
-      return res.json(chatHistories);
+      return res.json(chatHistories.map(withoutSession));
     } catch (error) {
       console.error('Error retrieving chat histories:', error);
       return res.status(500).json({ message: 'Error retrieving chat histories' });
@@ -189,7 +192,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       return res.json({ 
         success: true,
-        chatHistory: updatedHistory 
+        chatHistory: withoutSession(updatedHistory)
       });
     } catch (error) {
       console.error('Error updating chat history:', error);
@@ -203,13 +206,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Virtual try-on endpoint
   app.post('/api/virtual-try-on', async (req, res) => {
     try {
+      // CHANGED: same size and type limits as chat images (was any string up to
+      // the 25 MB body limit), and a per-address throttle: in hosted mode every
+      // call is billed by the try-on provider.
       const requestSchema = z.object({
-        userPhoto: z.string(), // Base64 encoded image
-        productImage: z.string(), // Base64 encoded image
-        productName: z.string().optional(),
+        userPhoto: imageDataSchema,
+        productImage: imageDataSchema,
+        productName: z.string().trim().max(200).optional(),
       });
 
       const validatedData = requestSchema.parse(req.body);
+
+      const limit = tryOnLimiter.hit(req.ip || 'unknown');
+      if (!limit.allowed) {
+        res.setHeader('Retry-After', String(limit.retryAfterSec));
+        return res.status(429).json({
+          message: `Too many try-ons. Try again in ${limit.retryAfterSec} seconds.`,
+        });
+      }
       
       // Process virtual try-on
       const result = await processVirtualTryOn({
@@ -220,10 +234,15 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       return res.json(result);
     } catch (error) {
-      console.error('Error processing virtual try-on:', error);
       if (error instanceof z.ZodError) {
-        return res.status(400).json({ message: 'Invalid request data', errors: error.errors });
+        const reason = error.errors[0]?.message || 'Invalid request data';
+        return res.status(400).json({ message: reason, errors: error.errors });
       }
+      if (error instanceof TryOnInputError) {
+        return res.status(400).json({ message: error.message });
+      }
+      // Message only: the error object can carry the request, which holds photos
+      console.error('Error processing virtual try-on:', error instanceof Error ? error.message : error);
       return res.status(500).json({ 
         message: error instanceof Error ? error.message : 'Error processing virtual try-on' 
       });
@@ -234,7 +253,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get('/api/recommendations', async (req, res) => {
     try {
       const query = req.query.query as string | undefined;
-      const limit = parseInt(req.query.limit as string) || 12;
+      const limit = parseLimit(req.query.limit, 12, 48); // CHANGED: was unbounded
       
       let outfits;
       if (query) {
@@ -265,7 +284,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get('/api/wardrobe', async (req, res) => {
     try {
       const items = await storage.listWardrobeItems(req.sessionId);
-      return res.json({ success: true, items });
+      return res.json({ success: true, items: items.map(withoutSession) });
     } catch (error) {
       console.error('Error listing wardrobe:', error);
       return res.status(500).json({ message: 'Error listing wardrobe' });
@@ -284,20 +303,31 @@ export async function registerRoutes(app: Express): Promise<Server> {
         })
         .parse(req.body);
 
-      const { buffer, contentType, ext } = decodeDataUrl(body.imageData);
-      if (!contentType.startsWith('image/')) {
-        return res.status(400).json({ message: 'Only image uploads are supported' });
-      }
+      const buffer = decodeBase64Image(body.imageData);
       if (buffer.length < 32) {
         return res.status(400).json({ message: 'Image data is empty or invalid' });
       }
       if (buffer.length > 12 * 1024 * 1024) {
         return res.status(400).json({ message: 'Image too large (max 12MB)' });
       }
+      // CHANGED: the type used to be whatever the upload said it was ("data:image/..."),
+      // so any file could be stored and served from /uploads. The bytes are now
+      // decoded; the stored extension and type come from what the file really is.
+      const image = await inspectImage(buffer);
+      if (!image) {
+        return res.status(400).json({ message: 'Please upload a JPEG, PNG, GIF or WebP photo' });
+      }
+      // ADDED: a ceiling, so one browser cannot fill the disk
+      if ((await storage.countWardrobeItems(req.sessionId)) >= wardrobeMaxItems) {
+        return res.status(400).json({
+          message: `Your wardrobe is full (${wardrobeMaxItems} items). Remove one to add another.`,
+        });
+      }
 
       await objectStorage.ensureReady();
-      const key = `wardrobe/${req.sessionId}/${randomUUID()}.${ext}`;
-      const stored = await objectStorage.putObject(key, buffer, contentType);
+      // CHANGED: folder is a hash of the session, not the session cookie value itself
+      const key = wardrobeObjectKey(req.sessionId, image.ext);
+      const stored = await objectStorage.putObject(key, buffer, image.contentType);
 
       const title = body.title || `Wardrobe item`;
       const category =
@@ -318,7 +348,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           colors: body.colors || [],
         });
 
-        return res.status(201).json({ success: true, item });
+        return res.status(201).json({ success: true, item: withoutSession(item) });
       } catch (dbError) {
         // Avoid orphan files when the DB insert fails after putObject
         try {
@@ -366,7 +396,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
       if (!updated) {
         return res.status(404).json({ message: 'Wardrobe item not found' });
       }
-      return res.json({ success: true, item: updated });
+      return res.json({ success: true, item: withoutSession(updated) });
     } catch (error) {
       if (error instanceof z.ZodError) {
         return res.status(400).json({ message: 'Invalid wardrobe update', errors: error.errors });
@@ -393,7 +423,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         // Row is already gone; log orphan file for ops rather than failing the client
         console.error('Error deleting wardrobe image file:', cleanupError);
       }
-      return res.json({ success: true, item: removed });
+      return res.json({ success: true, item: withoutSession(removed) });
     } catch (error) {
       console.error('Error deleting wardrobe item:', error);
       return res.status(500).json({ message: 'Error deleting wardrobe item' });
@@ -627,7 +657,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(422).json({ message: 'This product link is unavailable' });
       }
 
-      const source = typeof req.query.source === 'string' ? req.query.source : 'unknown';
+      const source = sanitizeClickSource(req.query.source); // CHANGED: was stored as sent, any length
       try {
         await storage.logProductClick(product.id, req.sessionId, source);
       } catch (logError) {

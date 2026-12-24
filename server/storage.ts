@@ -66,6 +66,7 @@ export interface IStorage {
   ): Promise<void>;
 
   listWardrobeItems(sessionId: string): Promise<WardrobeItem[]>;
+  countWardrobeItems(sessionId: string): Promise<number>;
   getWardrobeItem(sessionId: string, id: number): Promise<WardrobeItem | undefined>;
   createWardrobeItem(item: InsertWardrobeItem): Promise<WardrobeItem>;
   updateWardrobeItem(
@@ -195,14 +196,17 @@ export class DatabaseStorage implements IStorage {
     const limit = Math.min(Math.max(query.limit ?? 24, 1), 100);
     const offset = Math.max(query.offset ?? 0, 0);
 
+    // CHANGED: no ORDER BY meant Postgres could return rows in any order (an
+    // updated row moves), so paging with limit/offset could skip or repeat products
     const q = db.select().from(products);
     if (filters.length > 0) {
       return q
         .where(and(...filters))
+        .orderBy(products.id)
         .limit(limit)
         .offset(offset);
     }
-    return q.limit(limit).offset(offset);
+    return q.orderBy(products.id).limit(limit).offset(offset);
   }
 
   async countProducts(query: CatalogQuery = {}): Promise<number> {
@@ -372,6 +376,14 @@ export class DatabaseStorage implements IStorage {
     source: string
   ): Promise<void> {
     await db.insert(productClicks).values({ productId, sessionId, source });
+  }
+
+  async countWardrobeItems(sessionId: string): Promise<number> {
+    const [row] = await db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(wardrobeItems)
+      .where(eq(wardrobeItems.sessionId, sessionId));
+    return row?.count ?? 0;
   }
 
   async listWardrobeItems(sessionId: string): Promise<WardrobeItem[]> {
