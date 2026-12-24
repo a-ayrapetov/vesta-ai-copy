@@ -1,0 +1,80 @@
+import { useEffect, useRef, useState } from "react";
+import type { Item } from "../shared/types";
+import { api, money } from "./api";
+import { Icon } from "./icons";
+import { useSaved } from "./Saved.context";
+import { TryOn } from "./TryOn";
+
+export function Sheet({ item, onItem, onClose }: { item: Item; onItem: (item: Item) => void; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  const saved = useSaved();
+  const [trying, setTrying] = useState(false);
+  const [similar, setSimilar] = useState<Item[] | "loading" | null>(null);
+  const [problem, setProblem] = useState("");
+
+  useEffect(() => dialog.current!.showModal(), []);
+  useEffect(() => {
+    setTrying(false);
+    setSimilar(null);
+    setProblem("");
+    dialog.current!.scrollTop = 0;
+  }, [item.id]);
+
+  const findSimilar = async () => {
+    setSimilar("loading");
+    setProblem("");
+    try {
+      setSimilar(await api<Item[]>("POST", "similar", { gid: item.gid }));
+    } catch (e) {
+      setSimilar(null);
+      setProblem((e as Error).message);
+    }
+  };
+
+  return (
+    <dialog ref={dialog} className="sheet" aria-labelledby="sheet-name" onClose={onClose} onClick={(e) => e.target === dialog.current && dialog.current!.close()}>
+      <div className="sheet-in">
+        <button className="round sheet-close" aria-label="Close" onClick={() => dialog.current!.close()}><Icon name="close" /></button>
+        {trying ? (
+          <TryOn item={item} onBack={() => setTrying(false)} />
+        ) : (
+          <>
+            <div className="gallery" tabIndex={0} aria-label="Photos">
+              {item.images.map((src, i) => <img key={src} src={src} alt={i === 0 ? item.name : `${item.name}, photo ${i + 1}`} />)}
+            </div>
+            <div className="sheet-text">
+              <h2 id="sheet-name">{item.name}</h2>
+              <p className="sheet-price">{item.priceCents !== undefined && <span className="price">{money(item.priceCents)}</span>} at {item.store}</p>
+              {item.fitNote && <p className="fit-note">{item.fitNote}</p>}
+              <div className="actions">
+                <a className="button main" href={item.url} target="_blank" rel="noopener noreferrer">Buy at {item.store}</a>
+                <button className="button" aria-pressed={saved.has(item.id)} onClick={() => saved.toggle(item)}>{saved.has(item.id) ? "Saved" : "Save"}</button>
+                <button className="button" onClick={() => setTrying(true)}>Hold it up to me</button>
+                {item.gid && <button className="button" onClick={findSimilar} disabled={similar === "loading"}>{similar === "loading" ? "Looking" : "More like this"}</button>}
+              </div>
+              {problem && <p role="alert" className="problem">{problem}</p>}
+              {item.sizes.length > 0 && <p><strong>Sizes listed:</strong> {item.sizes.join(", ")}. Check the store for what's in stock.</p>}
+              {item.rating && <p>Rated {item.rating.value} out of 5 by {item.rating.count} {item.rating.count === 1 ? "buyer" : "buyers"}.</p>}
+              {item.about && <p className="about">{item.about}{item.about.length >= 400 ? "..." : ""}</p>}
+            </div>
+            {Array.isArray(similar) && (
+              <section className="similar">
+                <h3>{similar.length ? "More like this" : "Nothing close enough turned up"}</h3>
+                <ul>
+                  {similar.map((s) => (
+                    <li key={s.id}>
+                      <button onClick={() => onItem(s)}>
+                        <span className="card-photo"><img src={s.image} alt="" loading="lazy" />{s.priceCents !== undefined && <span className="price">{money(s.priceCents)}</span>}</span>
+                        <span className="card-name">{s.name}</span>
+                      </button>
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            )}
+          </>
+        )}
+      </div>
+    </dialog>
+  );
+}

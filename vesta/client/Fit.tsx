@@ -1,0 +1,177 @@
+import { useEffect, useRef, useState } from "react";
+import { BODY_SHAPES, SHAPE_LABELS, type BodyProfileInput, type BodyShape, type FitPreference, type ProfileAudience } from "../shared/bodyProfile";
+import { PhotoMeasureError } from "../shared/photoMeasure";
+import type { Rail as RailData } from "../shared/types";
+import type { FitView } from "../worker/data";
+import { api } from "./api";
+import { EmptyRail, Rail } from "./Rail";
+
+type Unit = "cm" | "in";
+const IN = 2.54;
+const TAPES = [
+  { key: "height", label: "Height", min: 130, max: 215, start: 170, how: "Without shoes" },
+  { key: "bust", label: "Bust or chest", min: 65, max: 150, start: 95, how: "Around the fullest part" },
+  { key: "waist", label: "Waist", min: 50, max: 150, start: 78, how: "Around the narrowest part" },
+  { key: "hips", label: "Hips", min: 65, max: 160, start: 100, how: "Around the fullest part" },
+] as const;
+type Key = (typeof TAPES)[number]["key"];
+type Numbers = Partial<Record<Key, number>>;
+
+const shown = (cm: number, unit: Unit) => String(Math.round((unit === "cm" ? cm : cm / IN) * 2) / 2);
+const feet = (cm: number) => { const inches = Math.round(cm / IN); return `${Math.floor(inches / 12)}'${inches % 12}"`; };
+
+/** A number you can type, or pull along the tape. */
+function Tape({ tape, unit, value, onChange }: { tape: (typeof TAPES)[number]; unit: Unit; value?: number; onChange: (cm?: number) => void }) {
+  const [text, setText] = useState(value === undefined ? "" : shown(value, unit));
+  const typing = useRef(false);
+  useEffect(() => { if (!typing.current) setText(value === undefined ? "" : shown(value, unit)); }, [value, unit]);
+  const type = (next: string) => {
+    setText(next);
+    const n = parseFloat(next.replace(",", "."));
+    onChange(Number.isFinite(n) && n > 0 ? (unit === "cm" ? n : n * IN) : undefined);
+  };
+  return (
+    <div className="tape">
+      <label htmlFor={tape.key}>{tape.label} <span className="quiet">{tape.how}</span></label>
+      <span className="tape-number">
+        <input id={tape.key} inputMode="decimal" value={text} placeholder="?" onFocus={() => (typing.current = true)} onBlur={() => { typing.current = false; }} onChange={(e) => type(e.target.value)} />
+        {unit}{tape.key === "height" && unit === "in" && value ? ` (${feet(value)})` : ""}
+      </span>
+      <input type="range" aria-label={`${tape.label}, tape`} aria-valuetext={value === undefined ? "not set" : `${shown(value, unit)} ${unit}`} className={value === undefined ? "unset" : ""} min={tape.min} max={tape.max} step={unit === "cm" ? 1 : IN / 2} value={value ?? tape.start} onChange={(e) => { typing.current = false; onChange(+e.target.value); }} />
+    </div>
+  );
+}
+
+function Choice<T extends string>({ legend, value, options, onChange }: { legend: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
+  return (
+    <fieldset className="choice">
+      <legend>{legend}</legend>
+      {options.map(([v, label]) => <label key={v}><input type="radio" name={legend} checked={value === v} onChange={() => onChange(v)} /><span>{label}</span></label>)}
+    </fieldset>
+  );
+}
+
+export function Fit() {
+  const [saved, setSaved] = useState<FitView | null>(null);
+  const [unit, setUnit] = useState<Unit>(() => (navigator.language === "en-US" ? "in" : "cm"));
+  const [audience, setAudience] = useState<ProfileAudience>("any");
+  const [numbers, setNumbers] = useState<Numbers>({});
+  const [preference, setPreference] = useState<FitPreference>("regular");
+  const [shape, setShape] = useState<BodyShape | "">("");
+  const [picks, setPicks] = useState<RailData[] | null>(null);
+  const [reading, setReading] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [note, setNote] = useState("");
+  const [problem, setProblem] = useState("");
+  const result = useRef<HTMLElement>(null);
+
+  const show = (view: FitView | null) => {
+    setSaved(view);
+    if (!view) return;
+    setPicks(null);
+    api<RailData[]>("GET", "picks").then(setPicks, (e: Error) => { setPicks([]); setProblem(e.message); });
+  };
+  useEffect(() => {
+    api<FitView | null>("GET", "fit").then((view) => {
+      if (!view) return;
+      setAudience(view.audience ?? "any");
+      setNumbers({ height: view.heightCm ?? undefined, ...view.measurements });
+      setPreference(view.fitPreference ?? "regular");
+      setShape(view.shape ?? "");
+      show(view);
+    }, (e: Error) => setProblem(e.message));
+  }, []);
+
+  const save = async () => {
+    setSaving(true);
+    setProblem("");
+    const { height, bust, waist, hips } = numbers;
+    const round = (n?: number) => (n === undefined ? undefined : Math.round(n * 10) / 10);
+    const profile: BodyProfileInput = {
+      audience, shape: shape || null, heightCm: round(height) ?? null, fitPreference: preference,
+      measurements: Object.fromEntries(Object.entries({ bust: round(bust), waist: round(waist), hips: round(hips) }).filter(([, v]) => v !== undefined)),
+    };
+    try {
+      show(await api<FitView>("PUT", "fit", profile));
+      setNote("");
+      requestAnimationFrame(() => result.current?.scrollIntoView({ block: "start" }));
+    } catch (e) {
+      setProblem((e as Error).message);
+    }
+    setSaving(false);
+  };
+
+  const readPhoto = async (file?: File) => {
+    if (!file) return;
+    setProblem("");
+    setNote("");
+    setReading(true);
+    try {
+      const { measureBodyPhoto } = await import("./bodyPhoto");
+      const m = await measureBodyPhoto(file, numbers.height!, audience);
+      setNumbers((old) => ({ ...old, bust: m.bust, waist: m.waist, hips: m.hips }));
+      setShape("");
+      setNote(`These come from your photo. ${m.note}`);
+    } catch (e) {
+      console.error("Body photo:", e);
+      setProblem(e instanceof PhotoMeasureError ? e.message : "This browser could not read that photo. Try a JPEG or PNG, or use a tape measure.");
+    }
+    setReading(false);
+  };
+
+  const forget = async () => {
+    if (!confirm("Delete your fit, closet, saved items and chats? This can't be undone.")) return;
+    try {
+      await api("DELETE", "me");
+      location.assign("/");
+    } catch (e) {
+      setProblem((e as Error).message);
+    }
+  };
+
+  const enoughForPhoto = numbers.height !== undefined && numbers.height >= 120 && numbers.height <= 230;
+  return (
+    <div className="page fit">
+      <h1>My fit</h1>
+      <p className="lead">Give me your numbers once. I'll pick cuts that work on you, here and every time you ask.</p>
+      <form onSubmit={(e) => { e.preventDefault(); void save(); }}>
+        <Choice legend="I shop for" value={audience} options={[["feminine", "Women's"], ["masculine", "Men's"], ["any", "Both"]]} onChange={setAudience} />
+        <Choice legend="Measure in" value={unit} options={[["cm", "Centimetres"], ["in", "Inches"]]} onChange={setUnit} />
+        <Tape tape={TAPES[0]} unit={unit} value={numbers.height} onChange={(height) => setNumbers({ ...numbers, height })} />
+
+        <div className="from-photo">
+          <h2>No tape measure? Use a photo</h2>
+          <p>One person, head to feet, facing the camera, fitted clothes, arms a little away from your sides, nothing in your hands. The photo is read on this device and is never uploaded.</p>
+          <label className="button" aria-disabled={!enoughForPhoto || reading}>
+            {reading ? "Reading your photo" : "Read my photo"}
+            <input type="file" accept="image/*" className="unseen" disabled={!enoughForPhoto || reading} onChange={(e) => { void readPhoto(e.target.files?.[0]); e.target.value = ""; }} />
+          </label>
+          {!enoughForPhoto && <p className="quiet">Set your height first. The photo is measured against it.</p>}
+        </div>
+        {note && <p role="status" className="note">{note}</p>}
+        {problem && <p role="alert" className="problem">{problem}</p>}
+
+        {TAPES.slice(1).map((tape) => <Tape key={tape.key} tape={tape} unit={unit} value={numbers[tape.key]} onChange={(v) => setNumbers({ ...numbers, [tape.key]: v })} />)}
+        <Choice legend="I like my clothes" value={preference} options={[["fitted", "Close"], ["regular", "Regular"], ["relaxed", "Loose"]]} onChange={setPreference} />
+        <label className="shape">Body shape
+          <select value={shape} onChange={(e) => setShape(e.target.value as BodyShape | "")}>
+            <option value="">Work it out from my numbers</option>
+            {BODY_SHAPES.map((s) => <option key={s} value={s}>{SHAPE_LABELS[s]}</option>)}
+          </select>
+        </label>
+        <button className="button main" disabled={saving}>{saving ? "Saving" : "Save my fit"}</button>
+      </form>
+
+      {saved && (
+        <section className="result" ref={result}>
+          <h2>{saved.shapeLabel ?? "Add bust or chest, waist and hips to see your shape"}</h2>
+          {saved.shapeSummary && <p className="lead">{saved.shapeSummary}</p>}
+          {saved.advice.length > 0 && <ul className="advice">{saved.advice.map((line) => <li key={line}>{line}</li>)}</ul>}
+          {picks === null && saved.shapeLabel && <EmptyRail />}
+          {picks?.map((rail) => <Rail key={rail.label} {...rail} />)}
+        </section>
+      )}
+      <p className="forget"><button className="link" onClick={forget}>Delete everything Vesta knows about me</button></p>
+    </div>
+  );
+}

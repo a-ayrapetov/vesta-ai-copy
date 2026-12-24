@@ -1,0 +1,82 @@
+/**
+ * Who is asking. Two separate checks:
+ *  - the lock: the link's key (or the password form) lets a person in at all;
+ *  - the visitor: a signed cookie the server hands out. A made-up cookie is refused,
+ *    and the database only ever sees a one-way hash of it.
+ */
+import type { Env } from "./env";
+import { HttpError } from "./env";
+
+const DAYS_90 = 60 * 60 * 24 * 90;
+const YEAR = 60 * 60 * 24 * 365;
+const encoder = new TextEncoder();
+const hex = (bytes: ArrayBuffer | Uint8Array) => Array.from(new Uint8Array(bytes as ArrayBuffer), (b) => b.toString(16).padStart(2, "0")).join("");
+
+export async function sha256(text: string): Promise<string> {
+  return hex(await crypto.subtle.digest("SHA-256", encoder.encode(text)));
+}
+export async function sign(secret: string, text: string): Promise<string> {
+  const key = await crypto.subtle.importKey("raw", encoder.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  return hex(await crypto.subtle.sign("HMAC", key, encoder.encode(text)));
+}
+/** Compares hashes, so the time taken says nothing about the text. */
+export async function same(a: string, b: string): Promise<boolean> {
+  const [x, y] = await Promise.all([sha256(a), sha256(b)]);
+  let diff = 0;
+  for (let i = 0; i < x.length; i++) diff |= x.charCodeAt(i) ^ y.charCodeAt(i);
+  return diff === 0;
+}
+
+function cookies(request: Request): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const part of (request.headers.get("cookie") || "").split(";")) {
+    const at = part.indexOf("=");
+    if (at > 0) out[part.slice(0, at).trim()] = part.slice(at + 1).trim();
+  }
+  return out;
+}
+
+const cookie = (name: string, value: string, age: number, url: URL) =>
+  `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${age}${url.protocol === "https:" ? "; Secure" : ""}`;
+
+const loginPage = (problem = "") => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Vesta</title>
+<style>body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#e9edf4;color:#14213d;font:17px/1.5 system-ui,sans-serif}form{width:min(20rem,88vw)}h1{font-size:2.2rem;line-height:1;margin:0 0 .6rem}label{display:block;margin:1.2rem 0 .35rem}input,button{box-sizing:border-box;width:100%;font:inherit;padding:.75rem .9rem;border-radius:4px;border:2px solid #14213d}button{margin-top:.8rem;background:#14213d;color:#fff;cursor:pointer}:focus-visible{outline:3px solid #c2185b;outline-offset:2px}[role=alert]{color:#a3123f}</style></head>
+<body><form method="get" action="/"><h1>Vesta</h1><p>This is a private test. Open the link you were sent, or type its password.</p>${problem ? `<p role="alert">${problem}</p>` : ""}<label for="key">Password</label><input id="key" name="key" type="password" autocomplete="current-password" required autofocus><button>Open Vesta</button></form></body></html>`;
+
+const page = (html: string, status: number) =>
+  new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'" } });
+
+/** Undefined when the visitor may pass; otherwise the answer to send. */
+export async function lock(request: Request, env: Env, url: URL): Promise<Response | undefined> {
+  if (!env.SITE_KEY || !env.SESSION_SECRET) return page(loginPage("Not set up yet: the site has no password."), 503);
+  const pass = await sign(env.SITE_KEY, "vesta-gate");
+  const has = cookies(request).vesta_gate;
+  const key = url.searchParams.get("key");
+  if (key === null && has && (await same(has, pass))) return undefined;
+  const bearer = /^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization") || "")?.[1];
+  const given = key ?? bearer;
+  if (given !== undefined && given !== null) {
+    const ip = request.headers.get("cf-connecting-ip") || "local";
+    if (await same(given, env.SITE_KEY)) {
+      if (url.pathname === "/mcp") return undefined; // apps send the key on every call
+      const headers = new Headers({ location: `/${url.pathname.replace(/^[/\\]+/, "")}`, "cache-control": "no-store", "referrer-policy": "no-referrer" });
+      headers.append("set-cookie", cookie("vesta_gate", pass, DAYS_90, url));
+      return new Response(null, { status: 302, headers });
+    }
+    if (env.LIMITER && !(await env.LIMITER.limit({ key: `key:${ip}` })).success) return page(loginPage("Too many tries. Wait a minute."), 429);
+    if (url.pathname === "/mcp" || url.pathname.startsWith("/api/")) return Response.json({ message: "Wrong key." }, { status: 401 });
+    return page(loginPage("That password is not right."), 401);
+  }
+  if (url.pathname === "/mcp" || url.pathname.startsWith("/api/")) return Response.json({ message: "Open the link you were sent first." }, { status: 401 });
+  return page(loginPage(), 401);
+}
+
+export interface Visitor { owner: string; setCookie?: string }
+
+export async function visitor(request: Request, env: Env, url: URL): Promise<Visitor> {
+  if (!env.SESSION_SECRET) throw new HttpError(503, "Not set up yet.");
+  const [id, mark] = (cookies(request).vesta_id || "").split(".");
+  if (id && mark && (await same(mark, await sign(env.SESSION_SECRET, id)))) return { owner: await sha256(id) };
+  const fresh = hex(crypto.getRandomValues(new Uint8Array(24)));
+  return { owner: await sha256(fresh), setCookie: cookie("vesta_id", `${fresh}.${await sign(env.SESSION_SECRET, fresh)}`, YEAR, url) };
+}

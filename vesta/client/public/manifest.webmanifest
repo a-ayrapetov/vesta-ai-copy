@@ -1,0 +1,1 @@
+{ "name": "Vesta", "short_name": "Vesta", "start_url": "/", "display": "standalone", "background_color": "#e9edf4", "theme_color": "#e9edf4", "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml", "purpose": "any" }] }

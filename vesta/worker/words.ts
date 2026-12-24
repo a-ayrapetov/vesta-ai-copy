@@ -1,0 +1,133 @@
+/** Reads garments, colors and who it is for out of plain text. Whole words only. */
+export type Audience = "feminine" | "masculine" | "any";
+
+export type Garment = "top" | "bottom" | "dress" | "shoes" | "bag" | "accessory" | "outerwear" | "unknown";
+
+const CATEGORY_WORDS: Record<Garment, string[]> = {
+  top: [
+    "shirt",
+    "shirts",
+    "t-shirt",
+    "tshirt",
+    "tee",
+    "tees",
+    "tank",
+    "tanks",
+    "blouse",
+    "blouses",
+    "sweater",
+    "sweaters",
+    "cardigan",
+    "cardigans",
+    "hoodie",
+    "hoodies",
+    "top",
+    "tops",
+    "pullover",
+    "camisole",
+  ],
+  bottom: [
+    "pants",
+    "trousers",
+    "jeans",
+    "shorts",
+    "skirt",
+    "skirts",
+    "leggings",
+    "chino",
+    "chinos",
+  ],
+  dress: ["dress", "dresses", "gown", "gowns", "romper", "rompers", "jumpsuit", "jumpsuits"],
+  shoes: ["shoe", "shoes", "sneaker", "sneakers", "boot", "boots", "sandal", "sandals", "heel", "heels", "loafer", "loafers", "footwear"],
+  bag: ["bag", "bags", "handbag", "handbags", "purse", "purses", "backpack", "tote"],
+  accessory: [
+    "hat",
+    "scarf",
+    "belt",
+    "watch",
+    "necklace",
+    "earring",
+    "ring",
+    "sunglasses",
+    "accessory",
+  ],
+  outerwear: ["jacket", "jackets", "coat", "coats", "blazer", "blazers", "parka", "vest", "vests", "windbreaker"],
+  unknown: [],
+};
+
+const wordPatternCache = new Map<string, RegExp>();
+/** True when `word` (or its plural) appears in `lowerText` as a word of its own. */
+function wholeWordHit(lowerText: string, word: string): boolean {
+  let pattern = wordPatternCache.get(word);
+  if (!pattern) {
+    const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    // A hyphen ends a word, so "navy-blue" and "party-ready" still match
+    pattern = new RegExp(`(?:^|[^a-z])${escaped}(?:s|es)?(?![a-z])`);
+    wordPatternCache.set(word, pattern);
+  }
+  return pattern.test(lowerText);
+}
+
+export function detectAnchorCategory(text: string): Garment {
+  const lower = text.toLowerCase();
+  let best: Garment = "unknown";
+  let bestScore = 0;
+  for (const [cat, words] of Object.entries(CATEGORY_WORDS) as [
+    Garment,
+    string[],
+  ][]) {
+    if (cat === "unknown") continue;
+    let score = 0;
+    for (const w of words) {
+      if (wholeWordHit(lower, w)) score += w.length > 4 ? 2 : 1;
+    }
+    if (score > bestScore) {
+      bestScore = score;
+      best = cat;
+    }
+  }
+  return best;
+}
+
+export function extractColorTerms(text: string): string[] {
+  const palette = [
+    "black",
+    "white",
+    "red",
+    "blue",
+    "navy",
+    "green",
+    "yellow",
+    "pink",
+    "purple",
+    "brown",
+    "beige",
+    "gray",
+    "grey",
+    "orange",
+    "cream",
+    "khaki",
+    "denim",
+    "burgundy",
+    "olive",
+    "coral",
+    "camel",
+    "gold",
+    "silver",
+  ];
+  const lower = text.toLowerCase();
+  return palette.filter((c) => wholeWordHit(lower, c));
+}
+
+const MASCULINE_AUDIENCE =
+  /\b(men|man|male|masculine|gentleman|guy|guys|boys?|he|him|his|mens)\b/i;
+const FEMININE_AUDIENCE =
+  /\b(women|woman|female|feminine|lady|ladies|girl|girls|she|her|hers|womens)\b/i;
+export function detectAudience(text: string): Audience {
+  const hasFem = FEMININE_AUDIENCE.test(text);
+  const hasMas = MASCULINE_AUDIENCE.test(text);
+  if (hasFem && !hasMas) return "feminine";
+  if (hasMas && !hasFem) return "masculine";
+  // "he or she" / both → any
+  return "any";
+}

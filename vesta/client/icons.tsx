@@ -1,0 +1,25 @@
+const paths = {
+  ask: "M12 9V8c0-1 2-1.3 2-3a2 2 0 0 0-4 0M12 9 3.2 15.800C2 16.7 2.5 18.5 4 18.500h16c1.5 0 2-1.8.800-2.700Z",
+  fit: "M3 8h18v8H3zM7 8v3M11 8v4M15 8v3M19 8v4",
+  closet: "M8 4 3 7l2 4 2-1v10h10V10l2 1 2-4-5-3c-1 2-7 2-8 0Z",
+  saved: "M4 4h8l9 9-8 8-9-9ZM8.5 8.500h.01",
+  past: "M12 7v5l3 2M4 12a8 8 0 1 0 3-6.200M4 4v4h4",
+  photo: "M4 7h4l1.5-2h5L16 7h4v12H4zM12 16a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.400Z",
+  send: "M12 19V5M6 11l6-6 6 6",
+  close: "M6 6l12 12M18 6 6 18",
+  plus: "M12 5v14M5 12h14",
+} as const;
+
+export const Icon = ({ name, filled }: { name: keyof typeof paths; filled?: boolean }) => (
+  <svg className="icon" viewBox="0 0 24 24" aria-hidden="true" fill={filled ? "currentColor" : "none"} stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+    <path d={paths[name]} />
+    {filled && name === "saved" && <circle cx="8.5" cy="8.5" r="1.3" fill="var(--white)" stroke="none" />}
+  </svg>
+);
+
+/** The hook a card hangs from. */
+export const Hook = () => (
+  <svg className="hook" viewBox="0 0 24 34" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round">
+    <path d="M12 33V19c0-3 6-4 6-10a6 6 0 0 0-12-1" />
+  </svg>
+);
