@@ -214,8 +214,7 @@ main { min-width: 0; padding-bottom: calc(var(--tabs) + env(safe-area-inset-bott
   .dressing::after { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent, var(--tape), transparent) 0 0 / 100% 22% no-repeat; opacity: .75; animation: dress 2.2s ease-in-out infinite alternate; }
   @keyframes dress { from { background-position: 0 -10%; } to { background-position: 0 110%; } }
 }
-.stage { position: relative; justify-self: center; overflow: hidden; background: var(--chalk); isolation: isolate; }
-.stage > img:first-child { max-height: 58dvh; width: auto; }
-.held { position: absolute; max-width: none; mix-blend-mode: multiply; cursor: grab; touch-action: none; }
-.slide { display: grid; grid-template-columns: 3rem 1fr; align-items: center; width: 100%; font-weight: 650; }
-.slide input { accent-color: var(--pink); height: 2.75rem; }
+.laid-out { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; width: 100%; }
+.laid-out li { position: relative; background: var(--chalk); border-radius: 2px; }
+.laid-out img { width: 100%; aspect-ratio: 3 / 4; object-fit: contain; mix-blend-mode: multiply; }
+.laid-out .price { position: absolute; left: -.3rem; bottom: .6rem; }

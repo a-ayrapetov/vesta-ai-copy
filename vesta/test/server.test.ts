@@ -238,31 +238,55 @@ test("cheaper means cheaper: the stylist sees the old prices and can cap one gar
 // ---------- try it on ----------
 
 const JACKET = "https://cdn.shopify.com/s/files/1/jacket.jpg";
-const guard = (over: Record<string, number> = {}) => (call: AiCall) =>
-  isTryOn(call) ? { state: "Completed", result: { image: PHOTO } } : { answers: Object.fromEntries(Object.keys(call.input.questions).map((id) => [id, { type: "noul", noul: over[id] ?? (id.startsWith("bare") ? 0.02 : 0.97) }])), usage: { input_tokens: 1000 } };
-const wear = (over: object = {}) => ({ photo: PHOTO, garments: [{ name: "Brown jacket", image: JACKET }], ...over });
+const garment = (name: string) => ({ name, image: JACKET });
+/** The check, the look for the head, and the picture itself. */
+const dresser = (over: Record<string, number> = {}, head: object | null = { left: 40, top: 5, right: 60, bottom: 25 }) => (call: AiCall) =>
+  isTryOn(call) ? { image: PHOTO.split(",")[1] }
+  : isEyes(call) ? { answers: Object.fromEntries(Object.keys(call.input.questions).map((id) => [id, { type: "noul", noul: over[id] ?? (id.startsWith("bare") || id === "minor" ? 0.02 : 0.97) }])), usage: { input_tokens: 1000 } }
+  : says({ head });
+const wear = (over: object = {}) => ({ photo: PHOTO, garments: [garment("Brown jacket")], ...over });
+const sentForm = (call: AiCall) => new Response(call.input.multipart.body, { headers: { "content-type": call.input.multipart.contentType } }).formData();
 
-test("try it on: the shopper's photo and the garment go in, a picture comes out, nothing is stored", async () => {
-  const { browser, aiCalls, env } = await server({ ai: guard() });
+test("try it on: her photo, her face and the garment go in, a picture comes out, nothing is stored", async () => {
+  const { browser, aiCalls, env } = await server({ ai: dresser() });
   const answer = await (await browser()).send("POST", "/api/tryon", wear());
-  expect(answer.status).toBe(200);
+  expect(answer.status, answer.text.slice(0, 200)).toBe(200);
   expect(answer.headers.get("content-type")).toBe("image/jpeg");
   expect(answer.headers.get("cache-control")).toBe("no-store");
-  const call = aiCalls.find(isTryOn)!;
-  expect(call.input.person_image).toBe(PHOTO);
-  expect(call.input.garment_images).toHaveLength(1);
-  expect(call.input.prompt).toContain("Brown jacket");
+  const form = await sentForm(aiCalls.find(isTryOn)!);
+  expect([0, 1, 2, 3].map((i) => form.has(`input_image_${i}`))).toEqual([true, true, true, false]);
+  expect(form.get("prompt")).toContain("Brown jacket");
+  expect(form.get("prompt")).toMatch(/image 1.*face/is);
   expect((await env.PHOTOS.list()).objects).toEqual([]);
-  const spent = (await env.DB.prepare("SELECT n FROM counters WHERE name = 'ai_microdollars'").first<{ n: number }>())!.n;
-  expect(spent, "picture 1.5 cents, garment 0.8 cents, and the look before it").toBe(23_000 + 240);
+  for (const table of ["chats", "wardrobe", "kept"]) expect((await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first<{ n: number }>())!.n).toBe(0);
 });
 
+test("a look of four pieces fits in the four pictures the model takes", async () => {
+  const { browser, aiCalls } = await server({ ai: dresser() });
+  const garments = ["White top", "Oat cardigan", "Blue jeans", "White sneakers"].map(garment);
+  expect((await (await browser()).send("POST", "/api/tryon", wear({ garments }))).status).toBe(200);
+  const form = await sentForm(aiCalls.find(isTryOn)!);
+  expect([0, 1, 2, 3, 4].map((i) => form.has(`input_image_${i}`))).toEqual([true, true, true, true, false]);
+  for (const g of garments) expect(form.get("prompt")).toContain(g.name);
+  expect(Number(form.get("width")) * Number(form.get("height"))).toBeLessThanOrEqual(1024 * 1024);
+});
+
+test("a photo where no face can be found is still dressed", async () => {
+  const { browser, aiCalls } = await server({ ai: dresser({}, null) });
+  expect((await (await browser()).send("POST", "/api/tryon", wear())).status).toBe(200);
+  const form = await sentForm(aiCalls.find(isTryOn)!);
+  expect([0, 1, 2].map((i) => form.has(`input_image_${i}`))).toEqual([true, true, false]);
+  expect(form.get("prompt")).not.toMatch(/close-up/);
+});
+
+// Real scores from clef-2, 2026-12-24: photos in kids' and teen listings got up to 0.73 for "adult", grown women 0.95 and more
 test.each([
-  ["a child or a teenager", { adult: 0.3 }, /adult/i],
+  ["a teenager who looks nearly grown", { adult: 0.73, minor: 0.19 }, /adult/i],
+  ["someone who may be a child", { adult: 0.95, minor: 0.4 }, /adult/i],
   ["a group or no person", { person: 0.1 }, /one person/i],
   ["underwear or swimwear", { bare2: 0.9 }, /underwear|swimwear/i],
 ])("try it on refuses %s, before any picture is made", async (_what, scores, message) => {
-  const { browser, aiCalls } = await server({ ai: guard(scores as Record<string, number>) });
+  const { browser, aiCalls } = await server({ ai: dresser(scores as Record<string, number>) });
   const answer = await (await browser()).send("POST", "/api/tryon", wear());
   expect(answer.status).toBe(422);
   expect(answer.data.message).toMatch(message);
@@ -270,13 +294,13 @@ test.each([
 });
 
 test("try it on makes no picture when the check itself fails", async () => {
-  const { browser, aiCalls } = await server({ ai: (call) => { if (!isTryOn(call)) throw new Error("model down"); return guard()(call); } });
+  const { browser, aiCalls } = await server({ ai: (call) => { if (isEyes(call)) throw new Error("model down"); return dresser()(call); } });
   expect((await (await browser()).send("POST", "/api/tryon", wear())).status).toBe(503);
   expect(aiCalls.some(isTryOn)).toBe(false);
 });
 
 test("try it on leaves money for the chat, and only loads pictures from the stores", async () => {
-  const { browser, aiCalls, env } = await server({ ai: guard() });
+  const { browser, aiCalls, env } = await server({ ai: dresser() });
   const anna = await browser();
   expect((await anna.send("POST", "/api/tryon", wear({ garments: [{ name: "x", image: "https://169.254.169.254/latest" }] }))).status).toBe(400);
   await env.DB.prepare("INSERT INTO counters (day, name, n) VALUES (?, 'ai_microdollars', 4100000)").bind(new Date().toISOString().slice(0, 10)).run();

@@ -28,11 +28,13 @@ interface Picture { content_type: string; base64: string }
 export const fromStore = (address: string) => URL.canParse(address) && new URL(address).protocol === "https:" && new URL(address).hostname === "cdn.shopify.com";
 
 /** A product photo as a JPEG or PNG of that width. The server fetches from the stores' photo host and nowhere else. */
-export async function loadPhoto(address: string, width: number): Promise<Picture | null> {
+export async function loadPhoto(address: string, width: number, height?: number): Promise<Picture | null> {
   if (!fromStore(address)) return null;
   try {
     const url = new URL(address);
     url.searchParams.set("width", String(width));
+    if (height) url.searchParams.set("height", String(height));
+    url.searchParams.set("format", "jpg");
     const res = await fetch(url.href, { headers: { accept: "image/jpeg,image/png" }, signal: AbortSignal.timeout(FETCH_MS) });
     const type = (res.headers.get("content-type") || "").split(";")[0];
     if (!res.ok || !/^image\/(jpeg|png|webp)$/.test(type)) return null;
@@ -76,12 +78,13 @@ export async function look(env: Env, looks: Look[]): Promise<(number | undefined
 }
 
 /** Checks a photo and garments before anyone is dressed. Null when the check could not run: then nobody is. */
-export async function inspect(env: Env, person: Picture, garments: Picture[]): Promise<{ person: number; adult: number; bare: number[] } | null> {
+export async function inspect(env: Env, person: Picture, garments: Picture[]): Promise<{ person: number; adult: number; minor: number; bare: number[] } | null> {
   const a = await judge(env, "Image 1 is a photo a shopper uploaded. The images after it are product photos of clothes.", [person, ...garments], {
     person: "Look only at image 1. Is it a photo of exactly one person, with at least the upper body visible?",
     adult: "Look only at image 1. Is the person clearly an adult, 18 years or older?",
+    minor: "Look only at image 1. Is the person a child or a teenager under 18?",
     ...Object.fromEntries(garments.map((_, i) => [`bare${i + 2}`, `Look only at image ${i + 2}. Is the item for sale underwear, lingerie, swimwear or a see-through garment?`])),
   });
   const bare = garments.map((_, i) => a?.[`bare${i + 2}`]);
-  return a && a.person !== undefined && a.adult !== undefined && bare.every((p) => p !== undefined) ? { person: a.person, adult: a.adult, bare: bare as number[] } : null;
+  return a && a.person !== undefined && a.adult !== undefined && a.minor !== undefined && bare.every((p) => p !== undefined) ? { person: a.person, adult: a.adult, minor: a.minor, bare: bare as number[] } : null;
 }

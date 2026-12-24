@@ -25,7 +25,8 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 | 12-24 | AI is Cloudflare only, no Claude key | One bill, one daily limit | |
 | 12-24 | DeepSeek V4.1 Flash is the stylist | Won the contest below, and is the fastest | Run `npm run shoppers` with another model in `AI_MODELS` |
 | 12-24 | clef-2 looks at every product photo before the pick | Titles lie: it found brown boots called "The Lynn" and dropped black ones. 0.3 s | |
-| 12-24 | Try-on is Pruna on Cloudflare (found by Duet). FASHN as a spare was left out | Works on the account as it is, 1.5 cents a picture plus 0.8 per garment. A spare nobody pays for is dead code | Pruna fails often: Duet's FASHN code is on branch `duet/try-on` |
+| 12-24, morning | Try-on is FLUX.2 klein 9B on Workers AI. It replaced Pruna, found by Duet, after a few hours | Pruna is paid from a separate prepaid balance; it ran out and try-on stopped. FLUX is on the normal bill, about 2 cents a picture, 3 seconds instead of 15 to 40, and kept the clothes and the body more exactly | |
+| 12-24, morning | Try-on is for adults. Teenagers get everything else, and their look laid out | A made-up picture of a minor in other clothes is not something to offer | |
 | 12-24 | $5 a day for all AI together | Arkadiy's limit | `AI_DOLLARS_PER_DAY` |
 
 The contest: the same 57 shoppers (70 messages) for each model, before the eyes were added.
@@ -57,6 +58,15 @@ not a boot to it and "Asics Superblast" is not a running shoe.
 Gemma left its answer empty 31 times out of 70; DeepSeek 0 out of 152.
 *Fixed:* better backups, an empty answer now counts as a failure, and a too-long field is cut instead of
 throwing the whole plan away. Tests: "found by the 200 shoppers" in `test/server.test.ts`.
+
+**Try-on worked for two men and failed for four of six women (12-24).** It looked like it was about women. It was not.
+*Why:* it was only tested with two photos, both of men, and called done. Those pictures used up a small free balance
+nobody had looked at, although Duet had warned about it. The next people to try were women, and it was at $0.00.
+Looking at real women's photos then showed two more things: faces came back slightly "prettified", and the age
+check let through photos from teen listings (scores up to 0.73, with the bar at 0.5).
+*Fixed:* a model on the normal bill; the face goes along as a close-up; the bar is at 0.9, where grown people score 0.95
+and more. Tests: "try it on" in `test/server.test.ts`, with the real scores.
+*Lesson:* test with the people who will use it, before saying it is ready.
 
 **A crash after every first message (12-24).** In new Chrome `scrollIntoView` returns a promise, and React took
 it for a clean-up function. *Fixed* in `client/Ask.tsx`.

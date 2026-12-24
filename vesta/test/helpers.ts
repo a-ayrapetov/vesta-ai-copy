@@ -3,6 +3,7 @@
  * the store search (answers recorded from the real one) and the AI models (scripted per test).
  */
 import { readFileSync } from "node:fs";
+import { encode } from "jpeg-js";
 import { vi } from "vitest";
 import { getPlatformProxy } from "wrangler";
 import type { Env } from "../worker/env";
@@ -72,8 +73,8 @@ export async function server(options: { ai?: AiScript; store?: () => unknown; im
   return { env, aiCalls, storeCalls, browser, worker };
 }
 
-/** A real, tiny JPEG. */
-const JPEG = Uint8Array.from(atob("/9j/4AAQSkZJRgABAQEASABIAAD/2wBDAP//////////////////////////////////////////////////////////////////////////////////////wgALCAABAAEBAREA/8QAFBABAAAAAAAAAAAAAAAAAAAAAP/aAAgBAQABPxA="), (c) => c.charCodeAt(0));
+/** A real, small JPEG: a grey 60 by 120 picture. */
+const JPEG = new Uint8Array(encode({ data: new Uint8Array(60 * 120 * 4).fill(128), width: 60, height: 120 }, 80).data);
 export const PHOTO = `data:image/jpeg;base64,${btoa(String.fromCharCode(...JPEG))}`;
 
 /** What Workers AI sends back for a chat model. */
@@ -86,7 +87,7 @@ export const sees = (score: (question: string, n: number) => number, input: any)
 });
 export const plan = (over: object = {}) => ({ searches: [{ label: "Jacket", query: "black leather jacket", looks: "a black leather jacket" }], audience: "masculine", closet: [], looks_like_photo: false, photo_shows: "none", photo_note: "", reply: "", ...over });
 export const isEyes = (call: AiCall) => call.model.includes("clef");
-export const isTryOn = (call: AiCall) => call.model.includes("try-on");
+export const isTryOn = (call: AiCall) => call.model.includes("flux");
 export const isPlan = (call: AiCall) => !isEyes(call) && /turn what a shopper says into searches/.test(call.input.messages[0].content);
 /** The numbered lines the picker was given. */
 export const offered = (call: AiCall): string[] => String(call.input.messages[1].content).split("\n").filter((l) => /^\d+\. .* \| \$/.test(l));

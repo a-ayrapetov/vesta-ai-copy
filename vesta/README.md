@@ -24,8 +24,8 @@ strangers are refused. The link with the password in it is then in `Link.txt`. N
 3. **Look.** Cloudflare's clef-2 looks at up to 32 product photos and says how surely each shows what was asked.
 4. **Pick.** DeepSeek chooses, and writes one or two sentences.
 
-Try it on is Pruna's P-Image Try-On, after clef-2 has checked that the photo shows one adult and that the
-clothes are not underwear or swimwear.
+Try it on is FLUX.2 klein 9B, after clef-2 has checked that the photo shows one adult and that the clothes are not
+underwear or swimwear. The model only takes small pictures, so the face is sent along as a close-up.
 
 ## Settings, in `wrangler.jsonc`
 
@@ -42,6 +42,5 @@ Tools: `vesta_search_clothes`, `vesta_style_me`, `vesta_clothes_for_body`. They 
 ## What is kept about a visitor
 
 Chats, saved items, closet photos and fit numbers, tied to a random cookie. No name, no email. A photo sent in
-chat is not kept; one or two sentences about what suits the person stay with that chat. Try-on photos go to
-Pruna through Cloudflare and are deleted there within 30 days ([terms](https://docs.api.pruna.ai/terms), 6.5).
+chat or used for trying on is not kept; one or two sentences about what suits the person stay with that chat.
 Everything of a visitor who has not come back for a year is deleted.
