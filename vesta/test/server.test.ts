@@ -346,14 +346,22 @@ test("when the model in a store photo takes over, her head is painted out for th
   expect(await bytes(second, 2)).not.toBe(await bytes(first, 2));
 });
 
-test("a picture the service flags by mistake is tried once more, not twice", async () => {
+test("a harmless picture their filter flags is made again, three tries at most", async () => {
   let n = 0;
   const flaky = (stop: number) => (call: AiCall) => { if (isTryOn(call) && n++ < stop) throw new Error("3030: Your output has been flagged."); return dresser()(call); };
-  expect((await (await (await server({ ai: flaky(1) })).browser()).send("POST", "/api/tryon", wear())).status).toBe(200);
+  expect((await (await (await server({ ai: flaky(2) })).browser()).send("POST", "/api/tryon", wear())).status).toBe(200);
   n = 0;
-  const second = await server({ ai: flaky(9) });
-  expect((await (await second.browser()).send("POST", "/api/tryon", wear())).status).toBe(503);
-  expect(second.aiCalls.filter(isTryOn)).toHaveLength(2);
+  const never = await server({ ai: flaky(9) });
+  expect((await (await never.browser()).send("POST", "/api/tryon", wear())).status).toBe(503);
+  expect(never.aiCalls.filter(isTryOn)).toHaveLength(3);
+});
+
+test("after a picture that is too slim, the next one is told so", async () => {
+  const { browser, aiCalls } = await server({ ai: checked([{ slim: 0.7 }, {}]) });
+  await (await browser()).send("POST", "/api/tryon", wear());
+  const [first, second] = await Promise.all(aiCalls.filter(isTryOn).map(async (c) => String((await sentForm(c)).get("prompt"))));
+  expect(first).not.toMatch(/full width/);
+  expect(second).toMatch(/full width/);
 });
 
 // Real scores, 2026-12-24: 14 good pictures got 0.94 and more for "same"; one woman came back as the jeans model and got 0.30

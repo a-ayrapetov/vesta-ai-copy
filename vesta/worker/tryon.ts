@@ -134,10 +134,11 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
   // Every picture is looked at before she sees it. Measured on 2026-12-24: good ones score 0.94 and more for the same
   // person, and a woman who came back as the model from the jeans photo scored 0.30
   let best: { bytes: Uint8Array<ArrayBuffer>; slim: number } | undefined;
-  let tries = 0;
-  while (tries++ < 2) {
+  let tries = 0, made = 0;
+  while (tries++ < 3 && made < 2) {
     try {
       const image = await make();
+      made++;
       await addSpend(env.DB, DOLLARS);
       const bytes = Uint8Array.from(atob(image), (c) => c.charCodeAt(0));
       const seen = await compare(env, { content_type: photo.contentType, base64: photo.base64 }, { content_type: bytes[0] === 0x89 ? "image/png" : "image/jpeg", base64: image });
@@ -145,7 +146,7 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
       if (!seen) break;
       if (seen.same < 0.85 || seen.hair < 0.75) {
         // The model from a store photo took over. Without her head she can't
-        if (tries === 1) {
+        if (made === 1) {
           const headless = await Promise.all(visible.map(async (g) => {
             const model = await readPerson(env, { contentType: g.photo.content_type, base64: g.photo.base64 }, g.picture);
             return model?.head ? { ...g, picture: cover(g.picture, model.head) } : g;
@@ -156,10 +157,11 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
       }
       if (!best || seen.slim < best.slim) best = { bytes, slim: seen.slim };
       if (seen.slim <= 0.35) break;
+      prompt += " Important: keep the full width of the waist, belly, hips, arms and thighs of image 0. The clothes are cut in exactly that size; a slimmer body is wrong.";
     } catch (error) {
       const message = (error instanceof Error ? error.message : String(error)).slice(0, 300);
       console.error(`${MODEL} failed after ${Date.now() - started} ms: ${message}`);
-      // Their filter now and then flags a harmless picture (3030). Every try comes out different, so one more is fair
+      // Their filter now and then flags a harmless picture (3030). Every try comes out different, so trying again is fair
       if (!/\b3030\b/.test(message)) break;
     }
   }
