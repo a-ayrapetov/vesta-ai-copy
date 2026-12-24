@@ -1,8 +1,12 @@
 import { createApp } from "./app";
 import { setupVite, serveStatic, log } from "./vite";
 import { objectStorage } from "./services/objectStorage";
+import { ensureWardrobeItemsTable } from "./db";
 
 (async () => {
+  await ensureWardrobeItemsTable();
+  log("wardrobe_items table ready");
+
   if ((process.env.STORAGE_MODE || "local") === "local") {
     await objectStorage.ensureReady();
     log(`object storage ready (mode=${objectStorage.mode})`);

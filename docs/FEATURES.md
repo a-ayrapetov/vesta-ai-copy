@@ -85,9 +85,7 @@ Vesta never takes payment. Affiliate deep links are per product, so each line op
 
 | # | User can… | Status | Where |
 |---|-----------|--------|-------|
-| 28 | Click "Try it on" on any outfit card, upload a photo, and see a composite result | Demo | `VirtualTryOn.tsx` |
-
-Labeled as demo in the dialog title and an amber banner; requires `PYTHON_SERVICE_URL` (Compose profile `vto`) or it returns a setup message.
+| 28 | Click "Try it on" on a chat card, upload a photo, and see a composite (Demo overlay by default; Live when hosted VTO is keyed) | Demo / Live | `VirtualTryOn.tsx` / `virtualTryOn.ts` |
 
 ---
 
@@ -95,11 +93,14 @@ Labeled as demo in the dialog title and an amber banner; requires `PYTHON_SERVIC
 
 | # | User can… | Status | Where |
 |---|-----------|--------|-------|
-| 29 | Upload wardrobe items and see them as cards | Demo | `Wardrobe.tsx` — React state only, lost on refresh |
+| 29 | Upload wardrobe items that survive refresh; remove items | Live | `Wardrobe.tsx` + `wardrobe_items` + `objectStorage` |
+| 29a | Have chat name or show owned pieces (non-shoppable) while still suggesting affiliate catalog | Live | `fashionAi.ts` / `wardrobe.ts` |
 | 30 | View a profile preview (avatar, style preferences, favorite colors) | Placeholder | `Profile.tsx` — static, no editing |
 | 31 | Browse trending styles and color trends | Placeholder | `Trends.tsx` — hardcoded, images currently broken |
 
-Persistence for these lands in Milestones 5 and 6.
+Trends (catalog aggregates) lands in Milestone 7; profile persistence needs auth.
+
+Shopping-question coverage (what chat can and cannot answer today) is tracked in [SHOPPING_QUESTIONS.md](SHOPPING_QUESTIONS.md) (Milestone 6).
 
 ---
 
@@ -153,4 +154,6 @@ The set is sized to exercise every retrieval path without padding:
 
 ## Not built yet
 
-Production try-on quality (M4) · persisted wardrobe (M5) · live trends from catalog aggregates (M6) · authentication, per-user profiles, and cart claiming on login · a browsable catalog page (products currently reach users only through chat) · abandoned-cart cleanup job.
+Live trends from catalog aggregates (M7) · price/size/comparison/policy question support ([SHOPPING_QUESTIONS.md](SHOPPING_QUESTIONS.md)) · authentication, per-user profiles, and cart claiming on login · a browsable catalog page (products currently reach users only through chat) · abandoned-cart cleanup job · local Kolors VTO ([KOLORS.md](KOLORS.md)).
+
+See also [RISKS_AND_BACKLOG.md](RISKS_AND_BACKLOG.md) for deferred risks to pull into later milestones.
