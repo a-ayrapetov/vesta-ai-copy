@@ -48,6 +48,7 @@ DeepSeek and GLM are close enough that another run could swap them; DeepSeek is 
 |---|---|---|---|
 | First, 12-24 01:40 | 82% | 91% | 8 |
 | After the fixes, 12-24 01:50 | **92%** | **97%** | **0** |
+| After the changes for photos, 12-24 03:05, a sample of 38 conversations | 91% | 97% | 0 |
 
 Of the 20 messages still marked wrong, about half are the test's: it reads titles, so "President | Black" is
 not a boot to it and "Asics Superblast" is not a running shoe.
@@ -86,6 +87,9 @@ and more. Tests: "try it on" in `test/server.test.ts`, with the real scores.
 | 5% of store photos are PNG and failed; one failed piece stopped the whole look | Both read; the rest of the look goes on |
 | "I'm 16" and then "something sexier" was played along with | Bolder instead: color, sparkle, shape |
 | "Party under $80" came back with shoes and no dress: one store search had failed | Each search is asked a second time; a lowest price above the highest is never sent (the store refuses it); the store's own reason is in the log |
+
+**The day's money was gone by three in the morning (12-24).** $4 of the $5 went into testing, so no more pictures that day.
+The message said "back tomorrow", while the counter starts again at midnight UTC. *Fixed:* it says in how many hours.
 
 **A crash after every first message (12-24).** In new Chrome `scrollIntoView` returns a promise, and React took
 it for a clean-up function. *Fixed* in `client/Ask.tsx`.

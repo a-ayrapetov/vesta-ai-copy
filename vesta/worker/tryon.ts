@@ -69,7 +69,9 @@ export function arrange(person: Picture, head: Box, garments: { name: string; pi
 
 export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garments: Garment[]): Promise<Response> {
   if (!env.AI || (await spentToday(env.DB)) >= (Number(env.AI_DOLLARS_PER_DAY) || 0) * SHARE_OF_LIMIT) {
-    throw new HttpError(503, "Trying on is used up for today. It's back tomorrow.");
+    // The day of the counter ends at midnight UTC, which is early evening in New York
+    const hours = Math.ceil(24 - (Date.now() / 3_600_000) % 24);
+    throw new HttpError(503, `Pictures of you are used up for today. They're back in ${hours === 1 ? "an hour" : `${hours} hours`}. Here's your look, laid out meanwhile.`);
   }
   let person: Picture;
   try {

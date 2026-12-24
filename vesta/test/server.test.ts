@@ -417,7 +417,7 @@ test("try it on leaves money for the chat, and only loads pictures from the stor
   await env.DB.prepare("INSERT INTO counters (day, name, n) VALUES (?, 'ai_microdollars', 4100000)").bind(new Date().toISOString().slice(0, 10)).run();
   const answer = await anna.send("POST", "/api/tryon", wear());
   expect(answer.status).toBe(503);
-  expect(answer.data.message).toMatch(/tomorrow/);
+  expect(answer.data.message).toMatch(/back in (an hour|\d+ hours)/);
   expect(aiCalls).toHaveLength(0);
 });
 
