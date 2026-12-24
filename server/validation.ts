@@ -9,7 +9,7 @@ export const MAX_IMAGE_BASE64_CHARS = 10 * 1024 * 1024;
 export const MAX_MESSAGE_CHARS = 4000;
 const SUPPORTED_IMAGE_TYPES = ["image/jpeg", "image/png", "image/gif", "image/webp"];
 
-const imageDataSchema = z.string().superRefine((value, ctx) => {
+export const imageDataSchema = z.string().superRefine((value, ctx) => {
   const commaAt = value.indexOf(",");
   const isDataUrl = value.startsWith("data:") && commaAt !== -1;
   const base64 = isDataUrl ? value.slice(commaAt + 1) : value;

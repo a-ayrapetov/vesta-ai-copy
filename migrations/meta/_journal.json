@@ -15,6 +15,13 @@
       "when": 1761590000000,
       "tag": "0001_wardrobe_items",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1766534400000,
+      "tag": "0002_body_profiles",
+      "breakpoints": true
     }
   ]
 }

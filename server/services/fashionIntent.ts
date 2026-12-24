@@ -4,6 +4,9 @@
  * keep a single primary intent and apply colors/styleTags as retrieval boosts only.
  */
 
+import type { FitContext } from "@shared/bodyProfile";
+import { detectFitMention } from "./fitStyling";
+
 export type FashionIntent =
   | "combine"
   | "similar"
@@ -39,6 +42,11 @@ export interface FashionQueryPlan {
   needsFollowUp?: boolean;
   /** Short reason for debugging / logs */
   rationale?: string;
+  /**
+   * ADDED: the shopper's fit profile (saved, or named in this chat). Reorders
+   * product cards by cut; it never changes intent, audience or categories.
+   */
+  fit?: FitContext | null;
 }
 
 const SIMILAR_CUES =
@@ -117,6 +125,17 @@ export const COMBINE_TARGETS: Record<GarmentCategory, GarmentCategory[]> = {
   unknown: ["bottom", "shoes", "bag"],
 };
 
+const wordPatternCache = new Map<string, RegExp>();
+function wholeWordHit(lowerText: string, word: string): boolean {
+  let pattern = wordPatternCache.get(word);
+  if (!pattern) {
+    const escaped = word.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    pattern = new RegExp(`(?:^|[^a-z])${escaped}(?:s|es)?(?![a-z])`);
+    wordPatternCache.set(word, pattern);
+  }
+  return pattern.test(lowerText);
+}
+
 export function detectAnchorCategory(text: string): GarmentCategory {
   const lower = text.toLowerCase();
   let best: GarmentCategory = "unknown";
@@ -128,7 +147,10 @@ export function detectAnchorCategory(text: string): GarmentCategory {
     if (cat === "unknown") continue;
     let score = 0;
     for (const w of words) {
-      if (lower.includes(w)) score += w.length > 4 ? 2 : 1;
+      // CHANGED: whole words only. Substring matching found "hat" in "what",
+      // "tee" in "meet" and "top" in "stop" (docs/SHOPPING_QUESTIONS.md, known
+      // router bug). A plural ending is still accepted ("sneaker" -> "sneakers").
+      if (wholeWordHit(lower, w)) score += w.length > 4 ? 2 : 1;
     }
     if (score > bestScore) {
       bestScore = score;
@@ -420,7 +442,15 @@ export function buildRetrievalPlan(
   priorUserTexts: string[] = []
 ): FashionQueryPlan {
   const combined = [...priorUserTexts, userMessage].filter(Boolean).join("\n");
-  return applyIntentPolicy(detectIntentHeuristic(combined, hasImage));
+  const plan = applyIntentPolicy(detectIntentHeuristic(combined, hasImage));
+  // ADDED: a shape / height / fit the shopper names in this chat ("what suits a
+  // pear shape", "petite options"). The saved profile is merged in by the caller.
+  const mentioned = detectFitMention(combined);
+  if (mentioned) {
+    plan.fit = mentioned;
+    plan.rationale = `${plan.rationale || ""}; fit_mention`.trim();
+  }
+  return plan;
 }
 
 /**

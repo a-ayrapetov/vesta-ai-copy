@@ -13,6 +13,8 @@ import {
 } from "./fashionIntent";
 import type { MatchQuality } from "./deepFashion";
 import { storage } from "../storage";
+import type { FitContext, ProfileAudience } from "@shared/bodyProfile";
+import { hasFitSignal, productFitTags, scoreFit } from "./fitStyling";
 
 function productMatchesAudience(
   productAudience: string,
@@ -23,8 +25,9 @@ function productMatchesAudience(
   return productAudience === planAudience;
 }
 
-export function productToOutfit(product: Product): FashionOutfit {
+export function productToOutfit(product: Product, fitNote?: string): FashionOutfit {
   return {
+    ...(fitNote ? { fitNote } : {}),
     id: `product-${product.id}`,
     name: product.title,
     description: product.description || product.title,
@@ -120,9 +123,19 @@ export async function searchAffiliateCatalogDetailed(
       return { outfits: [], match: "empty", categories: [] };
     }
 
+    // ADDED: with a fit profile, cuts that suit it rank higher inside whatever the
+    // plan already allows. The boost is only added to products that passed the
+    // plan (score > 0), so it can never pull in a wrong category or audience.
+    const fitNotes = new Map<number, string>();
     const rank = (p: FashionQueryPlan) =>
       pool
-        .map((product) => ({ product, score: scoreProduct(product, p) }))
+        .map((product) => {
+          const base = scoreProduct(product, p);
+          if (base <= 0 || !hasFitSignal(plan.fit)) return { product, score: base };
+          const fit = scoreFit(productFitTags(product), plan.fit);
+          if (fit.score > 0 && fit.reasons[0]) fitNotes.set(product.id, fit.reasons[0]);
+          return { product, score: Math.max(base + fit.score, 0.5) };
+        })
         .filter((x) => x.score > 0)
         .sort((a, b) => b.score - a.score)
         .slice(0, limit)
@@ -160,7 +173,7 @@ export async function searchAffiliateCatalogDetailed(
     }
 
     return {
-      outfits: picks.map(productToOutfit),
+      outfits: picks.map((p) => productToOutfit(p, fitNotes.get(p.id))),
       match,
       categories: picks.map((p) => (p.category || "unknown") as GarmentCategory),
     };
@@ -238,6 +251,68 @@ export async function resolveOutfitSuggestions(
     };
   }
   return { outfits: [], source: "none", match: "empty", categories: [] };
+}
+
+export interface FitPick extends FashionOutfit {
+  category: GarmentCategory;
+  /** Every reason this cut suits the profile, strongest first. */
+  fitReasons: string[];
+  fitTags: string[];
+}
+
+/**
+ * "Picked for your fit": the catalog ranked by the fit profile alone, no chat
+ * needed. Only products whose cut is known to suit the profile are returned, so
+ * an empty list means "nothing in the catalog matches yet", not "everything fits".
+ * At most three items per garment category unless one category is asked for, so
+ * one category cannot fill the page.
+ */
+export async function recommendForFit(
+  fit: FitContext | null | undefined,
+  audience: ProfileAudience = "any",
+  limit = 12,
+  options: { category?: string; perCategory?: number } = {},
+): Promise<FitPick[]> {
+  if (!hasFitSignal(fit)) return [];
+  // One category asked for: show all of it. Otherwise keep the mix varied.
+  const perCategory = options.category ? limit : options.perCategory ?? 3;
+
+  const pool: Product[] = [];
+  for (let offset = 0; offset < 1000; offset += 100) {
+    const page = await storage.listProducts({
+      audience: audience === "any" ? undefined : audience,
+      category: options.category,
+      limit: 100,
+      offset,
+    });
+    pool.push(...page);
+    if (page.length < 100) break;
+  }
+
+  const ranked = pool
+    .map((product) => {
+      const fitTags = productFitTags(product);
+      return { product, fitTags, fit: scoreFit(fitTags, fit) };
+    })
+    .filter((x) => x.fit.score > 0)
+    .sort((a, b) => b.fit.score - a.fit.score || a.product.id - b.product.id);
+
+  const perCat = new Map<string, number>();
+  const picks: FitPick[] = [];
+  for (const { product, fitTags, fit: f } of ranked) {
+    if (picks.length >= limit) break;
+    const category = (product.category || "unknown") as GarmentCategory;
+    const used = perCat.get(category) ?? 0;
+    if (used >= perCategory) continue;
+    perCat.set(category, used + 1);
+    picks.push({
+      ...productToOutfit(product, f.reasons[0]),
+      category,
+      fitReasons: f.reasons,
+      fitTags,
+    });
+  }
+  return picks;
 }
 
 export type { FashionAudience };

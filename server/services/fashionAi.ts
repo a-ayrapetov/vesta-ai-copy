@@ -16,6 +16,32 @@ import {
 } from "./wardrobe";
 import type { FashionOutfit } from "../../client/src/lib/types";
 import type { MatchQuality } from "./deepFashion";
+import type { FitContext, ProfileAudience } from "@shared/bodyProfile";
+import { detectFitMention, formatFitForPrompt, hasFitSignal, mergeFit } from "./fitStyling";
+
+/** The shopper's saved fit profile, as chat needs it. */
+export interface ChatFitProfile {
+  fit: FitContext;
+  audience: ProfileAudience;
+}
+
+/**
+ * ADDED: folds the saved fit profile into the plan. A shape or height named in
+ * this chat wins for this chat. The profile's audience is only used when the
+ * message did not say who the clothes are for.
+ */
+export function applyFitProfile(
+  plan: FashionQueryPlan,
+  profile: ChatFitProfile | null | undefined
+): FashionQueryPlan {
+  const fit = mergeFit(profile?.fit, plan.fit);
+  const next: FashionQueryPlan = { ...plan, fit };
+  if (profile && profile.audience !== "any" && plan.audience === "any") {
+    next.audience = profile.audience;
+    next.rationale = `${plan.rationale || ""}; audience_from_profile`.trim();
+  }
+  return next;
+}
 
 const anthropic = new Anthropic({ 
   apiKey: process.env.ANTHROPIC_API_KEY || "" 
@@ -49,6 +75,7 @@ function buildSystemPrompt(
   retrievalPlan: FashionQueryPlan,
   wardrobeInventory: string
 ): string {
+  const fitSection = formatFitForPrompt(retrievalPlan.fit);
   return `You are Vesta, a fashion mentor. Help users combine clothes, find similar pieces, choose colors, and refine style.
 
 ## Locked retrieval plan (do not change)
@@ -66,7 +93,7 @@ ${INTENT_APPENDIX[retrievalPlan.intent]}
 Never describe or imply men's catalog looks (gentleman, man, guy, his…) when audience is feminine, and the reverse for masculine.
 
 ## ${wardrobeInventory}
-
+${fitSection ? `\n${fitSection}\n` : ""}
 When the user asks about something they own, name those wardrobe pieces in prose. Closet items are never for sale — shoppable cards come only from the affiliate catalog (server-injected).
 
 ## Response format
@@ -217,10 +244,12 @@ async function injectOutfits(
   );
 }
 
-function shouldAttachCatalog(plan: FashionQueryPlan, userMessage: string): boolean {
+export function shouldAttachCatalog(plan: FashionQueryPlan, userMessage: string): boolean {
   if (plan.needsFollowUp) return false;
   if (["combine", "similar", "browse", "color", "style", "general"].includes(plan.intent)) {
     if (plan.intent === "general") {
+      // ADDED: "what suits a pear shape" names no garment but still wants cards
+      if (hasFitSignal(detectFitMention(userMessage))) return true;
       return /\b(outfit|clothes|clothing|wear|recommend|shirt|dress|pants|skirt|style)\b/i.test(
         userMessage
       );
@@ -239,7 +268,8 @@ export async function generateFashionResponse(
   userMessage: string,
   history: Message[] = [],
   imageData?: string,
-  wardrobe: WardrobeItem[] = []
+  wardrobe: WardrobeItem[] = [],
+  fitProfile: ChatFitProfile | null = null
 ) {
   const hasImage = Boolean(imageData);
   if (!hasImage) {
@@ -253,14 +283,18 @@ export async function generateFashionResponse(
     .map((m) => m.content)
     .filter(Boolean)
     .slice(-6);
-  const retrievalPlan = buildRetrievalPlan(userMessage, hasImage, priorUserTexts);
+  const retrievalPlan = applyFitProfile(
+    buildRetrievalPlan(userMessage, hasImage, priorUserTexts),
+    fitProfile
+  );
   const wardrobeInventory = formatWardrobeInventory(wardrobe);
 
   if (useLocalDataFallback) {
     const localResponse = await generateLocalFashionResponse(
       userMessage,
       hasImage,
-      priorUserTexts
+      priorUserTexts,
+      fitProfile
     );
     let formattedResponse = localResponse.message;
     const wardrobeOutfits = selectWardrobeForChat(
@@ -427,7 +461,8 @@ export async function generateFashionResponse(
     const localResponse = await generateLocalFashionResponse(
       userMessage,
       hasImage,
-      priorUserTexts
+      priorUserTexts,
+      fitProfile
     );
     let formattedResponse = localResponse.message;
     const wardrobeOutfits = selectWardrobeForChat(
