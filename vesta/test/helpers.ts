@@ -23,7 +23,7 @@ export const stopServer = () => proxy.dispose();
 export interface AiCall { model: string; input: any }
 export type AiScript = (call: AiCall) => unknown;
 
-export async function server(options: { ai?: AiScript; store?: () => unknown; image?: () => Response; env?: Partial<Env> } = {}) {
+export async function server(options: { ai?: AiScript; store?: (catalog: any) => unknown; image?: () => Response; env?: Partial<Env> } = {}) {
   clearShopCache();
   await proxy.env.DB.batch(["fit", "chats", "saved", "wardrobe", "counters", "kept"].map((t) => proxy.env.DB.prepare(`DELETE FROM ${t}`)));
   for (const { key } of (await proxy.env.PHOTOS.list()).objects) await proxy.env.PHOTOS.delete(key);
@@ -46,7 +46,7 @@ export async function server(options: { ai?: AiScript; store?: () => unknown; im
     if (hostname === "mcp.shop.com") {
       const { catalog } = JSON.parse(String(init!.body)).params.arguments;
       storeCalls.push(catalog);
-      return Response.json(options.store ? options.store() : RECORDED.jackets);
+      return Response.json(options.store ? options.store(catalog) : RECORDED.jackets);
     }
     if (hostname === "cdn.shopify.com") return options.image?.() ?? new Response(JPEG, { headers: { "content-type": "image/jpeg" } });
     throw new Error(`the test did not expect a call to ${hostname}`);

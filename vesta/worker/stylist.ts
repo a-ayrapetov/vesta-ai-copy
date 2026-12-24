@@ -47,6 +47,7 @@ const planSchema = z.object({
   reply: text(600).catch("").transform((s) => (s === "string" ? "" : s)),
 }).refine((p) => p.searches.length || p.looks_like_photo || p.closet.length || p.reply, "neither searches nor an answer");
 type Plan = z.infer<typeof planSchema>;
+const NOT_CLOTHES = /\b(swim\w*|trunks?|bikinis?|boardshorts?|board shorts?|boxers?|briefs?|underwear|undershirts?|lingerie|bras?|bralettes?|pant(?:y|ies)|thongs?)\b/i;
 const SHOWS_PERSON = new Set(["shopper", "body"]);
 
 const pickSchema = z.object({
@@ -180,12 +181,21 @@ async function shop(env: Env, r: Request, plan: Plan): Promise<Answer> {
     ...(plan.max_price_usd ? { maxPriceCents: Math.round(plan.max_price_usd * 100) } : {}),
     ...(plan.min_price_usd ? { minPriceCents: Math.round(plan.min_price_usd * 100) } : {}),
   };
-  const searches: { label: string; query: ShopQuery }[] = similar
-    ? [{ label: "Looks like your photo", query: { ...base, image: r.photo } }]
-    : plan.searches.map((s) => ({ label: s.label, query: { ...base, ...(s.max_price_usd ? { maxPriceCents: Math.round(s.max_price_usd * 100) } : {}), query: s.query, limit: plan.searches.length <= 2 ? 20 : 10 } }));
+  const searches: { label: string; looks: string; query: ShopQuery }[] = similar
+    ? [{ label: "Looks like your photo", looks: "", query: { ...base, image: r.photo } }]
+    : plan.searches.map((s) => ({ label: s.label, looks: s.looks || s.query, query: { ...base, ...(s.max_price_usd ? { maxPriceCents: Math.round(s.max_price_usd * 100) } : {}), query: s.query, limit: plan.searches.length <= 2 ? 20 : 10 } }));
+  if (plan.photo_shows === "body" && !NOT_CLOTHES.test(r.message)) {
+    // What they wear in a body photo is not a wish
+    const outfit = searches.filter((s) => !NOT_CLOTHES.test(`${s.label} ${s.query.query}`));
+    if (outfit.length) searches.splice(0, searches.length, ...outfit);
+  }
   r.onPlan?.(searches.map((s) => s.label));
 
-  const results = await Promise.allSettled(searches.map((s) => searchShops(s.query)));
+  const results = await Promise.allSettled(searches.map(async (s) => {
+    const items = await searchShops(s.query);
+    // A very precise wish can find nothing at all; the garment by its name finds something to choose from
+    return items.length || !s.query.query ? items : searchShops({ ...s.query, query: s.label });
+  }));
   if (results.every((x) => x.status === "rejected")) throw new ShopError("no search answered");
   const seen = new Set(r.used);
   const rails: Rail[] = searches.map((s, i) => {
@@ -196,7 +206,7 @@ async function shop(env: Env, r: Request, plan: Plan): Promise<Answer> {
 
   // A fair share of the photos for every garment
   const share = Math.floor(MAX_PHOTOS / rails.length);
-  const toSee = similar ? [] : rails.flatMap((rail, i) => rail.items.slice(0, share).map((item) => ({ item, shows: plan.searches[i].looks || plan.searches[i].query })));
+  const toSee = similar ? [] : rails.flatMap((rail, i) => rail.items.slice(0, share).map((item) => ({ item, shows: searches[i].looks })));
   const scores = await look(env, toSee.map(({ item, shows }) => ({ image: item.image, shows })));
   const match = new Map(toSee.map(({ item }, i) => [item.id, scores[i]]));
   for (const rail of rails) {
@@ -225,6 +235,12 @@ async function shop(env: Env, r: Request, plan: Plan): Promise<Answer> {
         items: Array.from(new Set(picked.picks)).map((k) => numbered[k - 1]).filter((c) => c?.rail === i).map((c) => c.item).slice(0, perRail),
       }))
     : rails.map((rail) => ({ label: rail.label, items: rail.items.slice(0, perRail) }));
+  // In an outfit every garment gets a choice: what the picker left empty is filled with what the eyes were sure of
+  if (picked && rails.length > 1 && chosen.some((c) => c.items.length)) {
+    chosen.forEach((c, i) => {
+      if (c.items.length === 0) c.items = rails[i].items.filter((item) => (match.get(item.id) ?? 0) >= 0.7).slice(0, 3);
+    });
+  }
   const full = chosen.filter((rail) => rail.items.length > 0).map((rail) => ({ ...rail, items: rail.items.map((item) => withFitNote(item, r.fit)) }));
   return {
     reply: [picked?.reply ?? (full.length ? "Here's what the stores have." : NOTHING), plan.question].filter(Boolean).join(" "),

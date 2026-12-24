@@ -24,7 +24,7 @@ const toBase64 = (buffer: ArrayBuffer) => {
   return btoa(out);
 };
 
-interface Picture { content_type: string; base64: string }
+export interface Picture { content_type: string; base64: string }
 export const fromStore = (address: string) => URL.canParse(address) && new URL(address).protocol === "https:" && new URL(address).hostname === "cdn.shopify.com";
 
 /** A product photo as a JPEG or PNG of that width. The server fetches from the stores' photo host and nowhere else. */
@@ -87,4 +87,14 @@ export async function inspect(env: Env, person: Picture, garments: Picture[]): P
   });
   const bare = garments.map((_, i) => a?.[`bare${i + 2}`]);
   return a && a.person !== undefined && a.adult !== undefined && a.minor !== undefined && bare.every((p) => p !== undefined) ? { person: a.person, adult: a.adult, minor: a.minor, undressed: a.undressed ?? 0, bare: bare as number[] } : null;
+}
+
+/** Compares the shopper's photo with the finished picture. Null when the check could not run. */
+export async function compare(env: Env, before: Picture, after: Picture): Promise<{ same: number; hair: number; slim: number } | null> {
+  const a = await judge(env, "Image 1 is the original photo of a person. Image 2 was made from it with other clothes.", [before, after], {
+    same: "Do image 1 and image 2 show the same person: the same face and the same hair?",
+    hair: "Is the hair in image 2 the same length and cut as in image 1?",
+    slim: "Is the person's body in image 2 clearly slimmer than in image 1?",
+  });
+  return a && a.same !== undefined && a.hair !== undefined && a.slim !== undefined ? { same: a.same, hair: a.hair, slim: a.slim } : null;
 }

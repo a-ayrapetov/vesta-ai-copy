@@ -10,8 +10,9 @@ import * as z from "zod";
 import { ask, type Photo } from "./ai";
 import { addSpend, spentToday } from "./data";
 import { HttpError, type Env } from "./env";
-import { inspect, loadPhoto } from "./eyes";
+import { compare, inspect, loadPhoto } from "./eyes";
 import { open, save, sideBySide, within, type Box, type Picture } from "./pictures";
+import { detectAnchorCategory } from "./words";
 
 const MODEL = "@cf/black-forest-labs/flux-2-klein-9b";
 /** $0.015 for the picture and $0.002 for the four that go in: https://developers.cloudflare.com/workers-ai/platform/pricing/ */
@@ -60,7 +61,7 @@ export function arrange(person: Picture, head: Box, garments: { name: string; pi
   }
   return {
     pictures,
-    prompt: `Edit image 0, a photo of a person. Image 1 is a close-up of the same person's head. Change only the clothes: dress the person in ${words.join("; ")}. Take only the named piece from each of those pictures, never the people in them. Pieces that replace something the person wears take its place; open jackets, cardigans and overshirts go over the top.${undressed ? " In image 0 the person is not dressed. In the result they are fully dressed, with no underwear and no bare chest showing: where these pieces leave something open, add a plain white t-shirt on top and plain straight blue jeans below." : ""} The face must be exactly the face in image 1: same eyes, nose, mouth, skin and age, no makeup added, no beautifying; anything in front of it, like a phone, stays. The body stays exactly as wide and as tall as in image 0, never slimmer. Keep the hair, pose, arms, hands, camera angle and background of image 0, and end the picture where image 0 ends: nothing below its lower edge is added. Realistic photo.`,
+    prompt: `Edit image 0, a photo of a person. Image 1 is a close-up of the same person's head. Change only the clothes: dress the person in ${words.join("; ")}. Take only the named piece from each of those pictures, never the people in them: they are only mannequins. Pieces that replace something the person wears take its place; open jackets, cardigans and overshirts go over the top.${undressed ? " In image 0 the person is not dressed. In the result they are fully dressed, with no underwear and no bare chest showing: where these pieces leave something open, add a plain white t-shirt on top and plain straight blue jeans below." : ""} The face must be exactly the face in image 1: same eyes, nose, mouth, skin and age, no makeup added, no beautifying; anything in front of it, like a phone, stays. The body stays exactly as wide and as tall as in image 0, never slimmer. Keep the hair, pose, arms, hands, camera angle and background of image 0, and end the picture where image 0 ends: nothing below its lower edge is added. Realistic photo.`,
   };
 }
 
@@ -95,7 +96,14 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
   // Without the head to go by, the model makes up a different person
   if (!body.head) throw new HttpError(422, "Your head isn't in this photo, so the picture wouldn't be you. Use one with all of you in it. Here's your look, laid out meanwhile.");
   if (found.adult < 0.9 || found.minor > 0.1) throw new HttpError(422, "I only make these pictures when the photo clearly shows an adult. Here's your look, laid out instead.");
-  const decent = clothes.filter((_, i) => found.bare[i] < 0.5);
+  // Nobody wears two pairs of jeans; tops and jackets can be layered
+  const worn = new Set<string>();
+  const decent = clothes.filter((c, i) => {
+    if (found.bare[i] >= 0.5) return false;
+    const kind = detectAnchorCategory(c.name);
+    if (["bottom", "dress", "shoes", "bag"].includes(kind) && worn.has(kind)) return false;
+    return worn.add(kind);
+  });
   if (decent.length === 0) throw new HttpError(422, "I don't put underwear, swimwear or see-through clothes on photos.");
 
   // With shoes in the order, a photo that ends at the thighs would get tiny legs squeezed in
@@ -121,16 +129,27 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
     if (!result?.image) throw new Error("no picture in the reply");
     return String(result.image);
   };
-  let image: string;
-  try {
-    // Their filter now and then flags a harmless picture (3030). Every try comes out different, so one more is fair
-    image = await make().catch((error) => { if (/\b3030\b/.test(String(error?.message))) return make(); throw error; });
-  } catch (error) {
-    console.error(`${MODEL} failed after ${Date.now() - started} ms: ${(error instanceof Error ? error.message : String(error)).slice(0, 300)}`);
-    throw new HttpError(503, "The picture didn't work out this time. Try again, or use another photo.");
+  // Every picture is looked at before she sees it. Measured on 2026-12-24: good ones score 0.94 and more for the same
+  // person, and a woman who came back as the model from the jeans photo scored 0.30
+  let best: { bytes: Uint8Array<ArrayBuffer>; slim: number } | undefined;
+  let tries = 0;
+  while (tries++ < 2) {
+    try {
+      const image = await make();
+      await addSpend(env.DB, DOLLARS);
+      const bytes = Uint8Array.from(atob(image), (c) => c.charCodeAt(0));
+      const seen = await compare(env, { content_type: photo.contentType, base64: photo.base64 }, { content_type: bytes[0] === 0x89 ? "image/png" : "image/jpeg", base64: image });
+      console.log(JSON.stringify({ tryon: tries, ...seen, ms: Date.now() - started }));
+      if (!seen || seen.same < 0.85 || seen.hair < 0.75) continue;
+      if (!best || seen.slim < best.slim) best = { bytes, slim: seen.slim };
+      if (seen.slim <= 0.35) break;
+    } catch (error) {
+      const message = (error instanceof Error ? error.message : String(error)).slice(0, 300);
+      console.error(`${MODEL} failed after ${Date.now() - started} ms: ${message}`);
+      // Their filter now and then flags a harmless picture (3030). Every try comes out different, so one more is fair
+      if (!/\b3030\b/.test(message)) break;
+    }
   }
-  await addSpend(env.DB, DOLLARS);
-  console.log(JSON.stringify({ ai: MODEL, garments: visible.length, ms: Date.now() - started }));
-  const bytes = Uint8Array.from(atob(image), (c) => c.charCodeAt(0));
-  return new Response(bytes, { headers: { "content-type": bytes[0] === 0x89 ? "image/png" : "image/jpeg", "cache-control": "no-store" } });
+  if (!best) throw new HttpError(503, "I couldn't get a picture that really looks like you this time. Try again, or use another photo.");
+  return new Response(best.bytes, { headers: { "content-type": best.bytes[0] === 0x89 ? "image/png" : "image/jpeg", "cache-control": "no-store" } });
 }

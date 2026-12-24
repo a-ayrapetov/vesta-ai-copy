@@ -244,7 +244,7 @@ const garment = (name: string) => ({ name, image: JACKET });
 /** The check, the look for the head, and the picture itself. */
 const dresser = (over: Record<string, number> = {}, head: object | null = { left: 40, top: 5, right: 60, bottom: 25 }) => (call: AiCall) =>
   isTryOn(call) ? { image: PHOTO.split(",")[1] }
-  : isEyes(call) ? { answers: Object.fromEntries(Object.keys(call.input.questions).map((id) => [id, { type: "noul", noul: over[id] ?? (id.startsWith("bare") || id === "minor" || id === "undressed" ? 0.02 : 0.97) }])), usage: { input_tokens: 1000 } }
+  : isEyes(call) ? { answers: Object.fromEntries(Object.keys(call.input.questions).map((id) => [id, { type: "noul", noul: over[id] ?? (id.startsWith("bare") || id === "minor" || id === "undressed" || id === "slim" ? 0.02 : 0.97) }])), usage: { input_tokens: 1000 } }
   : says({ head, feet: over.feet !== 0 });
 const wear = (over: object = {}) => ({ photo: PHOTO, garments: [garment("Brown jacket")], ...over });
 const sentForm = (call: AiCall) => new Response(call.input.multipart.body, { headers: { "content-type": call.input.multipart.contentType } }).formData();
@@ -335,6 +335,32 @@ test("a picture the service flags by mistake is tried once more, not twice", asy
   expect(second.aiCalls.filter(isTryOn)).toHaveLength(2);
 });
 
+// Real scores, 2026-12-24: 14 good pictures got 0.94 and more for "same"; one woman came back as the jeans model and got 0.30
+const checked = (scores: Record<string, number>[]) => {
+  let n = 0;
+  return (call: AiCall) => (isEyes(call) && "same" in call.input.questions ? dresser(scores[Math.min(n++, scores.length - 1)])(call) : dresser()(call));
+};
+test.each([
+  ["somebody else at first, then her: she sees only the second", [{ same: 0.3, hair: 0.02 }, {}], 200, 2],
+  ["somebody else twice: she sees none of them", [{ same: 0.3 }], 503, 2],
+  ["other hair twice: none either", [{ hair: 0.1 }], 503, 2],
+  ["slimmer than she is, then right", [{ slim: 0.6 }, {}], 200, 2],
+  ["right at once: no second picture is paid for", [{}], 200, 1],
+])("the finished picture is checked: %s", async (_what, scores, status, pictures) => {
+  const { browser, aiCalls } = await server({ ai: checked(scores as Record<string, number>[]) });
+  expect((await (await browser()).send("POST", "/api/tryon", wear())).status).toBe(status);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(pictures);
+});
+
+test("of two pairs of jeans she wears one", async () => {
+  const { browser, aiCalls } = await server({ ai: dresser() });
+  await (await browser()).send("POST", "/api/tryon", wear({ garments: ["Straight leg jeans", "Bootcut jeans", "White tee"].map(garment) }));
+  const prompt = (await sentForm(aiCalls.find(isTryOn)!)).get("prompt");
+  expect(prompt).toContain("Straight leg jeans");
+  expect(prompt).not.toContain("Bootcut");
+  expect(prompt).toContain("White tee");
+});
+
 // Real scores from clef-2, 2026-12-24: photos in kids' and teen listings got up to 0.73 for "adult", grown women 0.95 and more
 test.each([
   ["a teenager who looks nearly grown", { adult: 0.73, minor: 0.19 }, /adult/i],
@@ -374,6 +400,35 @@ test("a body photo is read for its shape: the picker is told, and one question c
   expect(data.reply).toMatch(/What do you dress for most days\?$/);
   const pick = aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0];
   expect(String(pick.input.messages[1].content)).toMatch(/body photo/i);
+});
+
+test("a body photo in swim shorts never brings back swim shorts", async () => {
+  const searches = [{ label: "Swim shorts", query: "men's swim trunks", looks: "swim trunks" }, { label: "Shirt", query: "linen camp shirt", looks: "a linen shirt" }];
+  const { browser, storeCalls } = await server({ ai: good({ plan: { photo_shows: "body", photo_note: "Broad shoulders.", searches } }) });
+  await (await browser()).say("this is my body. what fits me?", { photo: PHOTO });
+  expect(storeCalls.map((c) => c.query)).not.toContain("men's swim trunks");
+  storeCalls.length = 0;
+  await (await browser()).say("what swim shorts fit me?", { photo: PHOTO });
+  expect(storeCalls.map((c) => c.query), "unless that is what was asked for").toContain("men's swim trunks");
+});
+
+test("a garment the store has nothing for is searched again in plainer words", async () => {
+  const { RECORDED } = await import("./helpers");
+  let n = 0;
+  const empty = { ...RECORDED.jackets, result: { ...RECORDED.jackets.result, structuredContent: { products: [], pagination: {} } } };
+  const { browser, storeCalls } = await server({ ai: good({ plan: { searches: [{ label: "Trousers", query: "mid rise lightly tapered wool trousers with side tabs", looks: "trousers" }] } }), store: () => (n++ === 0 ? empty : RECORDED.jackets) });
+  const { data } = await (await browser()).say("trousers that fit me");
+  expect(storeCalls[1].query).toBe("Trousers");
+  expect(allItems(data).length).toBeGreaterThan(0);
+});
+
+test("a garment the picker forgot is filled with what the eyes were sure of", async () => {
+  const searches = [{ label: "Jacket", query: "leather jacket", looks: "a jacket" }, { label: "Trousers", query: "black trousers", looks: "trousers" }];
+  const { RECORDED } = await import("./helpers");
+  const { browser } = await server({ ai: good({ plan: { searches }, picks: [1, 2, 3] }), store: (c) => (/trousers/.test(c.query) ? RECORDED.martens : RECORDED.jackets) });
+  const { data } = await (await browser()).say("something the Ramones would wear");
+  expect(data.rails.map((r: any) => r.label)).toEqual(["Jacket", "Trousers"]);
+  expect(data.rails[1].items.length).toBe(3);
 });
 
 // ---------- found by the 200 shoppers ----------
