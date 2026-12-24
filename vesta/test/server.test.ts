@@ -319,10 +319,31 @@ test("one see-through top is left out, the rest of the look is worn", async () =
   expect(prompt).not.toContain("Mesh top");
 });
 
-test("a body photo in underwear: whatever the pieces leave open is covered too", async () => {
+// Seen live: told to "add jeans where something is open", it drew one grey trouser leg and one of denim
+test.each([
+  [["Navy blazer"], true, true],
+  [["Navy blazer", "White tee"], false, true],
+  [["Straight jeans"], true, false],
+  [["White tee", "Grey trousers"], false, false],
+  [["Red midi dress"], false, false],
+])("a body photo in underwear, wearing %j: only what is missing is added", async (names, tee, jeans) => {
   const { browser, aiCalls } = await server({ ai: dresser({ undressed: 0.98 }) });
-  await (await browser()).send("POST", "/api/tryon", wear());
-  expect((await sentForm(aiCalls.find(isTryOn)!)).get("prompt")).toMatch(/fully dressed/);
+  await (await browser()).send("POST", "/api/tryon", wear({ garments: names.map(garment) }));
+  const prompt = String((await sentForm(aiCalls.find(isTryOn)!)).get("prompt"));
+  expect(prompt).toMatch(/fully dressed/);
+  expect(/plain white t-shirt/.test(prompt)).toBe(tee);
+  expect(/plain straight blue jeans/.test(prompt)).toBe(jeans);
+});
+
+test("when the model in a store photo takes over, her head is painted out for the second try", async () => {
+  const { browser, aiCalls } = await server({ ai: checked([{ same: 0.04, hair: 0.02 }, {}]) });
+  expect((await (await browser()).send("POST", "/api/tryon", wear({ garments: ["Straight jeans", "White tee"].map(garment) }))).status).toBe(200);
+  const heads = aiCalls.filter((c) => !isEyes(c) && !isTryOn(c) && /find the head/.test(c.input.messages[0].content));
+  expect(heads).toHaveLength(1 + 2); // hers, then the two store photos
+  const [first, second] = await Promise.all(aiCalls.filter(isTryOn).map(sentForm));
+  const bytes = async (f: FormData, i: number) => (await (f.get(`input_image_${i}`) as File).bytes()).join();
+  expect(await bytes(second, 0)).toBe(await bytes(first, 0));
+  expect(await bytes(second, 2)).not.toBe(await bytes(first, 2));
 });
 
 test("a picture the service flags by mistake is tried once more, not twice", async () => {

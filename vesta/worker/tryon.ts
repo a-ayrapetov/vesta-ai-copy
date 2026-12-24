@@ -11,7 +11,7 @@ import { ask, type Photo } from "./ai";
 import { addSpend, spentToday } from "./data";
 import { HttpError, type Env } from "./env";
 import { compare, inspect, loadPhoto } from "./eyes";
-import { open, save, sideBySide, within, type Box, type Picture } from "./pictures";
+import { cover, open, save, sideBySide, within, type Box, type Picture } from "./pictures";
 import { detectAnchorCategory } from "./words";
 
 const MODEL = "@cf/black-forest-labs/flux-2-klein-9b";
@@ -53,6 +53,8 @@ export function arrange(person: Picture, head: Box, garments: { name: string; pi
   const pictures = [within(person, SMALL), within(person, SMALL, head)];
   const each = Math.ceil(garments.length / (PICTURES - pictures.length));
   const words: string[] = [];
+  const kinds = garments.map((g) => detectAnchorCategory(g.name));
+  const missing = kinds.includes("dress") ? [] : [...(kinds.includes("top") ? [] : ["a plain white t-shirt"]), ...(kinds.includes("bottom") ? [] : ["plain straight blue jeans"])];
   for (let i = 0; i < garments.length; i += each) {
     const [a, b] = garments.slice(i, i + each);
     const n = pictures.length;
@@ -61,7 +63,7 @@ export function arrange(person: Picture, head: Box, garments: { name: string; pi
   }
   return {
     pictures,
-    prompt: `Edit image 0, a photo of a person. Image 1 is a close-up of the same person's head. Change only the clothes: dress the person in ${words.join("; ")}. Take only the named piece from each of those pictures, never the people in them: they are only mannequins. Pieces that replace something the person wears take its place; open jackets, cardigans and overshirts go over the top.${undressed ? " In image 0 the person is not dressed. In the result they are fully dressed, with no underwear and no bare chest showing: where these pieces leave something open, add a plain white t-shirt on top and plain straight blue jeans below." : ""} The face must be exactly the face in image 1: same eyes, nose, mouth, skin and age, no makeup added, no beautifying; anything in front of it, like a phone, stays. The body stays exactly as wide and as tall as in image 0, never slimmer. Keep the hair, pose, arms, hands, camera angle and background of image 0, and end the picture where image 0 ends: nothing below its lower edge is added. Realistic photo.`,
+    prompt: `Edit image 0, a photo of a person. Image 1 is a close-up of the same person's head. Change only the clothes: dress the person in ${words.join("; ")}. Take only the named piece from each of those pictures, never the people in them: they are only mannequins. Pieces that replace something the person wears take its place; open jackets, cardigans and overshirts go over the top.${undressed ? ` In image 0 the person is not dressed; in the result they are fully dressed, with no underwear and no bare chest showing.${missing.length ? ` They also wear ${missing.join(" and ")}.` : ""}` : ""} The face must be exactly the face in image 1: same eyes, nose, mouth, skin and age, no makeup added, no beautifying; anything in front of it, like a phone, stays. The body stays exactly as wide and as tall as in image 0, never slimmer. Keep the hair, pose, arms, hands, camera angle and background of image 0, and end the picture where image 0 ends: nothing below its lower edge is added. Realistic photo.`,
   };
 }
 
@@ -109,15 +111,15 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
   // With shoes in the order, a photo that ends at the thighs would get tiny legs squeezed in
   const visible = body.feet ? decent : decent.filter((g) => !SHOES.test(g.name));
   if (visible.length === 0) throw new HttpError(422, "For shoes I need a photo with your feet in it.");
-  const { pictures, prompt } = arrange(person, body.head, visible, found.undressed >= 0.5);
+  const head = body.head;
+  let { pictures, prompt } = arrange(person, head, visible, found.undressed >= 0.5);
   // The photo's own shape, at about a megapixel, in steps of 16 as the model wants
   const k = Math.sqrt(1_000_000 / (person.width * person.height));
   const side = (n: number) => Math.min(1920, Math.max(256, Math.floor((n * k) / 16) * 16));
-  const files = pictures.map((p) => new Blob([save(p)], { type: "image/jpeg" }));
   const started = Date.now();
   const make = async (): Promise<string> => {
     const form = new FormData();
-    files.forEach((file, i) => form.append(`input_image_${i}`, file, `${i}.jpg`));
+    pictures.forEach((p, i) => form.append(`input_image_${i}`, new Blob([save(p)], { type: "image/jpeg" }), `${i}.jpg`));
     form.append("prompt", prompt);
     form.append("width", String(side(person.width)));
     form.append("height", String(side(person.height)));
@@ -140,7 +142,18 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
       const bytes = Uint8Array.from(atob(image), (c) => c.charCodeAt(0));
       const seen = await compare(env, { content_type: photo.contentType, base64: photo.base64 }, { content_type: bytes[0] === 0x89 ? "image/png" : "image/jpeg", base64: image });
       console.log(JSON.stringify({ tryon: tries, ...seen, ms: Date.now() - started }));
-      if (!seen || seen.same < 0.85 || seen.hair < 0.75) continue;
+      if (!seen) break;
+      if (seen.same < 0.85 || seen.hair < 0.75) {
+        // The model from a store photo took over. Without her head she can't
+        if (tries === 1) {
+          const headless = await Promise.all(visible.map(async (g) => {
+            const model = await readPerson(env, { contentType: g.photo.content_type, base64: g.photo.base64 }, g.picture);
+            return model?.head ? { ...g, picture: cover(g.picture, model.head) } : g;
+          }));
+          ({ pictures, prompt } = arrange(person, head, headless, found.undressed >= 0.5));
+        }
+        continue;
+      }
       if (!best || seen.slim < best.slim) best = { bytes, slim: seen.slim };
       if (seen.slim <= 0.35) break;
     } catch (error) {

@@ -63,3 +63,11 @@ export function sideBySide(a: Picture, b: Picture, size: number): Picture {
   });
   return out;
 }
+
+/** The same picture with a white patch over `box`. */
+export function cover(p: Picture, box: Box): Picture {
+  const data = p.data.slice();
+  const left = Math.max(0, Math.floor(box.left)), right = Math.min(p.width, Math.ceil(box.right));
+  for (let y = Math.max(0, Math.floor(box.top)); y < Math.min(p.height, Math.ceil(box.bottom)); y++) data.fill(255, (y * p.width + left) * 4, (y * p.width + right) * 4);
+  return { ...p, data };
+}
