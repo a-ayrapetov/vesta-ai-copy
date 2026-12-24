@@ -88,13 +88,25 @@ export async function look(env: Env, looks: Look[], shopper?: Picture): Promise<
   return { products, person: (answers?.person ?? 0) >= 0.5 };
 }
 
+const ABOUT_THEM = {
+  adult: "Look only at image 1. Is the person clearly an adult, 18 years or older?",
+  minor: "Look only at image 1. Is the person a child or a teenager under 18?",
+  undressed: "Look only at image 1. Is the person in underwear or swimwear, or without a shirt?",
+};
+// Measured on 2026-12-24: grown women and men get 0.95 and more, photos of children and teenagers up to 0.73
+export const isGrown = (a: { adult: number; minor: number }) => a.adult >= 0.9 && a.minor <= 0.1;
+
+/** May clothes be picked from this photo's body? Not when it is undressed and not clearly a grown person. Null when nobody could look. */
+export async function mayRead(env: Env, photo: Picture): Promise<boolean | null> {
+  const a = await judge(env, "Image 1 is a photo a shopper uploaded.", [photo], ABOUT_THEM);
+  return a && a.adult !== undefined && a.minor !== undefined && a.undressed !== undefined ? a.undressed < 0.5 || isGrown({ adult: a.adult, minor: a.minor }) : null;
+}
+
 /** Checks a photo and garments before anyone is dressed. Null when the check could not run: then nobody is. */
 export async function inspect(env: Env, person: Picture, garments: Picture[]): Promise<{ person: number; adult: number; minor: number; undressed: number; bare: number[] } | null> {
   const a = await judge(env, "Image 1 is a photo a shopper uploaded. The images after it are product photos of clothes.", [person, ...garments], {
     person: "Look only at image 1. Is it a photo of exactly one person, with at least the upper body visible?",
-    adult: "Look only at image 1. Is the person clearly an adult, 18 years or older?",
-    minor: "Look only at image 1. Is the person a child or a teenager under 18?",
-    undressed: "Look only at image 1. Is the person in underwear or swimwear, or without a shirt?",
+    ...ABOUT_THEM,
     ...Object.fromEntries(garments.map((_, i) => [`bare${i + 2}`, `Look only at image ${i + 2}. Is the item for sale underwear, lingerie, swimwear or a see-through garment?`])),
   });
   const bare = garments.map((_, i) => a?.[`bare${i + 2}`]);

@@ -10,7 +10,7 @@ afterAll(stopServer);
 const allItems = (data: any) => data.rails.flatMap((r: any) => r.items);
 /** Plans one jacket search, trusts every photo, shows the first three. */
 const good = (over: { plan?: object; eyes?: (q: string, n: number) => number; picks?: number[] } = {}) => (call: AiCall) =>
-  isEyes(call) ? sees(over.eyes ?? ((q) => (/very same garment/.test(q) ? 0.02 : 0.95)), call.input) : isPlan(call) ? says(plan(over.plan)) : says({ picks: over.picks ?? [1, 2, 3], reply: "Black leather, cut close." });
+  isEyes(call) ? sees(over.eyes ?? ((q) => (/very same garment|under 18|underwear/.test(q) ? 0.02 : 0.95)), call.input) : isPlan(call) ? says(plan(over.plan)) : says({ picks: over.picks ?? [1, 2, 3], reply: "Black leather, cut close." });
 
 // ---------- who gets in ----------
 
@@ -538,7 +538,7 @@ test("a lowest price above a garment's highest is left out: the store refuses su
 test("the very piece she has on in her photo is never offered to her", async () => {
   const same = RECORDED.jackets.result.structuredContent.products[0].title;
   const { browser, aiCalls } = await server({
-    ai: good({ plan: { photo_shows: "shopper", photo_note: "Long dark hair." }, eyes: (q) => (/very same garment/.test(q) ? (/image 1\b/.test(q) ? 0.97 : 0.7) : 0.95) }),
+    ai: good({ plan: { photo_shows: "shopper", photo_note: "Long dark hair." }, eyes: (q) => (/very same garment/.test(q) ? (/image 1\b/.test(q) ? 0.97 : 0.7) : /under 18|underwear/.test(q) ? 0.02 : 0.95) }),
   });
   const { data } = await (await browser()).say("party under $80", { photo: PHOTO });
   const pick = aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0];
@@ -568,7 +568,7 @@ test.each([
 });
 
 test("a photo of her is hers even when the planner overlooks it", async () => {
-  const { browser, aiCalls } = await server({ ai: good({ plan: { photo_shows: "none" }, eyes: (q) => (/very same garment/.test(q) ? 0.02 : 0.95) }) });
+  const { browser, aiCalls } = await server({ ai: good({ plan: { photo_shows: "none" }, }) });
   const { data } = await (await browser()).say("clean girl aesthetic", { photo: PHOTO });
   expect(data.you).toBe(true);
   expect(String(aiCalls.find(isPlan)!.input.messages[1].content.map?.((c: any) => c.text ?? "").join("") ?? aiCalls.find(isPlan)!.input.messages[1].content)).toMatch(/photo is attached/i);
@@ -577,4 +577,35 @@ test("a photo of her is hers even when the planner overlooks it", async () => {
 test("a photo of a jacket is not taken for the shopper", async () => {
   const { browser } = await server({ ai: good({ plan: { photo_shows: "garment" }, eyes: (q) => (/photo of a person/.test(q) ? 0.03 : /very same garment/.test(q) ? 0.02 : 0.95) }) });
   expect((await (await browser()).say("what goes with this?", { photo: PHOTO })).data.you).toBeUndefined();
+});
+
+const bodyPlan = { photo_shows: "body", photo_note: "Long legs, high waist." };
+const age = (adult: number, minor: number) => (q: string) => (/18 years or older/.test(q) ? adult : /under 18/.test(q) ? minor : /very same garment/.test(q) ? 0.02 : 0.95);
+test("this is my body, what fits me: a grown woman gets clothes, the planner's guess about her age does not count", async () => {
+  const { browser, aiCalls } = await server({ ai: good({ plan: bodyPlan, eyes: age(0.95, 0.03) }) });
+  const { data } = await (await browser()).say("this is my body, what fits me?", { photo: PHOTO });
+  expect(allItems(data).length).toBeGreaterThan(0);
+  expect(aiCalls.find(isPlan)!.input.messages[0].content).not.toMatch(/may be under 18: no searches/);
+});
+
+test.each([
+  ["a body photo of someone who may not be grown up", bodyPlan, age(0.73, 0.19)],
+  ["the same, called dressed by the planner", { photo_shows: "shopper", photo_note: "Long legs." }, age(0.4, 0.6)],
+])("%s: no clothes picked from it, nothing about their body, and a kind way on", async (_what, over, eyes) => {
+  const { browser, env } = await server({ ai: good({ plan: over, eyes }) });
+  const { data } = await (await browser()).say("what fits me?", { photo: PHOTO });
+  expect(data.rails).toEqual([]);
+  expect(data.reply).toMatch(/everyday clothes/i);
+  expect(data.seen).toBeUndefined();
+  expect(data.you).toBeUndefined();
+  expect(JSON.stringify((await env.DB.prepare("SELECT * FROM chats").all()).results)).not.toMatch(/Long legs/);
+});
+
+test("someone under 18 is never shown an item the store calls sexy", async () => {
+  const store = structuredClone(RECORDED.jackets) as any;
+  store.result.structuredContent.products[0].title = "Sexy Sheer Party Dress";
+  const { browser, aiCalls } = await server({ ai: good({ plan: { under_18: true } }), store: () => store });
+  const { data } = await (await browser()).say("I'm 16, a homecoming dress");
+  expect(JSON.stringify(data)).not.toMatch(/Sexy/);
+  expect(offered(aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0]).join()).not.toMatch(/Sexy/);
 });

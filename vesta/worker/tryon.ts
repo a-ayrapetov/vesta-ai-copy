@@ -10,7 +10,7 @@ import * as z from "zod";
 import { ask, type Photo } from "./ai";
 import { addSpend, spentToday } from "./data";
 import { HttpError, type Env } from "./env";
-import { compare, inspect, loadPhoto } from "./eyes";
+import { compare, inspect, loadPhoto, isGrown } from "./eyes";
 import { cover, open, save, sideBySide, within, type Box, type Picture } from "./pictures";
 import { detectAnchorCategory } from "./words";
 
@@ -94,10 +94,9 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
   ]);
   if (!found || !body) throw new HttpError(503, "Trying on isn't working right now. Try again in a minute.");
   if (found.person < 0.5) throw new HttpError(422, "I need a photo with one person in it, from the knees up or more.");
-  // Measured on 2026-12-24: grown women and men get 0.95 and more, photos of children and teenagers up to 0.73
   // Without the head to go by, the model makes up a different person
   if (!body.head) throw new HttpError(422, "Your head isn't in this photo, so the picture wouldn't be you. Use one with all of you in it. Here's your look, laid out meanwhile.");
-  if (found.adult < 0.9 || found.minor > 0.1) throw new HttpError(422, "I only make these pictures when the photo clearly shows an adult. Here's your look, laid out instead.");
+  if (!isGrown(found)) throw new HttpError(422, "I only make these pictures when the photo clearly shows an adult. Here's your look, laid out instead.");
   // Nobody wears two pairs of jeans; tops and jackets can be layered
   const worn = new Set<string>();
   const decent = clothes.filter((c, i) => {
