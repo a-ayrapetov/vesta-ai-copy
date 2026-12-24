@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, Route, Switch, useLocation } from "wouter";
 import type { ChatRequest, ChatSummary, Turn } from "../shared/types";
 import { api, chat } from "./api";
-import { Ask, type Draft } from "./Ask";
+import { Ask, type Draft, type ShownTurn } from "./Ask";
 import { Closet } from "./Closet";
 import { Fit } from "./Fit";
 import { Icon } from "./icons";
@@ -19,7 +19,7 @@ const PAGES = [
 
 export function App() {
   const [path, go] = useLocation();
-  const [turns, setTurns] = useState<Turn[]>([]);
+  const [turns, setTurns] = useState<ShownTurn[]>([]);
   const [chatId, setChatId] = useState<string>();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [failed, setFailed] = useState<{ request: ChatRequest; message: string } | null>(null);
@@ -38,7 +38,7 @@ export function App() {
     try {
       const done = await chat({ ...request, chatId }, (labels) => mine === run.current && setDraft((d) => d && { ...d, labels }));
       if (mine !== run.current) return; // another chat was opened meanwhile
-      setTurns((old) => [...old, done]);
+      setTurns((old) => [...old, { ...done, photo: request.photo }]);
       setChatId(done.chatId);
       loadChats();
     } catch (e) {

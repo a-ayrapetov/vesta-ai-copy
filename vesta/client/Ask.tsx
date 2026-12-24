@@ -1,16 +1,31 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type RefObject } from "react";
 import type { ChatRequest, Idea, Turn } from "../shared/types";
 import { api, shrink } from "./api";
 import { Icon } from "./icons";
 import { EmptyRail, Rail } from "./Rail";
 
 export interface Draft { ask: string; photo?: string; labels?: string[] }
+/** A photo sent with a question stays on this screen only; it is not stored, so a reopened chat has none. */
+export type ShownTurn = Turn & { photo?: string };
 
 const list = (words: string[]) => (words.length < 2 ? words[0] : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`).toLowerCase();
 
-export function Ask({ turns, draft, failed, onAsk }: { turns: Turn[]; draft: Draft | null; failed: { request: ChatRequest; message: string } | null; onAsk: (r: ChatRequest) => void }) {
+export function Ask({ turns, draft, failed, onAsk }: { turns: ShownTurn[]; draft: Draft | null; failed: { request: ChatRequest; message: string } | null; onAsk: (r: ChatRequest) => void }) {
   const latest = useRef<HTMLElement>(null);
   const started = turns.length > 0 || draft || failed;
+  const [photo, setPhoto] = useState<string>();
+  const [problem, setProblem] = useState("");
+  const box = useRef<HTMLTextAreaElement>(null);
+  const attach = async (file?: File) => {
+    setProblem("");
+    if (!file) return;
+    try {
+      setPhoto(await shrink(file));
+      box.current!.focus();
+    } catch (e) {
+      setProblem((e as Error).message);
+    }
+  };
   // A new question goes to the top of the screen; the answer grows below it
   useEffect(() => {
     // Braces on purpose: scrollIntoView returns a promise in new browsers, and React would take it for a clean-up
@@ -19,10 +34,11 @@ export function Ask({ turns, draft, failed, onAsk }: { turns: Turn[]; draft: Dra
 
   return (
     <div className="ask">
-      {!started && <Welcome onAsk={onAsk} />}
+      {!started && <Welcome onAsk={onAsk} onPhoto={attach} />}
       {turns.map((turn, i) => (
         <article className="turn" key={i} ref={!draft && !failed && i === turns.length - 1 ? latest : undefined}>
           <h2>{turn.ask}</h2>
+          {turn.photo && <img className="sent-photo" src={turn.photo} alt="The photo you sent" />}
           <p className="reply">{turn.reply}</p>
           {turn.rails.map((rail) => <Rail key={rail.label} {...rail} />)}
         </article>
@@ -31,7 +47,7 @@ export function Ask({ turns, draft, failed, onAsk }: { turns: Turn[]; draft: Dra
         <article className="turn" ref={latest}>
           <h2>{draft.ask}</h2>
           {draft.photo && <img className="sent-photo" src={draft.photo} alt="The photo you sent" />}
-          <p className="reply" role="status">{draft.labels ? `Going through the stores for ${list(draft.labels)}.` : "Thinking about what works."}</p>
+          <p className="reply" role="status">{draft.labels ? `Going through the stores for ${list(draft.labels)}.` : draft.photo ? "Looking at your photo." : "Thinking about what works."}</p>
           <EmptyRail />
         </article>
       )}
@@ -42,18 +58,26 @@ export function Ask({ turns, draft, failed, onAsk }: { turns: Turn[]; draft: Dra
           <button className="button" onClick={() => onAsk(failed.request)}>Send it again</button>
         </article>
       )}
-      <Composer busy={Boolean(draft)} first={!started} onAsk={onAsk} />
+      <Composer busy={Boolean(draft)} first={!started} onAsk={onAsk} box={box} photo={photo} problem={problem} onPhoto={attach} onDrop={() => setPhoto(undefined)} />
     </div>
   );
 }
 
-function Welcome({ onAsk }: { onAsk: (r: ChatRequest) => void }) {
+function PhotoInput({ onPhoto }: { onPhoto: (file?: File) => void }) {
+  return <input type="file" accept="image/*" className="unseen" onChange={(e) => { onPhoto(e.target.files?.[0]); e.target.value = ""; }} />;
+}
+
+function Welcome({ onAsk, onPhoto }: { onAsk: (r: ChatRequest) => void; onPhoto: (file?: File) => void }) {
   const [ideas, setIdeas] = useState<Idea[] | null>(null);
   useEffect(() => void api<Idea[]>("GET", "ideas").then(setIdeas, () => setIdeas([])), []);
   return (
     <div className="welcome">
-      <h1>What are you getting dressed for?</h1>
-      <p className="lead">Tell me the place, the band, the boots you can't stop thinking about. I'll go through real stores and bring back what fits.</p>
+      <div className="welcome-top">
+        <h1>What are you getting dressed for?</h1>
+        <p className="lead">Add a photo of yourself and tell me your style. I'll go through real stores and bring back clothes that suit you.</p>
+        <label className="button main"><Icon name="photo" />Add a photo of yourself<PhotoInput onPhoto={onPhoto} /></label>
+        <p className="quiet small-print">Vesta is an AI stylist. It looks at your photo once and doesn't keep it. No photo? Just type what you want.</p>
+      </div>
       {ideas === null && <EmptyRail />}
       {ideas?.map((idea) => (
         <div className="idea" key={idea.title}>
@@ -65,11 +89,12 @@ function Welcome({ onAsk }: { onAsk: (r: ChatRequest) => void }) {
   );
 }
 
-function Composer({ busy, first, onAsk }: { busy: boolean; first: boolean; onAsk: (r: ChatRequest) => void }) {
+interface ComposerProps {
+  busy: boolean; first: boolean; onAsk: (r: ChatRequest) => void; box: RefObject<HTMLTextAreaElement>;
+  photo?: string; problem: string; onPhoto: (file?: File) => void; onDrop: () => void;
+}
+function Composer({ busy, first, onAsk, box, photo, problem, onPhoto, onDrop }: ComposerProps) {
   const [text, setText] = useState("");
-  const [photo, setPhoto] = useState<string>();
-  const [problem, setProblem] = useState("");
-  const box = useRef<HTMLTextAreaElement>(null);
 
   useEffect(() => {
     const el = box.current!;
@@ -78,21 +103,11 @@ function Composer({ busy, first, onAsk }: { busy: boolean; first: boolean; onAsk
   }, [text]);
 
   const submit = () => {
-    const message = text.trim() || (photo ? "What goes with this?" : "");
+    const message = text.trim() || (photo ? "What would suit me?" : "");
     if (!message || busy) return;
     onAsk({ message, photo });
     setText("");
-    setPhoto(undefined);
-  };
-  const attach = async (file?: File) => {
-    setProblem("");
-    if (!file) return;
-    try {
-      setPhoto(await shrink(file));
-      box.current!.focus();
-    } catch (e) {
-      setProblem((e as Error).message);
-    }
+    onDrop();
   };
 
   return (
@@ -101,15 +116,15 @@ function Composer({ busy, first, onAsk }: { busy: boolean; first: boolean; onAsk
       {photo && (
         <div className="attached">
           <img src={photo} alt="Photo to send" />
-          <span>Ask what goes with it, or where to find it.</span>
-          <button type="button" className="round" aria-label="Remove photo" onClick={() => setPhoto(undefined)}><Icon name="close" /></button>
+          <span>Now tell me your style, or where you are going.</span>
+          <button type="button" className="round" aria-label="Remove photo" onClick={onDrop}><Icon name="close" /></button>
         </div>
       )}
       <div className="composer-row">
-        <label className="round" title="Add a photo of a garment"><Icon name="photo" /><span className="unseen">Add a photo of a garment</span><input type="file" accept="image/*" className="unseen" onChange={(e) => { void attach(e.target.files?.[0]); e.target.value = ""; }} /></label>
+        <label className="round" title="Add a photo of yourself or of a garment"><Icon name="photo" /><span className="unseen">Add a photo of yourself or of a garment</span><PhotoInput onPhoto={onPhoto} /></label>
         <textarea
           ref={box} rows={1} value={text} maxLength={2000} aria-label="What are you looking for?"
-          placeholder={first ? "Brown Docs under $200" : "More, in black, cheaper, just the boots"}
+          placeholder={photo ? "70s rock, jeans, nothing pink" : first ? "Brown Docs under $200" : "More, in black, cheaper"}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }}
         />

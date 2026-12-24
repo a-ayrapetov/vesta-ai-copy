@@ -101,10 +101,14 @@ main { min-width: 0; padding-bottom: calc(var(--tabs) + env(safe-area-inset-bott
 
 /* Ask */
 .ask { display: flex; flex-direction: column; min-height: calc(100dvh - 3.6rem - var(--tabs)); }
+/* A grid column is as wide as its widest child unless told otherwise, and a rail is very wide */
+.welcome, .turn, .result, .idea { grid-template-columns: minmax(0, 1fr); }
 .welcome { display: grid; gap: 2.2rem; padding: 1.2rem 0 2rem; }
-.welcome h1, .welcome .lead { padding: 0 var(--gutter); }
+.welcome-top { display: grid; gap: 1rem; justify-items: start; padding: 0 var(--gutter); }
 .welcome h1 { max-width: 10.5ch; }
-.welcome .lead { max-width: calc(44ch + 2 * var(--gutter)); margin-top: -1.2rem; }
+.welcome .lead { max-width: 40ch; }
+.welcome .button.main { min-height: 3.4rem; padding: .6rem 1.5rem; font-size: 1.15rem; }
+.small-print { max-width: 46ch; font-size: .95rem; line-height: 1.4; }
 .idea .button { margin: .3rem var(--gutter) 0; }
 .turn { display: grid; gap: 1.4rem; padding: 1.4rem 0 2.2rem; }
 .turn + .turn { border-top: 1px solid var(--line); }
@@ -176,7 +180,7 @@ main { min-width: 0; padding-bottom: calc(var(--tabs) + env(safe-area-inset-bott
 /* Sheet */
 .sheet { width: min(100%, 58rem); max-width: 100%; max-height: 94dvh; margin: auto auto 0; padding: 0; border: 0; border-radius: 10px 10px 0 0; background: var(--white); color: var(--ink); overflow-y: auto; overscroll-behavior: contain; }
 .sheet::backdrop { background: rgb(20 33 61 / .6); }
-.sheet-in { position: relative; padding: 1.2rem; display: grid; gap: 1.2rem; }
+.sheet-in { position: relative; padding: 1.2rem; display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.2rem; }
 .sheet h2 { font-size: 2rem; line-height: 1; padding-right: 3rem; overflow-wrap: anywhere; }
 .sheet h3 { font-size: 1.75rem; }
 .sheet-close { position: absolute; top: .6rem; right: .6rem; z-index: 2; background: var(--white); box-shadow: 0 0 0 2px var(--ink); }
@@ -194,8 +198,8 @@ main { min-width: 0; padding-bottom: calc(var(--tabs) + env(safe-area-inset-bott
 .narrow { width: min(100%, 30rem); }
 @media (min-width: 48rem) {
   .sheet { margin: auto; border-radius: 6px; }
-  .sheet-in { grid-template-columns: 1fr 1fr; padding: 1.6rem; gap: 1.6rem; }
-  .narrow .sheet-in, .sheet-in:has(.tryon) { grid-template-columns: 1fr; }
+  .sheet-in { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); padding: 1.6rem; gap: 1.6rem; }
+  .narrow .sheet-in, .sheet-in:has(.tryon) { grid-template-columns: minmax(0, 1fr); }
   .similar { grid-column: 1 / -1; }
 }
 .tryon { display: grid; gap: .9rem; justify-items: start; }
