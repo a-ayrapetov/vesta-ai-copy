@@ -14,8 +14,9 @@
   "observability": { "enabled": true },
   "triggers": { "crons": ["17 8 * * *"] },
   "vars": {
-    // Workers AI models, best first; the next one is used when the one before it fails
-    "AI_MODELS": "@cf/deepseek-ai/deepseek-v4.1-flash-1214,@cf/google/gemma-4-26b-a4b-it",
+    // Workers AI models, best first; the next one answers when the one before it fails or is over its
+    // limit of requests a minute. Picked by playing the same 57 shoppers against five models, 2026-12-24
+    "AI_MODELS": "@cf/deepseek-ai/deepseek-v4.1-flash-1214,@cf/deepseek-ai/deepseek-v4.1-flash-1017,@cf/zai-org/glm-5.3,@cf/thinkingmachines/inkling-2-small",
     // The most AI may cost in a day, all visitors together. After that chat goes on for free, without AI
     "AI_DOLLARS_PER_DAY": "5"
   }

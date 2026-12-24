@@ -11,6 +11,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
   const [picture, setPicture] = useState<string>();
   const [problem, setProblem] = useState("");
   const [holding, setHolding] = useState(false);
+  const [attempt, setAttempt] = useState(0); // choosing the same photo again is a second try
 
   useEffect(() => {
     if (!photo) return;
@@ -22,7 +23,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
       (e: Error) => !gone && setProblem(e.message),
     );
     return () => { gone = true; URL.revokeObjectURL(address); };
-  }, [photo, items.map((i) => i.id).join()]);
+  }, [photo, attempt, items.map((i) => i.id).join()]);
 
   const choose = async (file?: File) => {
     if (!file) return;
@@ -30,6 +31,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
       rememberMe(await shrink(file));
       setHolding(false);
       setPhoto(me);
+      setAttempt((n) => n + 1);
     } catch (e) {
       setProblem((e as Error).message);
     }

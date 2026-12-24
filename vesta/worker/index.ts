@@ -83,7 +83,7 @@ const itemSchema: z.ZodType<Item> = z.object({
 });
 
 const chatSchema = z.object({
-  message: z.string().trim().min(1, "say what you are looking for").max(2000),
+  message: z.string().trim().min(1, "say what you are looking for").max(20_000).transform((s) => s.slice(0, 2000)),
   chatId: z.string().max(64).optional(),
   photo: z.string().max(MAX_BODY).optional(),
   wardrobeId: z.string().max(64).optional(),

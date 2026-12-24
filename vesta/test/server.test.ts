@@ -285,3 +285,37 @@ test("try it on leaves money for the chat, and only loads pictures from the stor
   expect(answer.data.message).toMatch(/tomorrow/);
   expect(aiCalls).toHaveLength(0);
 });
+
+// ---------- found by the 200 shoppers ----------
+
+test("one overlong field in a plan does not throw the whole plan away", async () => {
+  const searches = [{ label: "A label that goes on for far longer than any rail could ever show", query: "black leather jacket ".repeat(9), looks: "a black jacket ".repeat(20) }];
+  const { browser } = await server({ ai: good({ plan: { searches } }) });
+  expect(allItems((await (await browser()).say("a black leather jacket")).data)).toHaveLength(3);
+});
+
+test.each([["nothing", ""], ["the word from the form", "string"]])("a plan that says %s counts as no answer, and the next model is asked", async (_what, reply) => {
+  const { browser, aiCalls } = await server({ ai: (call) => (isPlan(call) && call.model.includes("deepseek") ? says(plan({ searches: [], reply })) : good()(call)) });
+  const { data } = await (await browser()).say("men's chelsea boots under $150");
+  expect(allItems(data)).toHaveLength(3);
+  expect(aiCalls.some((c) => isPlan(c) && c.model.includes("glm"))).toBe(true);
+});
+
+test("a vague wish gets clothes and one question back", async () => {
+  const { browser } = await server({ ai: good({ plan: { question: "Is it for work or for going out?" } }) });
+  const { data } = await (await browser()).say("something nice");
+  expect(allItems(data)).toHaveLength(3);
+  expect(data.reply).toBe("Black leather, cut close. Is it for work or for going out?");
+});
+
+test("the picker is reminded of the shopper's own words last, so it answers in their language", async () => {
+  const { browser, aiCalls } = await server({ ai: good() });
+  await (await browser()).say("algo para la playa");
+  const pick = aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0];
+  expect(String(pick.input.messages[1].content).trimEnd().split("\n").pop()).toContain("algo para la playa");
+});
+
+test("a very long message is read from the start instead of being refused", async () => {
+  const { browser } = await server({ ai: good() });
+  expect((await (await browser()).say("jeans ".repeat(900))).status).toBe(200);
+});
