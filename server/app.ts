@@ -4,6 +4,7 @@ import path from "path";
 import { registerRoutes } from "./routes";
 import { log } from "./vite";
 import { anonymousSession } from "./middleware/session";
+import { siteGate } from "./middleware/siteGate";
 import { errorHandler } from "./middleware/errorHandler";
 
 /**
@@ -20,6 +21,10 @@ export async function createApp(): Promise<{ app: Express; server: Server }> {
   const trustProxy = (process.env.TRUST_PROXY || "").trim();
   if (trustProxy) {
     app.set("trust proxy", /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
+  }
+  // ADDED: a shared link is locked. First in line, so nothing is read or served before it
+  if (process.env.SITE_PASSWORD) {
+    app.use(siteGate({ password: process.env.SITE_PASSWORD, chatsPerDay: Number(process.env.CHAT_LIMIT_PER_DAY) || undefined }));
   }
   // CHANGED: 50mb -> 25mb. Fits two 10 MB base64 images (try-on) plus history;
   // per-field limits live in validation.ts.
