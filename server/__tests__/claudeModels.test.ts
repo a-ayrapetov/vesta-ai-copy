@@ -4,8 +4,8 @@ import path from "path";
 import { getClaudeModels, DEFAULT_CLAUDE_MODELS } from "../services/claudeModels";
 
 describe("getClaudeModels", () => {
-  it("defaults to the author's low-cost model, then the current Haiku as a spare", () => {
-    expect(getClaudeModels({})).toEqual(["claude-haiku-4-5", "claude-haiku-5-5"]);
+  it("defaults to the cheapest model, then the author's choice as a spare", () => {
+    expect(getClaudeModels({})).toEqual(["claude-haiku-5-5", "claude-haiku-4-5"]);
   });
 
   it("never defaults to a retired Claude 3 model", () => {
@@ -17,8 +17,8 @@ describe("getClaudeModels", () => {
   it("puts ANTHROPIC_MODEL first when set", () => {
     expect(getClaudeModels({ ANTHROPIC_MODEL: "claude-opus-5-5" })).toEqual([
       "claude-opus-5-5",
-      "claude-haiku-4-5",
       "claude-haiku-5-5",
+      "claude-haiku-4-5",
     ]);
   });
 

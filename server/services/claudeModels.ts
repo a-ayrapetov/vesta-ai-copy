@@ -2,16 +2,15 @@
  * Claude models the chat tries, in order. A later one is used only when the API
  * says the one before it no longer exists (404).
  *
- * First is the model the app's author chose (claude-haiku-4-5, the low-cost
- * tier); second is the current Haiku, so the day the first is retired chat keeps
- * working instead of silently dropping to rule-based answers, which is what
- * happened with the claude-3-* IDs. Both are listed on
- * https://platform.claude.com/docs/en/models/overview (checked 2026-12-23).
+ * First is the cheapest Claude model: Haiku 5.5, a tenth of the price of Haiku 4.5
+ * (https://platform.claude.com/docs/en/about-claude/pricing, read 2026-12-24).
+ * Second is the one the app's author chose. Neither gets a `temperature`: Haiku 5.5
+ * refuses the request when it is sent.
  * Set ANTHROPIC_MODEL to try a different model first.
  */
 export const DEFAULT_CLAUDE_MODELS: readonly string[] = [
-  "claude-haiku-4-5",
   "claude-haiku-5-5",
+  "claude-haiku-4-5",
 ];
 
 export function getClaudeModels(
