@@ -12,12 +12,11 @@
   "ai": { "binding": "AI" },
   "ratelimits": [{ "name": "LIMITER", "namespace_id": "4107", "simple": { "limit": 20, "period": 60 } }],
   "observability": { "enabled": true },
+  "triggers": { "crons": ["17 8 * * *"] },
   "vars": {
-    // Which AI to use, best first. "rules" is the free word matching that always works
-    "BRAINS": "claude,cloudflare,rules",
-    "CLAUDE_MODEL": "claude-haiku-5-5",
-    "CLOUDFLARE_MODEL": "@cf/openai/gpt-oss-20b",
-    // AI answers a day for the whole site; after that chat goes on with "rules"
-    "AI_CHATS_PER_DAY": "500"
+    // Workers AI models, best first; the next one is used when the one before it fails
+    "AI_MODELS": "@cf/deepseek-ai/deepseek-v4.1-flash-1214,@cf/google/gemma-4-26b-a4b-it",
+    // The most AI may cost in a day, all visitors together. After that chat goes on for free, without AI
+    "AI_DOLLARS_PER_DAY": "5"
   }
 }

@@ -21,7 +21,7 @@ const line = (item: Item) =>
 const rails = (list: Rail[]) => list.map((rail) => `## ${rail.label}\n${rail.items.map(line).join("\n")}`).join("\n\n");
 const text = (value: string) => ({ content: [{ type: "text" as const, text: value.slice(0, 25_000) }] });
 
-export function mcp(env: Env, useAi: () => Promise<boolean>) {
+export function mcp(env: Env) {
   return createMcpHandler(() => {
     const server = new McpServer({ name: "vesta-mcp-server", version: "2.0.0" });
 
@@ -66,7 +66,7 @@ For one known item use vesta_search_clothes; it is faster.`,
         annotations: readOnly,
       },
       async ({ request, audience }) => {
-        const look = await answer(env, { message: request, past: [], closet: [], used: new Set(), audience, useAi: await useAi() });
+        const look = await answer(env, { message: request, past: [], closet: [], used: new Set(), audience });
         return text([look.reply, rails(look.rails)].filter(Boolean).join("\n\n"));
       },
     );

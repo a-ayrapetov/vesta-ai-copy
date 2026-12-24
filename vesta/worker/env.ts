@@ -8,13 +8,10 @@ export interface Env {
   SITE_KEY?: string;
   /** Signs the visitor cookie. Changing it gives every visitor a fresh, empty account. */
   SESSION_SECRET?: string;
-  ANTHROPIC_API_KEY?: string;
-  BRAINS?: string;
-  CLAUDE_MODEL?: string;
-  CLOUDFLARE_MODEL?: string;
-  AI_CHATS_PER_DAY?: string;
-  SHOP_COUNTRY?: string;
-  SHOP_CURRENCY?: string;
+  /** Workers AI models, best first; prices are in ai.ts. */
+  AI_MODELS?: string;
+  /** The most AI may cost in a day, for the whole site. After that chat goes on without AI. */
+  AI_DOLLARS_PER_DAY?: string;
 }
 
 /** An answer with a status and a message written for the shopper. */

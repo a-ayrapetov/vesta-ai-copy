@@ -1,10 +1,10 @@
-/** The looks on the first screen: real store items, refreshed twice a day. */
+/** The looks on the first screen: real store items, refreshed every night. */
 import type { ProfileAudience } from "../shared/bodyProfile";
 import type { Idea } from "../shared/types";
 import { keep, recall } from "./data";
 import { searchShops } from "./shop";
 
-const FRESH_MS = 12 * 60 * 60_000;
+const FRESH_MS = 30 * 60 * 60_000;
 type Look = { title: string; ask: string; queries: string[] };
 
 // EDIT: the looks. Each query is one piece, in the words stores use.
@@ -33,16 +33,20 @@ async function build(audience: "feminine" | "masculine"): Promise<Idea[]> {
   return ideas;
 }
 
+async function refresh(db: D1Database, who: "feminine" | "masculine"): Promise<Idea[]> {
+  const ideas = await build(who);
+  if (ideas.length > 0) await keep(db, `ideas:${who}`, ideas);
+  return ideas;
+}
+export async function refreshIdeas(db: D1Database): Promise<void> {
+  await refresh(db, "feminine");
+  await refresh(db, "masculine");
+}
+
 export async function getIdeas(db: D1Database, audience: ProfileAudience, later: (work: Promise<unknown>) => void): Promise<Idea[]> {
   const who = audience === "masculine" ? "masculine" : "feminine";
-  const name = `ideas:${who}`;
-  const refresh = async () => {
-    const ideas = await build(who);
-    if (ideas.length > 0) await keep(db, name, ideas);
-    return ideas;
-  };
-  const kept = await recall<Idea[]>(db, name);
-  if (!kept) return refresh();
-  if (kept.age > FRESH_MS) later(refresh()); // old looks now, new ones for the next visitor
+  const kept = await recall<Idea[]>(db, `ideas:${who}`);
+  if (!kept) return refresh(db, who);
+  if (kept.age > FRESH_MS) later(refresh(db, who)); // old looks now, new ones for the next visitor
   return kept.value;
 }

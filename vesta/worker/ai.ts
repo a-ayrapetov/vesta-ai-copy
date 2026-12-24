@@ -1,87 +1,98 @@
 /**
- * Asks an AI for one JSON answer. Tries each AI named in BRAINS, in order, and
- * gives null when none is available, so the caller can go on without one.
+ * Asks a Cloudflare Workers AI model for one JSON answer, billed to the site's own
+ * Cloudflare account, with a daily limit in dollars. Gives null when the money for
+ * today is spent or no model answers, and the caller goes on without AI, for free.
  */
+import { addSpend, spentToday } from "./data";
 import type { Env } from "./env";
 
+export interface Photo { contentType: string; base64: string }
 export interface Question<T> {
   system: string;
   text: string;
-  photo?: { contentType: string; base64: string };
+  photo?: Photo;
   /** JSON Schema of the answer. */
   schema: Record<string, unknown>;
   parse: (raw: unknown) => T | null;
   maxTokens: number;
 }
 
-const TIMEOUT_MS = 20_000;
-/** After a refusal that will not fix itself in a second (no credit, bad key, too busy). */
-let claudeRestsUntil = 0;
-export const wakeClaude = () => { claudeRestsUntil = 0; };
+/**
+ * Dollars per million tokens: https://developers.cloudflare.com/workers-ai/platform/pricing/ (read 2026-12-24).
+ * EDIT: a model used in wrangler.jsonc must be listed here, or its cost cannot be limited.
+ */
+const MODELS: Record<string, { in: number; out: number; sees: boolean; options?: Record<string, unknown> }> = {
+  "@cf/deepseek-ai/deepseek-v4.1-flash-1214": { in: 0.3, out: 1.2, sees: true, options: { reasoning_effort: "none" } },
+  "@cf/zai-org/glm-5.3": { in: 1.4, out: 4.4, sees: false, options: { reasoning_effort: "low" } },
+  "@cf/zai-org/glm-5.3-flash": { in: 0.15, out: 0.5, sees: false, options: { reasoning_effort: "low" } },
+  "@cf/qwen/qwen3.8-27b": { in: 0.45, out: 3.2, sees: true },
+  "@cf/google/gemma-4-26b-a4b-it": { in: 0.1, out: 0.3, sees: true },
+  "@cf/openai/gpt-oss-120b": { in: 0.35, out: 0.75, sees: false, options: { reasoning_effort: "low" } },
+};
 
-export const brains = (env: Env): string[] => (env.BRAINS || "claude,cloudflare,rules").split(",").map((b) => b.trim().toLowerCase());
+const TIMEOUT_MS = 25_000;
 
 export async function ask<T>(env: Env, q: Question<T>): Promise<T | null> {
-  for (const brain of brains(env)) {
+  if (!env.AI) return null;
+  const limit = Number(env.AI_DOLLARS_PER_DAY) || 0;
+  for (const id of (env.AI_MODELS || "").split(",").map((m) => m.trim()).filter(Boolean)) {
+    const model = MODELS[id];
+    if (!model || (q.photo && !model.sees)) continue;
+    if ((await spentToday(env.DB)) >= limit) {
+      console.log(`AI limit of $${limit} for today is reached; answering without AI`);
+      return null;
+    }
+    const started = Date.now();
     try {
-      const raw = brain === "claude" ? await askClaude(env, q) : brain === "cloudflare" ? await askCloudflare(env, q) : undefined;
-      if (raw === undefined) continue;
-      const answer = q.parse(raw);
+      const { raw, dollars } = await run(env, id, model, q);
+      await addSpend(env.DB, dollars);
+      const answer = raw === null ? null : q.parse(raw);
+      console.log(JSON.stringify({ ai: id, ms: Date.now() - started, dollars, ok: answer !== null }));
       if (answer !== null) return answer;
-      console.error(`${brain}: answer did not match the schema`);
     } catch (error) {
       // The message only: the question can hold the shopper's photo
-      console.error(`${brain} failed: ${error instanceof Error ? error.message.slice(0, 300) : "unknown"}`);
+      console.error(`${id} failed after ${Date.now() - started} ms: ${error instanceof Error ? error.message.slice(0, 300) : "unknown"}`);
     }
   }
   return null;
 }
 
-async function askClaude<T>(env: Env, q: Question<T>): Promise<unknown> {
-  if (!env.ANTHROPIC_API_KEY || Date.now() < claudeRestsUntil) return undefined;
-  const res = await fetch("https://api.anthropic.com/v1/messages", {
-    method: "POST",
-    headers: { "content-type": "application/json", "x-api-key": env.ANTHROPIC_API_KEY, "anthropic-version": "2023-06-01" },
-    body: JSON.stringify({
-      model: env.CLAUDE_MODEL || "claude-haiku-5-5",
-      max_tokens: q.maxTokens,
-      system: q.system,
-      tools: [{ name: "answer", description: "Give your answer.", input_schema: q.schema }],
-      tool_choice: { type: "tool", name: "answer" },
-      messages: [
-        {
-          role: "user",
-          content: [
-            ...(q.photo ? [{ type: "image", source: { type: "base64", media_type: q.photo.contentType, data: q.photo.base64 } }] : []),
-            { type: "text", text: q.text },
-          ],
-        },
-      ],
-    }),
-    signal: AbortSignal.timeout(TIMEOUT_MS),
-  });
-  if (!res.ok) {
-    const body = await res.text();
-    const wait = res.status === 429 ? Number(res.headers.get("retry-after")) || 60 : res.status === 401 || res.status === 403 || /credit balance/i.test(body) ? 300 : 0;
-    if (wait) claudeRestsUntil = Date.now() + Math.min(wait, 300) * 1000;
-    throw new Error(`HTTP ${res.status} ${body}`);
-  }
-  const body: any = await res.json();
-  return body.content?.find((block: any) => block.type === "tool_use")?.input ?? null;
+async function run<T>(env: Env, id: string, model: (typeof MODELS)[string], q: Question<T>): Promise<{ raw: unknown; dollars: number }> {
+  const system = `${q.system}\n\nAnswer with one JSON object that matches this JSON Schema, and nothing else:\n${JSON.stringify(q.schema)}`;
+  const input = {
+    messages: [
+      { role: "system", content: system },
+      {
+        role: "user",
+        content: q.photo
+          ? [{ type: "image_url", image_url: { url: `data:${q.photo.contentType};base64,${q.photo.base64}` } }, { type: "text", text: q.text }]
+          : q.text,
+      },
+    ],
+    max_tokens: q.maxTokens,
+    response_format: { type: "json_object" },
+    ...model.options,
+  };
+  const result: any = await Promise.race([
+    env.AI!.run(id as any, input as any),
+    new Promise((_, no) => setTimeout(() => no(new Error("too slow")), TIMEOUT_MS)),
+  ]);
+  const content = result?.choices?.[0]?.message?.content ?? result?.response ?? "";
+  const usage = result?.usage ?? {};
+  // Without a usage report, count generously: 3 characters a token, 1,500 tokens a photo
+  const tokensIn = usage.prompt_tokens ?? Math.ceil((system.length + q.text.length) / 3) + (q.photo ? 1500 : 0);
+  const tokensOut = usage.completion_tokens ?? q.maxTokens;
+  const dollars = (tokensIn * model.in + tokensOut * model.out) / 1e6;
+  return { raw: typeof content === "object" ? content : readJson(String(content)), dollars };
 }
 
-async function askCloudflare<T>(env: Env, q: Question<T>): Promise<unknown> {
-  if (!env.AI || q.photo) return undefined; // the text model cannot see photos
-  const result: any = await env.AI.run((env.CLOUDFLARE_MODEL || "@cf/openai/gpt-oss-20b") as any, {
-    messages: [
-      { role: "system", content: `${q.system}\n\nAnswer with one JSON object that matches this JSON Schema, and nothing else:\n${JSON.stringify(q.schema)}` },
-      { role: "user", content: q.text },
-    ],
-    max_tokens: Math.max(q.maxTokens, 1500), // this model thinks before it answers, out of the same allowance
-    response_format: { type: "json_schema", json_schema: q.schema },
-  } as any);
-  const content = result?.response ?? result?.choices?.[0]?.message?.content ?? result?.output?.flatMap((o: any) => o.content ?? []).find((c: any) => c.type === "output_text")?.text;
-  if (content && typeof content === "object") return content;
-  const json = /\{[\s\S]*\}/.exec(String(content ?? ""))?.[0];
-  return json ? JSON.parse(json) : null;
+/** The JSON object in a reply, also when the model wrapped it in words or a code fence. */
+export function readJson(text: string): unknown {
+  const json = /\{[\s\S]*\}/.exec(text)?.[0];
+  if (!json) return null;
+  try {
+    return JSON.parse(json);
+  } catch {
+    return null;
+  }
 }

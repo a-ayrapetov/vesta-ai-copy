@@ -22,12 +22,18 @@ export interface Item {
 export interface Rail { label: string; items: Item[] }
 
 /** One question and its answer. */
-export interface Turn { ask: string; hasPhoto?: boolean; reply: string; rails: Rail[] }
+export interface Turn {
+  ask: string;
+  reply: string;
+  rails: Rail[];
+  /** What the AI noted about a photo sent with this question. The photo itself is not kept. */
+  seen?: string;
+}
 
 export interface ChatRequest {
   message: string;
   chatId?: string;
-  /** A photo of a garment, as a data URL. */
+  /** A photo of the shopper or of a garment, as a data URL. */
   photo?: string;
   /** Ask about a piece in the wardrobe. */
   wardrobeId?: string;

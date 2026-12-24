@@ -12,7 +12,10 @@ export function Ask({ turns, draft, failed, onAsk }: { turns: Turn[]; draft: Dra
   const latest = useRef<HTMLElement>(null);
   const started = turns.length > 0 || draft || failed;
   // A new question goes to the top of the screen; the answer grows below it
-  useEffect(() => latest.current?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" }), [turns.length, draft?.ask]);
+  useEffect(() => {
+    // Braces on purpose: scrollIntoView returns a promise in new browsers, and React would take it for a clean-up
+    latest.current?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
+  }, [turns.length, draft?.ask]);
 
   return (
     <div className="ask">

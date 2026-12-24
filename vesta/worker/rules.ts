@@ -166,7 +166,12 @@ export async function answerByRules(r: Pick<Request, "message" | "photo" | "past
   const complement = (category: Garment) => NOUNS[audience].filter(([c]) => c !== category && !(c === "dress" || (category === "dress" && (c === "top" || c === "bottom"))));
   const look = (slots: [Garment, string][], queries: string[]) => searchLook(slots.map(([c], i) => ({ label: LABELS[c], query: queries[i] })), s);
 
-  // 1. A photo: the store search recognises the garment by what looks like it
+  // 1. A photo and no AI to look at it. A photo of a person would match nonsense, so words come first
+  if (r.photo && !goesWith && !LIKE_THIS.test(message) && (garment !== "unknown" || occasion || topicWords(message).length > 0)) {
+    const found = await answerByRules({ ...r, photo: undefined });
+    return { ...found, reply: `I can't look at photos right now, so I went by your words. ${found.reply}` };
+  }
+  // The store search recognises the garment by what looks like it
   if (r.photo) {
     const similar = await searchShops({ image: r.photo, audience });
     if (similar.length === 0) return { reply: "I could not match anything to that photo. Try one with just the garment, laid flat or hanging.", rails: [] };

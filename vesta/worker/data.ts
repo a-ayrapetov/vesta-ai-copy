@@ -116,11 +116,27 @@ export async function forgetVisitor(db: D1Database, owner: string): Promise<stri
 
 // ---------- the site ----------
 
-/** Counts one use today and says whether it is still within the limit. */
-export async function countToday(db: D1Database, name: string, max: number): Promise<boolean> {
-  const day = new Date().toISOString().slice(0, 10);
-  const row = await db.prepare("INSERT INTO counters (day, name, n) VALUES (?, ?, 1) ON CONFLICT (day, name) DO UPDATE SET n = n + 1 RETURNING n").bind(day, name).first<{ n: number }>();
-  return (row?.n ?? 1) <= max;
+const today = () => new Date().toISOString().slice(0, 10);
+
+/** What AI has cost today, in dollars. */
+export async function spentToday(db: D1Database): Promise<number> {
+  const row = await db.prepare("SELECT n FROM counters WHERE day = ? AND name = 'ai_microdollars'").bind(today()).first<{ n: number }>();
+  return (row?.n ?? 0) / 1e6;
+}
+export const addSpend = (db: D1Database, dollars: number) =>
+  db.prepare("INSERT INTO counters (day, name, n) VALUES (?1, 'ai_microdollars', ?2) ON CONFLICT (day, name) DO UPDATE SET n = n + ?2").bind(today(), Math.ceil(dollars * 1e6)).run();
+
+/** Run daily: what nobody has touched for a year goes, and gives back the photo keys to remove. */
+export async function tidy(db: D1Database): Promise<string[]> {
+  const old = Date.now() - 365 * 24 * 60 * 60_000;
+  const { results } = await db.prepare("DELETE FROM wardrobe WHERE added_at < ?1 AND owner NOT IN (SELECT owner FROM chats WHERE updated_at >= ?1) RETURNING photo_key").bind(old).all<{ photo_key: string }>();
+  await db.batch([
+    db.prepare("DELETE FROM chats WHERE updated_at < ?").bind(old),
+    db.prepare("DELETE FROM saved WHERE saved_at < ?").bind(old),
+    db.prepare("DELETE FROM fit WHERE updated_at < ?").bind(old),
+    db.prepare("DELETE FROM counters WHERE day < ?").bind(new Date(Date.now() - 60 * 24 * 60 * 60_000).toISOString().slice(0, 10)),
+  ]);
+  return results.map((r) => r.photo_key);
 }
 export async function recall<T>(db: D1Database, name: string): Promise<{ value: T; age: number } | null> {
   const row = await db.prepare("SELECT value, kept_at FROM kept WHERE name = ?").bind(name).first<{ value: string; kept_at: number }>();
