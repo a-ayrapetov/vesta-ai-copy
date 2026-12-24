@@ -10,3 +10,5 @@ Kolors/
 server/data/
 *.zip
 uploads/
+
+.local/

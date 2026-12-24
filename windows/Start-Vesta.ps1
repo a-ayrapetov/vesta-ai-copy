@@ -1,10 +1,12 @@
 # Starts Vesta AI on this PC. First run installs everything; later runs take seconds.
-# Uses its own database (port 5433, data in %LOCALAPPDATA%\VestaAI); any other Postgres here is not touched.
+# Uses its own database (port 5433, data in the .local folder next to the app); any other Postgres here is not touched.
 [CmdletBinding()]
 param([switch]$NoBrowser)
 $ErrorActionPreference = 'Stop'
 $App   = Split-Path -Parent $PSScriptRoot
-$State = Join-Path $env:LOCALAPPDATA 'VestaAI'
+# Not in AppData: Windows redirects that folder for programs started from Store apps,
+# so two ways of starting Vesta would see two different databases.
+$State = Join-Path $App '.local'
 $Data  = Join-Path $State 'pgdata'
 $PgBin = 'C:\Program Files\PostgreSQL\17\bin'   # EDIT: Postgres program folder
 $PgPort = 5433                                  # EDIT: database port
@@ -43,12 +45,15 @@ try {
         $t = [IO.File]::ReadAllText("$App\.env.example").Replace('@localhost:5432/', "@localhost:$PgPort/")
         [IO.File]::WriteAllText("$App\.env", $t)
     }
-    if (-not (Test-Path 'node_modules\.vesta-ready')) {
-        Say 'Installing packages (first run only, a few minutes)'
+    # The marker holds the package list's fingerprint, so an update installs what it needs
+    $Marker = Join-Path $State 'installed.txt'
+    $want = (Get-FileHash 'package-lock.json').Hash
+    if (-not (Test-Path $Marker) -or -not (Test-Path 'node_modules') -or ([IO.File]::ReadAllText($Marker) -ne $want)) {
+        Say 'Installing packages (first run or after an update, a few minutes)'
         & npm.cmd ci --no-audit --no-fund --loglevel=error; Check 'npm ci'
         & npx.cmd drizzle-kit push --force; Check 'Database tables'
         & npm.cmd run catalog:ingest; Check 'Demo products'
-        New-Item -ItemType File 'node_modules\.vesta-ready' | Out-Null
+        [IO.File]::WriteAllText($Marker, $want)
     }
     if (-not (Healthy)) {
         Say 'Starting the app'

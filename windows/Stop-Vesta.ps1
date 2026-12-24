@@ -1,5 +1,5 @@
 # Stops only the Vesta AI server and its private database.
-$State = Join-Path $env:LOCALAPPDATA 'VestaAI'
+$State = Join-Path (Split-Path -Parent $PSScriptRoot) '.local'
 $PidFile = Join-Path $State 'server.pid'
 if (Test-Path $PidFile) {
     $id = [int](Get-Content $PidFile)
@@ -8,5 +8,14 @@ if (Test-Path $PidFile) {
     if ($p -and $p.CommandLine -like '*server/index.ts*') { & taskkill.exe /PID $id /T /F | Out-Null }
     Remove-Item $PidFile
 }
-& 'C:\Program Files\PostgreSQL\17\bin\pg_ctl.exe' stop -w -m fast -D (Join-Path $State 'pgdata') | Out-Null
+$Data = Join-Path $State 'pgdata'
+if (Test-Path (Join-Path $Data 'postmaster.pid')) {
+    & 'C:\Program Files\PostgreSQL\17\bin\pg_ctl.exe' stop -w -m fast -D $Data | Out-Null
+}
+# Say 'stopped' only if nothing answers any more
+$left = @(Get-NetTCPConnection -State Listen -LocalPort 3000, 5433 -ErrorAction SilentlyContinue)
+if ($left.Count) {
+    Write-Host "FAILED: still running on port $(($left.LocalPort | Sort-Object -Unique) -join ', ')" -ForegroundColor Red
+    exit 1
+}
 Write-Host 'VERIFY: Vesta AI stopped'
