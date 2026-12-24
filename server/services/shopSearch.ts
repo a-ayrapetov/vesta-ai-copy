@@ -85,7 +85,26 @@ export function clearShopSearchCache(): void {
   cache.clear();
 }
 
+/** Without a login the server returns ten items a page and two pages at most. */
+const PAGE = 10;
+
 async function searchShopsNow(q: ShopQuery): Promise<FashionOutfit[]> {
+  const first = await fetchPage(q);
+  let products = first.products;
+  if ((q.limit ?? 0) > PAGE && products.length <= PAGE && first.cursor) {
+    // A failed second page is not worth losing the first one
+    const second = await fetchPage(q, first.cursor).catch(() => null);
+    if (second) products = [...products, ...second.products];
+  }
+  const seen = new Set<string>();
+  return products.map(toOutfit).filter((o): o is FashionOutfit => {
+    if (!o || seen.has(o.name.toLowerCase())) return false;
+    seen.add(o.name.toLowerCase());
+    return true;
+  });
+}
+
+async function fetchPage(q: ShopQuery, cursor?: string): Promise<{ products: any[]; cursor?: string }> {
   const filters: Record<string, unknown> = {};
   if (q.audience === "masculine") filters.attributes = [{ name: "Target gender", values: ["Male", "Unisex"] }];
   if (q.audience === "feminine") filters.attributes = [{ name: "Target gender", values: ["Female", "Unisex"] }];
@@ -95,7 +114,7 @@ async function searchShopsNow(q: ShopQuery): Promise<FashionOutfit[]> {
     ...(q.image ? { like: [{ image: { content_type: q.image.contentType, data: q.image.base64 } }] } : {}),
     context: { address_country: COUNTRY, currency: CURRENCY, language: "en" },
     filters,
-    pagination: { limit: Math.min(q.limit ?? 20, 50) },
+    pagination: { limit: Math.min(q.limit ?? 20, 50), ...(cursor ? { cursor } : {}) },
   };
 
   let body: any;
@@ -134,15 +153,10 @@ async function searchShopsNow(q: ShopQuery): Promise<FashionOutfit[]> {
     throw new ShopSearchError(reason);
   }
 
-  const products = body.result?.structuredContent?.products;
+  const { products, pagination } = body.result?.structuredContent ?? {};
   if (!Array.isArray(products)) {
     console.error("Shop search returned no product list");
     throw new ShopSearchError("unexpected reply");
   }
-  const seen = new Set<string>();
-  return products.map(toOutfit).filter((o): o is FashionOutfit => {
-    if (!o || seen.has(o.name.toLowerCase())) return false;
-    seen.add(o.name.toLowerCase());
-    return true;
-  });
+  return { products, cursor: pagination?.has_next_page ? pagination.cursor : undefined };
 }

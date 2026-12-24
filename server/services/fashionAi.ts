@@ -3,6 +3,7 @@ import { Message, type WardrobeItem } from "@shared/schema";
 import { generateLocalFashionResponse } from "./fashionData";
 import { stylistReply, type StylistReply } from "./stylist";
 import { shopSearchEnabled } from "./shopSearch";
+import { planSearch, type SearchPlan } from "./searchPlan";
 import { trySmallTalkReply } from "./fashionSmallTalk";
 import { searchDeepFashionDetailed } from "./deepFashion";
 import { resolveOutfitSuggestions, type OutfitSource } from "./catalog";
@@ -385,6 +386,16 @@ export async function generateFashionResponse(
 
   // ADDED: real products for this message, searched in live stores (no AI key
   // needed). null means the message is not a shopping or styling request.
+  // With a key, Claude decides what to search for; a photo is matched by the image itself.
+  let plan: SearchPlan | null = null;
+  if (shopSearchEnabled() && !hasImage && claudeAvailable()) {
+    try {
+      plan = await planSearch(anthropic, userMessage, history);
+    } catch (error: any) {
+      console.error(`Search plan failed: status=${error?.status ?? "n/a"}`);
+      noteClaudeFailure(error);
+    }
+  }
   const live: StylistReply | null = shopSearchEnabled()
     ? await stylistReply({
         message: userMessage,
@@ -393,6 +404,7 @@ export async function generateFashionResponse(
         wardrobe,
         fit: retrievalPlan.fit,
         profileAudience: fitProfile?.audience,
+        plan,
       })
     : null;
 

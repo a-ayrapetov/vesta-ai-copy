@@ -17,6 +17,8 @@ import type { FashionOutfit } from "../../client/src/lib/types";
 import { deriveFitTags, hasFitSignal, scoreFit } from "./fitStyling";
 import { detectAnchorCategory, detectAudience, extractColorTerms, type FashionAudience, type GarmentCategory } from "./fashionIntent";
 import { searchShops, ShopSearchError } from "./shopSearch";
+import { readNamedProduct } from "./namedProducts";
+import type { SearchPlan } from "./searchPlan";
 import { mentionsWardrobe, wardrobeItemToOutfit } from "./wardrobe";
 
 export interface StylistReply { message: string; outfits: FashionOutfit[] }
@@ -27,6 +29,8 @@ export interface StylistInput {
   wardrobe?: WardrobeItem[];
   fit?: FitContext | null;
   profileAudience?: ProfileAudience;
+  /** What Claude decided to search for, when a key is set. */
+  plan?: SearchPlan | null;
 }
 
 const MAX_CARDS = 8;
@@ -36,7 +40,7 @@ const MAX_CARDS = 8;
 /** Phrases that carry no search meaning as a whole ("back to my roots" is not about roots). */
 const IDIOMS = /\b(get(ting)?\s+)?back to my roots\b|\b(kind|type|sort) of\b|\byou know\b|\bwhat about\b|\bhow about\b/gi;
 const FILLER = new Set(
-  `a an and are as at be been but by can could did do does for from get getting give gave go goes going got had has have having he her here hers hey hi him his how i i'd i'll i'm i've if in into is it it's its just know let like likes looking look looks love make maybe me mine more much my need needs new nice no not now of off ok okay on one only or our out over please really s she should show so some something sort still suggest suggestion suggestions than thank thanks that that's the their them then there these they thing things think this those to too try up us use used very want wanted wants was we well were help hello what what's when where which who why will with work would yes you your you're
+  `wnt wan wana wanna gimme pls plz lookin iwant a an and are as at be been but by can could did do does for from get getting give gave go goes going got had has have having he her here hers hey hi him his how i i'd i'll i'm i've if in into is it it's its just know let like likes looking look looks love make maybe me mine more much my need needs new nice no not now of off ok okay on one only or our out over please really s she should show so some something sort still suggest suggestion suggestions than thank thanks that that's the their them then there these they thing things think this those to too try up us use used very want wanted wants was we well were help hello what what's when where which who why will with work would yes you your you're
   asked ask told tell said say find search recommend recommendation ideas idea options option any anything everything all other others another different else again same exact exactly instead better
   vibe vibes style styles styled clothes clothing clothe piece pieces item items stuff outfit outfits wear wearing garment garments apparel fashion fashionable wardrobe dressed attire gear fit fits
   men men's mens man male guy guys women women's womens woman female lady ladies girl girls boy boys masculine feminine
@@ -141,14 +145,36 @@ function choose(found: FashionOutfit[], used: Set<string>, count: number, fit?: 
   return picks;
 }
 
-interface Search { audience: FashionAudience; maxPriceCents?: number; used: Set<string>; fit?: FitContext | null }
+const MODEL = /^(\d{3,4})[a-z]?$/;
+/** True when a product card in an earlier reply carries this model number in its name. */
+const nameHas = (reply: string, word: string) =>
+  Array.from(reply.matchAll(/"name"\s*:\s*"([^"]*)"/g)).some((m) => m[1].includes(word.match(MODEL)?.[1] ?? word));
+
+/** The color asked for first, then items that name no color, then other colors. */
+export function rankByColor(found: FashionOutfit[], colors: string[]): FashionOutfit[] {
+  if (colors.length === 0) return found;
+  const tier = (o: FashionOutfit) => {
+    const name = o.name.toLowerCase();
+    if (colors.some((c) => name.includes(c))) return 0;
+    return extractColorTerms(name).length === 0 ? 1 : 2;
+  };
+  return found.map((o, i) => ({ o, i, t: tier(o) })).sort((a, b) => a.t - b.t || a.i - b.i).map((x) => x.o);
+}
+
+interface Search { audience: FashionAudience; maxPriceCents?: number; used: Set<string>; fit?: FitContext | null; colors?: string[] }
+
+/** One search, two pages deep, so there is enough to put the right color first. */
+async function searchOne(query: string, s: Search, keep: (o: FashionOutfit) => boolean = () => true): Promise<FashionOutfit[]> {
+  const found = await searchShops({ query, audience: s.audience, maxPriceCents: s.maxPriceCents, limit: 20 });
+  return choose(rankByColor(found.filter(keep), s.colors ?? []), s.used, MAX_CARDS, s.fit);
+}
 
 /** One search per garment, side by side, then dealt out so the first row is a whole look. */
 async function searchLook(queries: string[], s: Search): Promise<FashionOutfit[]> {
   const results = await Promise.allSettled(queries.map((query) => searchShops({ query, audience: s.audience, maxPriceCents: s.maxPriceCents })));
   if (results.every((r) => r.status === "rejected")) throw new ShopSearchError("no search answered");
   const each = Math.max(1, Math.ceil(MAX_CARDS / queries.length));
-  const columns = results.map((r) => (r.status === "fulfilled" ? choose(r.value, s.used, each, s.fit) : []));
+  const columns = results.map((r) => (r.status === "fulfilled" ? choose(rankByColor(r.value, s.colors ?? []), s.used, each, s.fit) : []));
   const dealt: FashionOutfit[] = [];
   for (let i = 0; i < each; i++) for (const column of columns) if (column[i]) dealt.push(column[i]);
   return dealt.slice(0, MAX_CARDS);
@@ -186,7 +212,7 @@ export async function stylistReply(input: StylistInput): Promise<StylistReply | 
   }
 }
 
-async function answer({ message, history = [], imageData, wardrobe = [], fit, profileAudience = "any" }: StylistInput): Promise<StylistReply | null> {
+async function answer({ message, history = [], imageData, wardrobe = [], fit, profileAudience = "any", plan }: StylistInput): Promise<StylistReply | null> {
   const earlier = history.filter((m) => m.role === "user").map((m) => m.content).filter(Boolean).reverse(); // newest first
   const spoken = [message, ...earlier].map(detectAudience).find((a) => a !== "any");
   const audience: FashionAudience = spoken ?? profileAudience;
@@ -233,6 +259,18 @@ async function answer({ message, history = [], imageData, wardrobe = [], fit, pr
       : { message: `Nothing in your wardrobe matches that. I go by the name you gave each piece, so put the color and type in it, like "Black leather jacket".`, outfits: [] };
   }
 
+  // Claude chose the searches: run them as they are
+  if (plan) {
+    if (plan.searches.length === 0) return null;
+    const p: Search = {
+      audience: plan.audience !== "any" ? plan.audience : audience,
+      maxPriceCents: plan.maxPriceUsd ? Math.round(plan.maxPriceUsd * 100) : s.maxPriceCents,
+      used, fit, colors: plan.colors,
+    };
+    const outfits = plan.searches.length === 1 ? await searchOne(plan.searches[0], p) : await searchLook(plan.searches, p);
+    return outfits.length > 0 ? { message: "Here's what stores have.", outfits } : { message: NOTHING, outfits };
+  }
+
   if (OFF_TOPIC.test(message) && garment === "unknown") return null;
   if (/\bwhat size\b|\bmy size\b/i.test(message)) {
     return { message: "Sizes differ by store, so I will not guess. Open the item, use that store's size chart, and compare it with the measurements on your My Fit page.", outfits: [] };
@@ -257,30 +295,45 @@ async function answer({ message, history = [], imageData, wardrobe = [], fit, pr
   }
 
   // 5. Anything else: search the shopper's own words
-  let topic = topicWords(message);
+  const spelled = readNamedProduct(message, garment !== "unknown");
+  let named = spelled.named;
+  let topic = topicWords(spelled.text);
   const rejected = REJECTS.test(message);
   const follows = rejected || MORE.test(message) || topic.every((w) => extractColorTerms(w).length > 0); // true for an empty topic too
   if (follows && topic.filter((w) => extractColorTerms(w).length === 0).length === 0) {
     // "more", "men's", "in black", "under $50": keep talking about the last thing asked for
     const last = earlier.find((t) => topicWords(t).length > 0);
     if (last) {
-      topic = [...topic, ...topicWords(last).filter((w) => !topic.includes(w))];
+      const before = readNamedProduct(last, detectAnchorCategory(last) !== "unknown");
+      named ??= before.named;
+      // A model number that found nothing the first time is not searched again
+      topic = [...topic, ...topicWords(before.text).filter((w) => !topic.includes(w) && !(before.named && MODEL.test(w) && !history.some((m) => m.role === "assistant" && nameHas(m.content, w))))];
       s.maxPriceCents ??= maxPrice(last);
     }
+  }
+  // "boots" right after "heavy metal": the style still counts
+  if (!named && topic.length > 0 && topic.every((w) => detectAnchorCategory(w) !== "unknown" || extractColorTerms(w).length > 0) && earlier[0]) {
+    const style = readNamedProduct(earlier[0], false);
+    if (!style.named && detectAnchorCategory(earlier[0]) === "unknown") topic = [...topicWords(style.text).filter((w) => !topic.includes(w)), ...topic];
   }
   if (topic.length === 0) return null;
   if (OPEN_QUESTION.test(message) && garment === "unknown" && !rejected) return null;
 
   const words = topic.slice(0, 8).join(" ");
   const wanted = garment !== "unknown" ? garment : detectAnchorCategory(words);
+  s.colors = extractColorTerms(words);
+  const kind = garment === "unknown" ? named?.category : undefined;
   const outfits =
-    wanted !== "unknown"
-      ? choose(await searchShops({ query: words, audience, maxPriceCents: s.maxPriceCents, limit: 40 }), used, MAX_CARDS, fit)
+    kind || wanted !== "unknown"
+      ? await searchOne(words, s, (o) => !kind || [kind, "unknown"].includes(detectAnchorCategory(o.name)))
       : await searchLook(NOUNS[audience].slice(0, 4).map(([, noun]) => `${words} ${noun}`), s);
   if (outfits.length === 0) return { message: NOTHING, outfits };
   const lead = rejected ? "Fair enough, those were off. A different set" : MORE.test(message) ? "More" : "Here's what stores have";
   const cap = s.maxPriceCents ? ` under $${s.maxPriceCents / 100}` : "";
-  return { message: `${lead} for "${words}"${cap}.${narrow}`, outfits };
+  // A model number that no result carries: say so instead of passing off something else
+  const model = named && topic.map((w) => w.match(MODEL)?.[1]).find(Boolean);
+  const missing = model && !outfits.some((o) => o.name.includes(model)) ? ` I found nothing numbered "${model}", so these are the closest.${named?.models ? ` ${named.models}` : ""}` : "";
+  return { message: `${lead} for "${words}"${cap}.${missing}${narrow}`, outfits };
 }
 
 // ---------- My Fit page ----------
