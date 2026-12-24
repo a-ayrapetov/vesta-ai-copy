@@ -27,6 +27,7 @@ import {
   NOT_SIMULATABLE,
 } from "../fixtures/chat-simulations";
 import { MOCK_CHAT_CATALOG, MockSimItem } from "../fixtures/chat-sim-catalog";
+import { deriveFitTags, detectFitMention, hasFitSignal, scoreFit } from "../services/fitStyling";
 import type { WardrobeItem } from "@shared/schema";
 import fs from "node:fs";
 import path from "node:path";
@@ -40,6 +41,8 @@ interface SimOutfit {
   description: string;
   imageUrl: string;
   category: GarmentCategory;
+  /** Why the cut suits the shopper's fit, when the plan carries one. */
+  fitNote?: string;
 }
 
 interface SimulatedTurn {
@@ -73,6 +76,7 @@ function wouldInjectCards(plan: FashionQueryPlan, userMessage: string): boolean 
   if (plan.needsFollowUp) return false;
   if (["combine", "similar", "browse", "color", "style", "general"].includes(plan.intent)) {
     if (plan.intent === "general") {
+      if (hasFitSignal(detectFitMention(userMessage))) return true;
       return /\b(outfit|clothes|clothing|wear|recommend|shirt|dress|pants|skirt|style)\b/i.test(
         userMessage
       );
@@ -89,19 +93,27 @@ function audienceOk(itemAudience: FashionAudience, planAudience: FashionAudience
 }
 
 function mockSearch(plan: FashionQueryPlan, limit: number): SimOutfit[] {
-  const scored = MOCK_CHAT_CATALOG.map((item) => ({
-    item,
-    score: scoreMock(item, plan),
-  }))
+  // Same fit boost as searchAffiliateCatalogDetailed in catalog.ts
+  const scored = MOCK_CHAT_CATALOG.map((item) => {
+    const base = scoreMock(item, plan);
+    if (base <= 0 || !hasFitSignal(plan.fit)) return { item, score: base, fitNote: undefined };
+    const fit = scoreFit(deriveFitTags(`${item.name} ${item.description}`), plan.fit);
+    return {
+      item,
+      score: Math.max(base + fit.score, 0.5),
+      fitNote: fit.score > 0 ? fit.reasons[0] : undefined,
+    };
+  })
     .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score)
     .slice(0, limit);
 
-  return scored.map(({ item }) => ({
+  return scored.map(({ item, fitNote }) => ({
     name: item.name,
     description: item.description,
     imageUrl: item.imageUrl,
     category: item.category,
+    fitNote,
   }));
 }
 
@@ -329,6 +341,42 @@ function checkExpect(
         `${label}:helpQuestion`,
         ok,
         `message=${sim.message.slice(0, 80)}`,
+        hint
+      )
+    );
+  }
+
+  if (expect.fit) {
+    const got = sim.plan?.fit ?? {};
+    const ok = Object.entries(expect.fit).every(
+      ([key, value]) => (got as Record<string, unknown>)[key] === value
+    );
+    out.push(
+      assert(
+        `${label}:fit`,
+        ok,
+        `plan.fit=${JSON.stringify(got)} (expected ${JSON.stringify(expect.fit)})`,
+        hint
+      )
+    );
+  }
+  if (expect.firstCard) {
+    out.push(
+      assert(
+        `${label}:firstCard`,
+        sim.outfits[0]?.name === expect.firstCard,
+        `first card=${sim.outfits[0]?.name ?? "none"} (expected ${expect.firstCard})`,
+        hint
+      )
+    );
+  }
+  if (expect.fitNotesMin !== undefined) {
+    const n = sim.outfits.filter((o) => o.fitNote).length;
+    out.push(
+      assert(
+        `${label}:fitNotes`,
+        n >= expect.fitNotesMin,
+        `cards with a fit reason=${n} (expected >= ${expect.fitNotesMin})`,
         hint
       )
     );

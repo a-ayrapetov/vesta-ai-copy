@@ -1,12 +1,12 @@
 /**
  * Claude models the chat tries, in order.
- * Defaults verified 2026-11-07 against the Anthropic model deprecations page
- * (https://platform.claude.com/docs/en/about-claude/model-deprecations): the old
+ * Defaults verified 2026-12-23 against https://platform.claude.com/docs/en/models/overview
+ * (latest: claude-sonnet-5-6, claude-haiku-5-5; all current models take images). The old
  * claude-3-* IDs this app used are retired, so every call failed and chat fell back
  * to rule-based answers. Set ANTHROPIC_MODEL to pin or try a different model first.
  */
 export const DEFAULT_CLAUDE_MODELS: readonly string[] = [
-  "claude-sonnet-5-5",
+  "claude-sonnet-5-6",
   "claude-haiku-5-5",
 ];
 

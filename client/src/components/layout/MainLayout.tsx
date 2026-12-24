@@ -34,7 +34,7 @@ export function MainLayout({ children }: MainLayoutProps) {
     },
     { 
       href: '/profile', 
-      label: 'User Profile', 
+      label: 'My Fit', 
       icon: <User className="w-4 h-4 mr-2" /> 
     },
     { 

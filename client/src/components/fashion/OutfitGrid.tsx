@@ -41,6 +41,9 @@ export default function OutfitGrid({ outfits }: OutfitGridProps) {
                 aria-label={outfit.name}
               />
               <p className="text-xs font-semibold text-center mt-1 mb-0.5">{outfit.name}</p>
+              {outfit.fitNote && (
+                <p className="text-[10px] text-primary text-center mb-1">{outfit.fitNote}</p>
+              )}
 
               {isShoppable ? (
                 <>

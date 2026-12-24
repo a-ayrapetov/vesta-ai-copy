@@ -5,7 +5,7 @@ import { getClaudeModels, DEFAULT_CLAUDE_MODELS } from "../services/claudeModels
 
 describe("getClaudeModels", () => {
   it("defaults to current Sonnet then Haiku", () => {
-    expect(getClaudeModels({})).toEqual(["claude-sonnet-5-5", "claude-haiku-5-5"]);
+    expect(getClaudeModels({})).toEqual(["claude-sonnet-5-6", "claude-haiku-5-5"]);
   });
 
   it("never defaults to a retired Claude 3 model", () => {
@@ -17,7 +17,7 @@ describe("getClaudeModels", () => {
   it("puts ANTHROPIC_MODEL first when set", () => {
     expect(getClaudeModels({ ANTHROPIC_MODEL: "claude-opus-5-5" })).toEqual([
       "claude-opus-5-5",
-      "claude-sonnet-5-5",
+      "claude-sonnet-5-6",
       "claude-haiku-5-5",
     ]);
   });
@@ -25,7 +25,7 @@ describe("getClaudeModels", () => {
   it("does not list a model twice when the override is already a default", () => {
     expect(getClaudeModels({ ANTHROPIC_MODEL: "claude-haiku-5-5" })).toEqual([
       "claude-haiku-5-5",
-      "claude-sonnet-5-5",
+      "claude-sonnet-5-6",
     ]);
   });
 

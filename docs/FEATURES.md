@@ -37,6 +37,23 @@ Intent, audience, anchor garment, and target categories are returned in the repl
 
 ---
 
+## Fit profile ("use your body, get clothing options")
+
+Details and limits: [FIT_PROFILE.md](FIT_PROFILE.md).
+
+| # | User can… | Status | Where |
+|---|-----------|--------|-------|
+| F1 | Enter height, bust/chest, waist and hips (cm or inches) and have the body shape and height band worked out | Live | `/profile` (My Fit), `shared/bodyProfile.ts` |
+| F2 | Pick or correct the shape, proportion and preferred fit by hand | Live | `/profile` |
+| F3 | Upload a body photo and have Claude read the shape from it; the photo is never stored | Live with an API key (not yet run against the real API) | `server/services/bodyPhoto.ts` |
+| F4 | See which cuts suit them and why, in plain words | Live | `server/services/fitStyling.ts` |
+| F5 | See catalog products picked for their fit, each with its reason, filter by category, add to bag | Live | `GET /api/body-profile/recommendations` |
+| F6 | Get chat product cards ranked by their fit without asking, and a mentor that knows the profile | Live | `fashionAi.ts`, `catalog.ts` |
+| F7 | Name a shape or fit in chat ("what suits a pear shape", "petite", "oversized") with no profile saved | Live | `detectFitMention` |
+| F8 | Delete the profile | Live | `DELETE /api/body-profile` |
+
+---
+
 ## Product catalog (affiliate, online-only)
 
 No owned inventory. Checkout stays on the merchant; the in-app cart is Milestone 3.

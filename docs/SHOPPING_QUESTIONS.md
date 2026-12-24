@@ -64,9 +64,9 @@ Baseline code: `server/services/fashionIntent.ts` (intents `similar` / `combine`
 |----|----------|--------|----------------|
 | E1 | What size should I get? | N | No size data |
 | E2 | Does this run small? | N | No review/fit data |
-| E3 | What suits a pear / apple shape? | P | General advice only |
-| E4 | Petite, tall, or plus-size options | N | No size-range tags |
-| E5 | Oversized vs tailored fit | P | Style prose |
+| E3 | What suits a pear / apple shape? | S | Fit profile: shape named in chat or saved on My Fit ranks cards by cut, each with a reason |
+| E4 | Petite, tall, or plus-size options | P | Height band ranks petite/tall-friendly cuts and titles that say petite/tall/plus; feeds carry no size-range field |
+| E5 | Oversized vs tailored fit | S | Fit preference (chat or My Fit) ranks relaxed vs fitted cuts |
 
 ## F. Product details and comparison
 
@@ -107,7 +107,7 @@ Baseline code: `server/services/fashionIntent.ts` (intents `similar` / `combine`
 | I2 | What am I missing in my wardrobe? | P | Prose only |
 | I3 | What should I buy to get more outfits from what I own? | P | Needs gap-to-catalog retrieval |
 | I4 | Rename or remove a wardrobe item via chat | N | UI only |
-| I5 | Remember my size and style | N | No profile (auth) |
+| I5 | Remember my size and style | P | Fit profile remembered per browser (My Fit); sizes and accounts still missing |
 
 ## J. Try-on
 
