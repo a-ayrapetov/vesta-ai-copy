@@ -68,9 +68,23 @@ try {
         if (Test-Path $TunnelLog) { $m = Select-String $TunnelLog -Pattern 'https://(?!api\.)[a-z0-9-]+\.trycloudflare\.com' | Select-Object -First 1; if ($m) { $url = $m.Matches[0].Value } }
     }
     if (-not $url) { throw 'Cloudflare gave no address, see .local\tunnel.log' }
-    for ($i = 0; $i -lt 30 -and (Status "$url/api/health" $pass) -ne 200; $i++) { Start-Sleep 2 }
-    $open = Status "$url/api/health" $pass; $shut = Status $url $null
-    if ($shut -eq 200) { throw 'The address answered without a password' }
+    # Ask Cloudflare's own DNS where the address is. Asking the home router seconds after the
+    # address is made gets "does not exist", and the router then keeps repeating that.
+    $site = ([uri]$url).Host; $ip = $null
+    for ($i = 0; $i -lt 30 -and -not $ip; $i++) {
+        $ip = Resolve-DnsName $site -Server 1.1.1.1 -Type A -DnsOnly -ErrorAction SilentlyContinue | Where-Object IPAddress | Select-Object -First 1 -ExpandProperty IPAddress
+        if (-not $ip) { Start-Sleep 2 }
+    }
+    if (-not $ip) { throw 'The new address did not appear in DNS' }
+    function Public($pass) {
+        $a = @('-s', '-o', 'NUL', '-w', '%{http_code}', '--max-time', '15', '--resolve', "${site}:443:$ip")
+        if ($pass) { $a += @('-u', "vesta:$pass") }
+        & curl.exe @a "$url/api/health"
+    }
+    for ($i = 0; $i -lt 20 -and (Public $pass) -ne '200'; $i++) { Start-Sleep 2 }
+    $open = Public $pass; $shut = Public $null
+    if ($open -ne '200') { throw "The public address does not answer (got $open)" }
+    if ($shut -ne '401') { throw "The address did not ask for the password (got $shut)" }
     [IO.File]::WriteAllText($Card, "Vesta AI test link`r`n`r`nLink:      $url`r`nUser name: vesta`r`nPassword:  $pass`r`n`r`nIt works while Arkadiy's laptop is on. If it stops opening, ask him for a new link.`r`n")
     Write-Host "VERIFY: $url  with password: $open  without: $shut" -ForegroundColor Green
     Write-Host 'The link and password are in "Link to send.txt".'
