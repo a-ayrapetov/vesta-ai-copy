@@ -9,3 +9,5 @@ wrangler.local.jsonc
 .secrets.tmp.json
 Link.txt
 install.log
+.lab/
+wrangler.lab.jsonc

@@ -23,11 +23,10 @@ export interface Question<T> {
  */
 const MODELS: Record<string, { in: number; out: number; sees: boolean; options?: Record<string, unknown> }> = {
   "@cf/deepseek-ai/deepseek-v4.1-flash-1214": { in: 0.3, out: 1.2, sees: true, options: { reasoning_effort: "none" } },
+  "@cf/qwen/qwen3.8-27b": { in: 0.45, out: 3.2, sees: true, options: { chat_template_kwargs: { enable_thinking: false } } },
+  "@cf/thinkingmachines/inkling-2-small": { in: 0.3, out: 1, sees: true, options: { chat_template_kwargs: { enable_thinking: false } } },
   "@cf/zai-org/glm-5.3": { in: 1.4, out: 4.4, sees: false, options: { reasoning_effort: "low" } },
-  "@cf/zai-org/glm-5.3-flash": { in: 0.15, out: 0.5, sees: false, options: { reasoning_effort: "low" } },
-  "@cf/qwen/qwen3.8-27b": { in: 0.45, out: 3.2, sees: true },
-  "@cf/google/gemma-4-26b-a4b-it": { in: 0.1, out: 0.3, sees: true },
-  "@cf/openai/gpt-oss-120b": { in: 0.35, out: 0.75, sees: false, options: { reasoning_effort: "low" } },
+  "@cf/google/gemma-4-26b-a4b-it": { in: 0.1, out: 0.3, sees: true, options: { chat_template_kwargs: { enable_thinking: false } } },
 };
 
 const TIMEOUT_MS = 25_000;
