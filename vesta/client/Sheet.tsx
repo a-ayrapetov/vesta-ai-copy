@@ -5,6 +5,20 @@ import { Icon } from "./icons";
 import { useSaved } from "./Saved.context";
 import { TryOn } from "./TryOn";
 
+/** A whole look on the shopper's photo, one piece per garment. */
+export function LookSheet({ items, onClose }: { items: Item[]; onClose: () => void }) {
+  const dialog = useRef<HTMLDialogElement>(null);
+  useEffect(() => dialog.current!.showModal(), []);
+  return (
+    <dialog ref={dialog} className="sheet narrow" aria-labelledby="sheet-name" onClose={onClose} onClick={(e) => e.target === dialog.current && dialog.current!.close()}>
+      <div className="sheet-in">
+        <button className="round sheet-close" aria-label="Close" onClick={() => dialog.current!.close()}><Icon name="close" /></button>
+        <TryOn items={items} />
+      </div>
+    </dialog>
+  );
+}
+
 export function Sheet({ item, onItem, onClose }: { item: Item; onItem: (item: Item) => void; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const saved = useSaved();
@@ -36,7 +50,7 @@ export function Sheet({ item, onItem, onClose }: { item: Item; onItem: (item: It
       <div className="sheet-in">
         <button className="round sheet-close" aria-label="Close" onClick={() => dialog.current!.close()}><Icon name="close" /></button>
         {trying ? (
-          <TryOn item={item} onBack={() => setTrying(false)} />
+          <TryOn items={[item]} onBack={() => setTrying(false)} />
         ) : (
           <>
             <div className="gallery" tabIndex={0} aria-label="Photos">
@@ -49,7 +63,7 @@ export function Sheet({ item, onItem, onClose }: { item: Item; onItem: (item: It
               <div className="actions">
                 <a className="button main" href={item.url} target="_blank" rel="noopener noreferrer">Buy at {item.store}</a>
                 <button className="button" aria-pressed={saved.has(item.id)} onClick={() => saved.toggle(item)}>{saved.has(item.id) ? "Saved" : "Save"}</button>
-                <button className="button" onClick={() => setTrying(true)}>Hold it up to me</button>
+                <button className="button" onClick={() => setTrying(true)}><Icon name="photo" />Try it on</button>
                 {item.gid && <button className="button" onClick={findSimilar} disabled={similar === "loading"}>{similar === "loading" ? "Looking" : "More like this"}</button>}
               </div>
               {problem && <p role="alert" className="problem">{problem}</p>}

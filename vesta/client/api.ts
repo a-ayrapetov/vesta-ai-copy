@@ -1,4 +1,4 @@
-import type { ChatEvent, ChatRequest, Turn } from "../shared/types";
+import type { ChatEvent, ChatRequest, Item, Turn } from "../shared/types";
 
 async function send(method: string, path: string, body?: unknown, accept = "application/json"): Promise<Response> {
   let res: Response;
@@ -13,6 +13,12 @@ async function send(method: string, path: string, body?: unknown, accept = "appl
 }
 
 export const api = async <T,>(method: string, path: string, body?: unknown): Promise<T> => (await send(method, path, body)).json();
+
+/** The shopper's photo, dressed in these pieces. The caller frees the address when done. */
+export async function wear(photo: string, items: Item[]): Promise<string> {
+  const res = await send("POST", "tryon", { photo, garments: items.map((i) => ({ name: i.name, image: i.image })) });
+  return URL.createObjectURL(await res.blob());
+}
 
 /** Sends a message; `onLooking` runs as soon as Vesta knows what she is searching for. */
 export async function chat(request: ChatRequest, onLooking: (labels: string[]) => void): Promise<Turn & { chatId: string }> {

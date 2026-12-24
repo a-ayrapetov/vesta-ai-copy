@@ -2,7 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import type { ChatRequest, Idea, Turn } from "../shared/types";
 import { api, shrink } from "./api";
 import { Icon } from "./icons";
-import { EmptyRail, Rail } from "./Rail";
+import { EmptyRail, Rail, useWear } from "./Rail";
 
 export interface Draft { ask: string; photo?: string; labels?: string[] }
 /** A photo sent with a question stays on this screen only; it is not stored, so a reopened chat has none. */
@@ -41,6 +41,7 @@ export function Ask({ turns, draft, failed, onAsk }: { turns: ShownTurn[]; draft
           {turn.photo && <img className="sent-photo" src={turn.photo} alt="The photo you sent" />}
           <p className="reply">{turn.reply}</p>
           {turn.rails.map((rail) => <Rail key={rail.label} {...rail} />)}
+          <WearLook turn={turn} />
         </article>
       ))}
       {draft && (
@@ -61,6 +62,13 @@ export function Ask({ turns, draft, failed, onAsk }: { turns: ShownTurn[]; draft
       <Composer busy={Boolean(draft)} first={!started} onAsk={onAsk} box={box} photo={photo} problem={problem} onPhoto={attach} onDrop={() => setPhoto(undefined)} />
     </div>
   );
+}
+
+/** The first pick of each garment, on the shopper's own photo. */
+function WearLook({ turn }: { turn: Turn }) {
+  const wear = useWear();
+  const look = turn.rails.map((rail) => rail.items.find((item) => !item.owned)).filter((item) => item !== undefined).slice(0, 4);
+  return look.length < 2 ? null : <button className="button main" onClick={() => wear(look)}><Icon name="photo" />See this look on me</button>;
 }
 
 function PhotoInput({ onPhoto }: { onPhoto: (file?: File) => void }) {

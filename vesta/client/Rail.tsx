@@ -3,18 +3,24 @@ import type { Item, Rail as RailData } from "../shared/types";
 import { money } from "./api";
 import { Hook, Icon } from "./icons";
 import { useSaved } from "./Saved.context";
-import { Sheet } from "./Sheet";
+import { LookSheet, Sheet } from "./Sheet";
 
 const Open = createContext<(item: Item) => void>(() => {});
 export const useOpenItem = () => useContext(Open);
+const Wear = createContext<(look: Item[]) => void>(() => {});
+export const useWear = () => useContext(Wear);
 
-/** Holds the one item sheet; any card inside can open it. */
+/** Holds the one sheet: an item, or a whole look tried on. Anything inside can open it. */
 export function SheetHost({ children }: { children: ReactNode }) {
   const [item, setItem] = useState<Item | null>(null);
+  const [look, setLook] = useState<Item[] | null>(null);
   return (
     <Open.Provider value={setItem}>
-      {children}
-      {item && <Sheet item={item} onItem={setItem} onClose={() => setItem(null)} />}
+      <Wear.Provider value={setLook}>
+        {children}
+        {item && <Sheet item={item} onItem={setItem} onClose={() => setItem(null)} />}
+        {look && <LookSheet items={look} onClose={() => setLook(null)} />}
+      </Wear.Provider>
     </Open.Provider>
   );
 }

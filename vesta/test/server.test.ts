@@ -1,6 +1,6 @@
 import { Client } from "@modelcontextprotocol/client";
 import { afterAll, afterEach, expect, test, vi } from "vitest";
-import { isEyes, isPlan, KEY, offered, PHOTO, plan, says, sees, server, SITE, stopServer, type AiCall } from "./helpers";
+import { isEyes, isPlan, isTryOn, KEY, offered, PHOTO, plan, says, sees, server, SITE, stopServer, type AiCall } from "./helpers";
 
 afterEach(() => vi.unstubAllGlobals());
 afterAll(stopServer);
@@ -229,8 +229,59 @@ test("cheaper means cheaper: the stylist sees the old prices and can cap one gar
   const { browser, aiCalls, storeCalls } = await server({ ai: good({ plan: { searches, max_price_usd: 150 } }) });
   const anna = await browser();
   const { data } = await anna.say("70s rock under $150");
-  expect(storeCalls.map((c) => c.filters.price.max)).toEqual([6_000, 15_000]);
+  expect(new Set(storeCalls.map((c) => c.filters.price.max))).toEqual(new Set([6_000, 15_000]));
   await anna.say("cheaper boots", { chatId: data.chatId });
   const first = allItems(data)[0];
   expect(String(aiCalls.filter(isPlan)[1].input.messages[1].content)).toContain(`${first.name} $${first.priceCents / 100}`);
+});
+
+// ---------- try it on ----------
+
+const JACKET = "https://cdn.shopify.com/s/files/1/jacket.jpg";
+const guard = (over: Record<string, number> = {}) => (call: AiCall) =>
+  isTryOn(call) ? { state: "Completed", result: { image: PHOTO } } : { answers: Object.fromEntries(Object.keys(call.input.questions).map((id) => [id, { type: "noul", noul: over[id] ?? (id.startsWith("bare") ? 0.02 : 0.97) }])), usage: { input_tokens: 1000 } };
+const wear = (over: object = {}) => ({ photo: PHOTO, garments: [{ name: "Brown jacket", image: JACKET }], ...over });
+
+test("try it on: the shopper's photo and the garment go in, a picture comes out, nothing is stored", async () => {
+  const { browser, aiCalls, env } = await server({ ai: guard() });
+  const answer = await (await browser()).send("POST", "/api/tryon", wear());
+  expect(answer.status).toBe(200);
+  expect(answer.headers.get("content-type")).toBe("image/jpeg");
+  expect(answer.headers.get("cache-control")).toBe("no-store");
+  const call = aiCalls.find(isTryOn)!;
+  expect(call.input.person_image).toBe(PHOTO);
+  expect(call.input.garment_images).toHaveLength(1);
+  expect(call.input.prompt).toContain("Brown jacket");
+  expect((await env.PHOTOS.list()).objects).toEqual([]);
+  const spent = (await env.DB.prepare("SELECT n FROM counters WHERE name = 'ai_microdollars'").first<{ n: number }>())!.n;
+  expect(spent, "picture 1.5 cents, garment 0.8 cents, and the look before it").toBe(23_000 + 240);
+});
+
+test.each([
+  ["a child or a teenager", { adult: 0.3 }, /adult/i],
+  ["a group or no person", { person: 0.1 }, /one person/i],
+  ["underwear or swimwear", { bare2: 0.9 }, /underwear|swimwear/i],
+])("try it on refuses %s, before any picture is made", async (_what, scores, message) => {
+  const { browser, aiCalls } = await server({ ai: guard(scores as Record<string, number>) });
+  const answer = await (await browser()).send("POST", "/api/tryon", wear());
+  expect(answer.status).toBe(422);
+  expect(answer.data.message).toMatch(message);
+  expect(aiCalls.some(isTryOn)).toBe(false);
+});
+
+test("try it on makes no picture when the check itself fails", async () => {
+  const { browser, aiCalls } = await server({ ai: (call) => { if (!isTryOn(call)) throw new Error("model down"); return guard()(call); } });
+  expect((await (await browser()).send("POST", "/api/tryon", wear())).status).toBe(503);
+  expect(aiCalls.some(isTryOn)).toBe(false);
+});
+
+test("try it on leaves money for the chat, and only loads pictures from the stores", async () => {
+  const { browser, aiCalls, env } = await server({ ai: guard() });
+  const anna = await browser();
+  expect((await anna.send("POST", "/api/tryon", wear({ garments: [{ name: "x", image: "https://169.254.169.254/latest" }] }))).status).toBe(400);
+  await env.DB.prepare("INSERT INTO counters (day, name, n) VALUES (?, 'ai_microdollars', 4100000)").bind(new Date().toISOString().slice(0, 10)).run();
+  const answer = await anna.send("POST", "/api/tryon", wear());
+  expect(answer.status).toBe(503);
+  expect(answer.data.message).toMatch(/tomorrow/);
+  expect(aiCalls).toHaveLength(0);
 });

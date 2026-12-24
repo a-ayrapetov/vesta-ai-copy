@@ -14,6 +14,7 @@ export const KEY = "test-key";
 const read = (file: string) => JSON.parse(readFileSync(new URL(file, import.meta.url), "utf8"));
 export const RECORDED = { jackets: read("./shop-search-reply.json"), martens: read("./shop-search-martens.json") };
 
+const realFetch = globalThis.fetch;
 const proxy = await getPlatformProxy<Env>({ configPath: new URL("./wrangler.test.jsonc", import.meta.url).pathname, persist: false });
 for (const sql of readFileSync(new URL("../migrations/0001_start.sql", import.meta.url), "utf8").replace(/^--.*$/gm, "").split(";")) if (sql.trim()) await proxy.env.DB.prepare(sql).run();
 export const stopServer = () => proxy.dispose();
@@ -39,6 +40,7 @@ export async function server(options: { ai?: AiScript; store?: () => unknown; im
   } as unknown as Env;
 
   vi.stubGlobal("fetch", async (url: string | URL | Request, init?: RequestInit) => {
+    if (String(url).startsWith("data:")) return realFetch(url);
     const { hostname } = new URL(url instanceof Request ? url.url : url);
     if (hostname === "mcp.shop.com") {
       const { catalog } = JSON.parse(String(init!.body)).params.arguments;
@@ -84,6 +86,7 @@ export const sees = (score: (question: string, n: number) => number, input: any)
 });
 export const plan = (over: object = {}) => ({ searches: [{ label: "Jacket", query: "black leather jacket", looks: "a black leather jacket" }], audience: "masculine", closet: [], looks_like_photo: false, photo_shows: "none", photo_note: "", reply: "", ...over });
 export const isEyes = (call: AiCall) => call.model.includes("clef");
+export const isTryOn = (call: AiCall) => call.model.includes("try-on");
 export const isPlan = (call: AiCall) => !isEyes(call) && /turn what a shopper says into searches/.test(call.input.messages[0].content);
 /** The numbered lines the picker was given. */
 export const offered = (call: AiCall): string[] => String(call.input.messages[1].content).split("\n").filter((l) => /^\d+\. .* \| \$/.test(l));

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, Route, Switch, useLocation } from "wouter";
 import type { ChatRequest, ChatSummary, Turn } from "../shared/types";
 import { api, chat } from "./api";
+import { rememberMe } from "./TryOn";
 import { Ask, type Draft, type ShownTurn } from "./Ask";
 import { Closet } from "./Closet";
 import { Fit } from "./Fit";
@@ -39,6 +40,7 @@ export function App() {
       const done = await chat({ ...request, chatId }, (labels) => mine === run.current && setDraft((d) => d && { ...d, labels }));
       if (mine !== run.current) return; // another chat was opened meanwhile
       setTurns((old) => [...old, { ...done, photo: request.photo }]);
+      if (done.you) rememberMe(request.photo!);
       setChatId(done.chatId);
       loadChats();
     } catch (e) {

@@ -10,8 +10,8 @@ import type { Env } from "./env";
 const MODEL = "@cf/cloudflare/clef-2";
 const DOLLARS_PER_TOKEN = 0.24 / 1e6;
 export const MAX_PHOTOS = 32;
-const PHOTO_WIDTH = "256"; // smaller photos are scaled up by the model, larger ones only cost more
-const PHOTO_BYTES = 400_000;
+const PHOTO_WIDTH = 256; // smaller photos are scaled up by the model, larger ones only cost more
+const PHOTO_BYTES = 3_000_000;
 const FETCH_MS = 2_500;
 const LOOK_MS = 6_000;
 
@@ -24,11 +24,15 @@ const toBase64 = (buffer: ArrayBuffer) => {
   return btoa(out);
 };
 
-async function load(address: string): Promise<{ content_type: string; base64: string } | null> {
+interface Picture { content_type: string; base64: string }
+export const fromStore = (address: string) => URL.canParse(address) && new URL(address).protocol === "https:" && new URL(address).hostname === "cdn.shopify.com";
+
+/** A product photo as a JPEG or PNG of that width. The server fetches from the stores' photo host and nowhere else. */
+export async function loadPhoto(address: string, width: number): Promise<Picture | null> {
+  if (!fromStore(address)) return null;
   try {
     const url = new URL(address);
-    if (url.hostname !== "cdn.shopify.com") return null; // the server fetches from the stores' photo host and nowhere else
-    url.searchParams.set("width", PHOTO_WIDTH);
+    url.searchParams.set("width", String(width));
     const res = await fetch(url.href, { headers: { accept: "image/jpeg,image/png" }, signal: AbortSignal.timeout(FETCH_MS) });
     const type = (res.headers.get("content-type") || "").split(";")[0];
     if (!res.ok || !/^image\/(jpeg|png|webp)$/.test(type)) return null;
@@ -39,34 +43,45 @@ async function load(address: string): Promise<{ content_type: string; base64: st
   }
 }
 
+/** Asks clef-2 yes-or-no questions about pictures: a probability for each, or null when it can't answer. */
+async function judge(env: Env, state: string, images: Picture[], questions: Record<string, string>): Promise<Record<string, number> | null> {
+  const started = Date.now();
+  try {
+    const result: any = await Promise.race([
+      env.AI!.run(MODEL as any, { model: "clef-2", state, images, questions: Object.fromEntries(Object.entries(questions).map(([id, instructions]) => [id, { type: "noul", instructions }])) } as any),
+      new Promise((_, no) => setTimeout(() => no(new Error("too slow")), LOOK_MS)),
+    ]);
+    await addSpend(env.DB, (result?.usage?.input_tokens ?? images.length * 200) * DOLLARS_PER_TOKEN);
+    console.log(JSON.stringify({ ai: MODEL, photos: images.length, ms: Date.now() - started }));
+    const answers = Object.entries<any>(result?.answers ?? {}).filter(([, a]) => typeof a?.noul === "number");
+    return Object.fromEntries(answers.map(([id, a]) => [id, a.noul]));
+  } catch (error) {
+    console.error(`${MODEL} failed after ${Date.now() - started} ms: ${error instanceof Error ? error.message.slice(0, 300) : "unknown"}`);
+    return null;
+  }
+}
+
 /** How surely each photo shows what it should, 0 to 1. Undefined where nobody could look. */
 export async function look(env: Env, looks: Look[]): Promise<(number | undefined)[]> {
   const blind = looks.map(() => undefined);
   if (!env.AI || looks.length === 0 || (await spentToday(env.DB)) >= (Number(env.AI_DOLLARS_PER_DAY) || 0)) return blind;
-  const loaded = await Promise.all(looks.slice(0, MAX_PHOTOS).map((l) => load(l.image)));
+  const loaded = await Promise.all(looks.slice(0, MAX_PHOTOS).map((l) => loadPhoto(l.image, PHOTO_WIDTH)));
   const seen = loaded.flatMap((photo, at) => (photo ? [{ photo, at }] : []));
   if (seen.length === 0) return blind;
-  const started = Date.now();
-  try {
-    const result: any = await Promise.race([
-      env.AI.run(MODEL as any, {
-        model: "clef-2",
-        state: "Product photos from online clothing stores, numbered in order from image 1.",
-        images: seen.map((s) => s.photo),
-        questions: Object.fromEntries(seen.map((s, i) => [`i${i + 1}`, { type: "noul", instructions: `Look only at image ${i + 1}. Is the item for sale ${looks[s.at].shows}?` }])),
-      } as any),
-      new Promise((_, no) => setTimeout(() => no(new Error("too slow")), LOOK_MS)),
-    ]);
-    await addSpend(env.DB, (result?.usage?.input_tokens ?? seen.length * 200) * DOLLARS_PER_TOKEN);
-    const scores: (number | undefined)[] = [...blind];
-    seen.forEach((s, i) => {
-      const p = result?.answers?.[`i${i + 1}`]?.noul;
-      if (typeof p === "number") scores[s.at] = p;
-    });
-    console.log(JSON.stringify({ ai: MODEL, photos: seen.length, ms: Date.now() - started }));
-    return scores;
-  } catch (error) {
-    console.error(`${MODEL} failed after ${Date.now() - started} ms: ${error instanceof Error ? error.message.slice(0, 300) : "unknown"}`);
-    return blind;
-  }
+  const answers = await judge(env, "Product photos from online clothing stores, numbered in order from image 1.", seen.map((s) => s.photo),
+    Object.fromEntries(seen.map((s, i) => [`i${i + 1}`, `Look only at image ${i + 1}. Is the item for sale ${looks[s.at].shows}?`])));
+  const scores: (number | undefined)[] = [...blind];
+  seen.forEach((s, i) => (scores[s.at] = answers?.[`i${i + 1}`]));
+  return scores;
+}
+
+/** Checks a photo and garments before anyone is dressed. Null when the check could not run: then nobody is. */
+export async function inspect(env: Env, person: Picture, garments: Picture[]): Promise<{ person: number; adult: number; bare: number[] } | null> {
+  const a = await judge(env, "Image 1 is a photo a shopper uploaded. The images after it are product photos of clothes.", [person, ...garments], {
+    person: "Look only at image 1. Is it a photo of exactly one person, with at least the upper body visible?",
+    adult: "Look only at image 1. Is the person clearly an adult, 18 years or older?",
+    ...Object.fromEntries(garments.map((_, i) => [`bare${i + 2}`, `Look only at image ${i + 2}. Is the item for sale underwear, lingerie, swimwear or a see-through garment?`])),
+  });
+  const bare = garments.map((_, i) => a?.[`bare${i + 2}`]);
+  return a && a.person !== undefined && a.adult !== undefined && bare.every((p) => p !== undefined) ? { person: a.person, adult: a.adult, bare: bare as number[] } : null;
 }

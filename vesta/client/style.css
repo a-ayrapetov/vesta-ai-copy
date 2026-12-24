@@ -202,7 +202,16 @@ main { min-width: 0; padding-bottom: calc(var(--tabs) + env(safe-area-inset-bott
   .narrow .sheet-in, .sheet-in:has(.tryon) { grid-template-columns: minmax(0, 1fr); }
   .similar { grid-column: 1 / -1; }
 }
-.tryon { display: grid; gap: .9rem; justify-items: start; }
+.tryon { display: grid; grid-template-columns: minmax(0, 1fr); gap: .9rem; justify-items: start; }
+.worn, .dressing img { justify-self: center; max-height: 62dvh; border-radius: 2px; }
+.dressing { position: relative; justify-self: center; overflow: hidden; }
+.dressing img { opacity: .45; }
+.dressing p { position: absolute; inset: auto 0 0; padding: .7rem 1rem; background: var(--ink); color: var(--white); font-weight: 600; }
+@media (prefers-reduced-motion: no-preference) {
+  /* A strip of light passes down the photo while the picture is made */
+  .dressing::after { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent, var(--tape), transparent) 0 0 / 100% 22% no-repeat; opacity: .75; animation: dress 2.2s ease-in-out infinite alternate; }
+  @keyframes dress { from { background-position: 0 -10%; } to { background-position: 0 110%; } }
+}
 .stage { position: relative; justify-self: center; overflow: hidden; background: var(--chalk); isolation: isolate; }
 .stage > img:first-child { max-height: 58dvh; width: auto; }
 .held { position: absolute; max-width: none; mix-blend-mode: multiply; cursor: grab; touch-action: none; }

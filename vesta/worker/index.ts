@@ -10,6 +10,8 @@ import { mcp } from "./mcp";
 import { railsForFit } from "./rules";
 import { searchShops, ShopError } from "./shop";
 import { answer, withFitNote, type Past } from "./stylist";
+import { fromStore } from "./eyes";
+import { tryOn } from "./tryon";
 import { lock, visitor } from "./visitor";
 
 const MAX_BODY = 6 * 1024 * 1024;
@@ -118,11 +120,11 @@ async function chat(request: Request, env: Env, owner: string, ctx: ExecutionCon
   const { fit, audience } = data.fitContext(profile);
 
   const run = async (onPlan?: (labels: string[]) => void) => {
-    const { reply, rails, by, seen } = await answer(env, {
+    const { reply, rails, by, seen, you } = await answer(env, {
       message: input.message, photo, past: pastFrom(before, input.history), fit, audience, closet, onPlan,
       used: new Set(before.flatMap((t) => t.rails.flatMap((r) => r.items.filter((i) => !i.owned).map((i) => i.id)))),
     });
-    const turn: Turn = { ask: input.message, reply, rails, ...(seen ? { seen } : {}) };
+    const turn: Turn = { ask: input.message, reply, rails, ...(seen ? { seen } : {}), ...(you ? { you } : {}) };
     const chatId = input.history ? "" : await data.addTurn(env.DB, owner, turns ? input.chatId : undefined, before, turn);
     return { ...turn, chatId, by };
   };
@@ -176,6 +178,14 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, 
       const { fit, audience } = data.fitContext(await data.getFit(db, owner));
       const items = await searchShops({ likeId: gid, audience, limit: 20 });
       return Response.json(items.filter((i) => i.gid !== gid).slice(0, 10).map((i) => withFitNote(i, fit)));
+    }
+    case "POST tryon": {
+      const input = await body(request, z.object({
+        photo: z.string().max(MAX_BODY),
+        garments: z.array(z.object({ name: z.string().min(1).max(200), image: https.refine(fromStore, "must be a store photo") })).min(1).max(4),
+      }));
+      if (env.LIMITER && !(await env.LIMITER.limit({ key: `tryon:${owner}` })).success) throw new HttpError(429, "That's a lot at once. Give me a minute.");
+      return tryOn(env, readPhoto(input.photo), input.garments);
     }
     case "GET fit": return Response.json(data.fitView(await data.getFit(db, owner)));
     case "PUT fit": {

@@ -28,6 +28,8 @@ export interface Turn {
   rails: Rail[];
   /** What the AI noted about a photo sent with this question. The photo itself is not kept. */
   seen?: string;
+  /** That photo showed the shopper, so it can be used to try clothes on. */
+  you?: boolean;
 }
 
 export interface ChatRequest {

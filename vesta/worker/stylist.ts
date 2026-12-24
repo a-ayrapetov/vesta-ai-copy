@@ -27,7 +27,7 @@ export interface Request {
   used: Set<string>;
   onPlan?: (labels: string[]) => void;
 }
-export interface Answer { reply: string; rails: Rail[]; by: "ai" | "rules"; seen?: string }
+export interface Answer { reply: string; rails: Rail[]; by: "ai" | "rules"; seen?: string; you?: boolean }
 
 const audienceSchema = z.enum(["feminine", "masculine", "any"]).catch("any");
 const price = z.number().positive().max(100_000).nullish().catch(null);
@@ -150,7 +150,7 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
       return { ...byRules, by: "rules" };
     }
     const seen = r.photo && plan.photo_note ? plan.photo_note : undefined;
-    return { ...(await shop(env, r, plan)), ...(seen ? { seen } : {}) };
+    return { ...(await shop(env, r, plan)), ...(seen ? { seen } : {}), ...(r.photo && plan.photo_shows === "shopper" ? { you: true } : {}) };
   } catch (error) {
     if (!(error instanceof ShopError)) throw error;
     return { reply: "The stores are not answering right now, so I have nothing real to show you. Try again in a minute.", rails: [], by: "rules" };
