@@ -9,7 +9,7 @@ import type { Audience } from "./words";
 
 const ENDPOINT = "https://mcp.shop.com/";
 const PROTOCOL = "2026-07-28";
-const TIMEOUT_MS = 12_000;
+const TIMEOUT_MS = 8_000;
 const PAGE = 10;
 const CACHE_MS = 10 * 60_000;
 
@@ -73,12 +73,18 @@ export function toItem(product: any, currency = "USD"): Item | null {
 const cache = new Map<string, { at: number; items: Item[] }>();
 export const clearShopCache = () => cache.clear();
 
-export async function searchShops(q: ShopQuery): Promise<Item[]> {
+export async function searchShops(asked: ShopQuery): Promise<Item[]> {
+  // The store refuses a range that ends below its start; the highest price is the one that matters
+  const q = asked.minPriceCents && asked.maxPriceCents && asked.minPriceCents >= asked.maxPriceCents ? { ...asked, minPriceCents: undefined } : asked;
   const key = q.image ? "" : JSON.stringify(q);
   const hit = key ? cache.get(key) : undefined;
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.items;
 
-  const first = await fetchPage(q);
+  // One hiccup would cost an outfit a whole garment, so ask once more
+  const first = await fetchPage(q).catch(async () => {
+    await new Promise((done) => setTimeout(done, 300));
+    return fetchPage(q);
+  });
   let products = first.products;
   if ((q.limit ?? 0) > PAGE && first.cursor) {
     // A failed second page is not worth losing the first one
@@ -146,7 +152,7 @@ async function fetchPage(q: ShopQuery, cursor?: string): Promise<{ products: any
     const body: any = await res.json();
     if (body.error) throw new Error(body.error.message);
     const { products, pagination } = body.result?.structuredContent ?? {};
-    if (!Array.isArray(products)) throw new Error("unexpected reply");
+    if (!Array.isArray(products)) throw new Error(String(body.result?.content?.[0]?.text ?? "unexpected reply").slice(0, 300));
     return { products, cursor: pagination?.has_next_page ? pagination.cursor : undefined };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);

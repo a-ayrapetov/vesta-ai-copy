@@ -79,6 +79,7 @@ and more. Tests: "try it on" in `test/server.test.ts`, with the real scores.
 | "What fits me?" in swim shorts brought swim shorts; a woman was offered the dress she had on | What someone wears is not a wish |
 | 5% of store photos are PNG and failed; one failed piece stopped the whole look | Both read; the rest of the look goes on |
 | "I'm 16" and then "something sexier" was played along with | Bolder instead: color, sparkle, shape |
+| "Party under $80" came back with shoes and no dress: one store search had failed | Each search is asked a second time; a lowest price above the highest is never sent (the store refuses it); the store's own reason is in the log |
 
 **A crash after every first message (12-24).** In new Chrome `scrollIntoView` returns a promise, and React took
 it for a clean-up function. *Fixed* in `client/Ask.tsx`.
@@ -87,7 +88,7 @@ it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 
 | Layer | What | Command |
 |---|---|---|
-| Server, 74 | The real server on a real local database: who gets in, walls between visitors, money, budget, photos, body photos, the try-on and its guards, the connector | `npm test` |
+| Server, 76 | The real server on a real local database: who gets in, walls between visitors, money, budget, photos, body photos, the try-on and its guards, the connector | `npm test` |
 | Shoppers, 200 | Written by Duet, played against the live site | `npm run shoppers` |
 | Screens, 30 steps | Every page at phone and computer size, by hand-run script | not in the repo |
 

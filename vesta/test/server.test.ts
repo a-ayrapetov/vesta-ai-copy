@@ -2,7 +2,7 @@ import { Client } from "@modelcontextprotocol/client";
 import { encode as encodePng } from "fast-png";
 import { open } from "../worker/pictures";
 import { afterAll, afterEach, expect, test, vi } from "vitest";
-import { isEyes, isPlan, isTryOn, KEY, offered, PHOTO, plan, says, sees, server, SITE, stopServer, type AiCall } from "./helpers";
+import { isEyes, isPlan, isTryOn, KEY, offered, PHOTO, plan, RECORDED, says, sees, server, SITE, stopServer, type AiCall } from "./helpers";
 
 afterEach(() => vi.unstubAllGlobals());
 afterAll(stopServer);
@@ -442,7 +442,6 @@ test("a body photo in swim shorts never brings back swim shorts", async () => {
 });
 
 test("a garment the store has nothing for is searched again in plainer words", async () => {
-  const { RECORDED } = await import("./helpers");
   let n = 0;
   const empty = { ...RECORDED.jackets, result: { ...RECORDED.jackets.result, structuredContent: { products: [], pagination: {} } } };
   const { browser, storeCalls } = await server({ ai: good({ plan: { searches: [{ label: "Trousers", query: "mid rise lightly tapered wool trousers with side tabs", looks: "trousers" }] } }), store: () => (n++ === 0 ? empty : RECORDED.jackets) });
@@ -453,7 +452,6 @@ test("a garment the store has nothing for is searched again in plainer words", a
 
 test("a garment the picker forgot is filled with what the eyes were sure of", async () => {
   const searches = [{ label: "Jacket", query: "leather jacket", looks: "a jacket" }, { label: "Trousers", query: "black trousers", looks: "trousers" }];
-  const { RECORDED } = await import("./helpers");
   const { browser } = await server({ ai: good({ plan: { searches }, picks: [1, 2, 3] }), store: (c) => (/trousers/.test(c.query) ? RECORDED.martens : RECORDED.jackets) });
   const { data } = await (await browser()).say("something the Ramones would wear");
   expect(data.rails.map((r: any) => r.label)).toEqual(["Jacket", "Trousers"]);
@@ -512,4 +510,26 @@ test("fit advice for men's clothes never mentions dresses, skirts or peplums", a
     expect(data.advice.length, data.shapeLabel).toBeGreaterThan(1);
     expect(data.advice.join(" "), data.shapeLabel).not.toMatch(/dress|skirt|peplum|wrap|A-line|curve/i);
   }
+});
+
+const refused = (text: string) => ({ jsonrpc: "2.0", id: 1, result: { resultType: "complete", content: [{ type: "text", text }], isError: true } });
+
+test("one hiccup of the store does not cost the outfit its dress", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  let failed = 0;
+  const searches = [{ label: "Dress", query: "navy party dress", looks: "a dress" }, { label: "Shoes", query: "silver heels", looks: "heels" }];
+  const { browser } = await server({
+    ai: good({ plan: { searches }, picks: [1, 2, 11, 12] }),
+    store: (c) => (/dress/.test(c.query) ? (failed++ === 0 ? refused("Shopify Catalog is busy") : RECORDED.jackets) : RECORDED.martens),
+  });
+  const { data } = await (await browser()).say("party under $80");
+  expect(data.rails.map((r: any) => r.label)).toEqual(["Dress", "Shoes"]);
+  expect(log.mock.calls.flat().join(" ")).toContain("Shopify Catalog is busy");
+});
+
+test("a lowest price above a garment's highest is left out: the store refuses such a search", async () => {
+  const searches = [{ label: "Socks", query: "grey socks", looks: "socks", max_price_usd: 15 }];
+  const { browser, storeCalls } = await server({ ai: good({ plan: { searches, min_price_usd: 40, max_price_usd: 200 } }) });
+  await (await browser()).say("a suit and socks, nothing cheap");
+  expect(storeCalls[0].filters.price).toEqual({ max: 1500 });
 });
