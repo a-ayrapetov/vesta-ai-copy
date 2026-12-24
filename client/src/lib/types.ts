@@ -32,6 +32,8 @@ export interface FashionOutfit {
   source?: "affiliate" | "deepfashion" | "sample" | "wardrobe";
   /** Present on wardrobe cards; never shoppable. */
   wardrobeItemId?: number;
+  /** Why this cut suits the shopper's fit profile, when one is known. */
+  fitNote?: string;
 }
 
 export interface CartItem {

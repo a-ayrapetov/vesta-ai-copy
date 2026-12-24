@@ -40,6 +40,8 @@ Deferred work and known risks. Pull items into a milestone when they become bloc
 | No embeddings / vector search | Caption + tag heuristics only | Later quality pass |
 | Claude mentor prose not covered by `eval:chat` | Router/retrieval only | Expand evals if mentor regressions bite |
 | ~~Category detection uses substring match ("hat" matches "what")~~ | Fixed 2026-12-23 (whole-word matching, also for color and style words). See [REVIEW_2026-12-23.md](REVIEW_2026-12-23.md) | Done |
+| Fit picks depend on cut words in product titles/descriptions | A feed with bare titles ("Blue Dress") gets no fit ranking | Ask partners for a cut/fit field; `raw.fitTags` is already read when a feed supplies it |
+| Body photo goes to the Anthropic API | Privacy / disclosure | Disclosed on the My Fit page; photo never stored or logged; revisit before public launch (consent record, regional rules) |
 | Gender / audience edge cases | DeepFashion filenames + captions | Re-run `eval:retrieval` / corpus chat eval after intent changes |
 | S3/R2 storage stub | Local `./uploads` only | Cloud lift when deploying multi-instance |
 

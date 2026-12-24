@@ -55,6 +55,45 @@ export async function ensureWardrobeItemsTable(): Promise<void> {
   `;
 }
 
+/**
+ * ADDED: same safety net for the fit profile table, so the feature works on a
+ * database that was set up before it existed (no manual migration step).
+ */
+export async function ensureBodyProfilesTable(): Promise<void> {
+  await client`
+    CREATE TABLE IF NOT EXISTS "body_profiles" (
+      "id" serial PRIMARY KEY NOT NULL,
+      "session_id" text NOT NULL,
+      "user_id" integer,
+      "audience" text DEFAULT 'any' NOT NULL,
+      "shape" text,
+      "height_cm" integer,
+      "measurements" jsonb DEFAULT '{}'::jsonb NOT NULL,
+      "vertical_proportion" text,
+      "fit_preference" text,
+      "source" text DEFAULT 'manual' NOT NULL,
+      "confidence" text,
+      "observation" text,
+      "created_at" timestamp DEFAULT now() NOT NULL,
+      "updated_at" timestamp DEFAULT now() NOT NULL
+    )
+  `;
+  await client`
+    CREATE UNIQUE INDEX IF NOT EXISTS "body_profiles_session_idx"
+      ON "body_profiles" ("session_id")
+  `;
+  await client`
+    DO $$ BEGIN
+      ALTER TABLE "body_profiles"
+        ADD CONSTRAINT "body_profiles_user_id_users_id_fk"
+        FOREIGN KEY ("user_id") REFERENCES "public"."users"("id")
+        ON DELETE no action ON UPDATE no action;
+    EXCEPTION
+      WHEN duplicate_object THEN NULL;
+    END $$
+  `;
+}
+
 /** One-shot scripts must close the pool or the process never exits. */
 export async function closeDb(): Promise<void> {
   await client.end({ timeout: 5 });

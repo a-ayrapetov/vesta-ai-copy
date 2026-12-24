@@ -170,6 +170,44 @@ export const insertWardrobeItemSchema = createInsertSchema(wardrobeItems).omit({
   updatedAt: true,
 });
 
+/**
+ * Fit profile for the browser session (vesta_sid), one row per session.
+ * Holds what the shopper told us or what a photo analysis concluded.
+ * The photo itself is never stored.
+ */
+export const bodyProfiles = pgTable(
+  "body_profiles",
+  {
+    id: serial("id").primaryKey(),
+    sessionId: text("session_id").notNull(),
+    userId: integer("user_id").references(() => users.id),
+    /** feminine | masculine | any: which part of the catalog to shop */
+    audience: text("audience").notNull().default("any"),
+    /** BodyShape in shared/bodyProfile.ts, or null when not known */
+    shape: text("shape"),
+    heightCm: integer("height_cm"),
+    /** { bust, waist, hips } in cm, only what the shopper typed */
+    measurements: jsonb("measurements")
+      .$type<{ bust?: number; waist?: number; hips?: number }>()
+      .notNull()
+      .default({}),
+    verticalProportion: text("vertical_proportion"),
+    fitPreference: text("fit_preference"),
+    /** photo | measurements | manual: where `shape` came from */
+    source: text("source").notNull().default("manual"),
+    /** low | medium | high, photo analysis only */
+    confidence: text("confidence"),
+    /** One neutral sentence from the photo analysis, shown back to the shopper */
+    observation: text("observation"),
+    createdAt: timestamp("created_at").notNull().defaultNow(),
+    updatedAt: timestamp("updated_at").notNull().defaultNow(),
+  },
+  (table) => ({
+    sessionIdx: uniqueIndex("body_profiles_session_idx").on(table.sessionId),
+  }),
+);
+
+
 // Define types
 export type InsertUser = z.infer<typeof insertUserSchema>;
 export type User = typeof users.$inferSelect;
@@ -186,6 +224,9 @@ export type ProductClick = typeof productClicks.$inferSelect;
 
 export type InsertWardrobeItem = z.infer<typeof insertWardrobeItemSchema>;
 export type WardrobeItem = typeof wardrobeItems.$inferSelect;
+
+export type BodyProfileRow = typeof bodyProfiles.$inferSelect;
+export type InsertBodyProfile = typeof bodyProfiles.$inferInsert;
 
 /** Cart row joined with its product, as returned by the cart API. */
 export interface CartLine {

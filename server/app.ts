@@ -59,7 +59,13 @@ export async function createApp(): Promise<{ app: Express; server: Server }> {
       if (reqPath.startsWith("/api")) {
         let logLine = `${req.method} ${reqPath} ${res.statusCode} in ${duration}ms`;
         // Avoid dumping large chat/image payloads into the console
-        if (capturedJsonResponse && reqPath !== "/api/chat" && reqPath !== "/api/virtual-try-on") {
+        // ADDED: nor the shopper's fit profile (personal data)
+        if (
+          capturedJsonResponse &&
+          reqPath !== "/api/chat" &&
+          reqPath !== "/api/virtual-try-on" &&
+          !reqPath.startsWith("/api/body-profile")
+        ) {
           const snippet = JSON.stringify(capturedJsonResponse);
           logLine += ` :: ${snippet.length > 120 ? snippet.slice(0, 119) + "…" : snippet}`;
         }

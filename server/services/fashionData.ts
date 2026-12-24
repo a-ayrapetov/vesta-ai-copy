@@ -8,7 +8,9 @@ import {
 } from '../../client/src/lib/types';
 import { searchDeepFashionDetailed } from './deepFashion';
 import { resolveOutfitSuggestions } from './catalog';
-import { buildRetrievalPlan } from './fashionIntent';
+import { buildRetrievalPlan, type FashionQueryPlan } from './fashionIntent';
+import type { FitContext, ProfileAudience } from '@shared/bodyProfile';
+import { detectFitMention, fitGuidelines, hasFitSignal, mergeFit } from './fitStyling';
 import { trySmallTalkReply, HELP_TAIL } from './fashionSmallTalk';
 
 export { trySmallTalkReply } from './fashionSmallTalk';
@@ -184,14 +186,20 @@ const FASHION_FAQ: Record<string, string> = {
 export async function generateLocalFashionResponse(
   query: string,
   hasImage: boolean = false,
-  priorUserTexts: string[] = []
+  priorUserTexts: string[] = [],
+  fitProfile: { fit: FitContext; audience: ProfileAudience } | null = null
 ): Promise<TrendResponse> {
   const lowerQuery = query.toLowerCase().trim();
   const smallTalk = trySmallTalkReply(query);
   if (smallTalk) {
     return { message: smallTalk };
   }
-  const plan = buildRetrievalPlan(query, hasImage, priorUserTexts);
+  // CHANGED: same plan chat uses, including the shopper's fit profile
+  const plan: FashionQueryPlan = buildRetrievalPlan(query, hasImage, priorUserTexts);
+  plan.fit = mergeFit(fitProfile?.fit, plan.fit);
+  if (fitProfile && fitProfile.audience !== "any" && plan.audience === "any") {
+    plan.audience = fitProfile.audience;
+  }
   
   // Check for common fashion FAQ
   for (const [question, answer] of Object.entries(FASHION_FAQ)) {
@@ -209,6 +217,19 @@ export async function generateLocalFashionResponse(
     };
   }
   
+  // ADDED: a fit question ("what suits a pear shape", "petite options") gets the
+  // cut guidelines plus catalog cards ranked by cut. No sample filler.
+  if (hasFitSignal(plan.fit) && hasFitSignal(detectFitMention(query))) {
+    const { outfits } = await resolveOutfitSuggestions(plan, 4, searchDeepFashionDetailed);
+    return {
+      message: `Cuts that tend to suit you:\n${fitGuidelines(plan.fit)
+        .map((line) => `- ${line}`)
+        .join("\n")}\nThese are starting points, not rules.`,
+      intent: plan.intent,
+      outfits,
+    };
+  }
+
   // Define fashion-related terms for better query categorization
   const fashionTerms = [
     'style', 'fashion', 'clothes', 'clothing', 'wardrobe', 'dress', 'shirt', 'pants', 'shoes', 

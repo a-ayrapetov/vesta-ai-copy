@@ -13,6 +13,20 @@ import {
 import { getDeepFashionRecommendations, getDeepFashionOutfits } from "./services/deepFashion";
 import { chatRequestSchema, imageDataSchema, parseLimit, sanitizeClickSource } from "./validation";
 import { decodeBase64Image, inspectImage } from "./services/imageCheck";
+import { bodyProfileInputSchema, PROFILE_AUDIENCES } from "@shared/bodyProfile";
+import {
+  analyzeBodyPhoto,
+  PhotoAnalysisUnavailableError,
+  PhotoNotUsableError,
+} from "./services/bodyPhoto";
+import {
+  rowAudience,
+  rowToFit,
+  rowToView,
+  valuesFromInput,
+  valuesFromPhoto,
+} from "./services/bodyProfile";
+import { recommendForFit } from "./services/catalog";
 import { createRateLimiter } from "./middleware/rateLimit";
 import { isSafeHttpUrl } from "@shared/safeUrl";
 import { objectStorage } from "./services/objectStorage";
@@ -73,13 +87,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
 
       const wardrobe = await storage.listWardrobeItems(req.sessionId);
+      // ADDED: the shopper's saved fit profile personalises chat without being asked
+      const profileRow = await storage.getBodyProfile(req.sessionId);
+      const fitProfile = profileRow
+        ? { fit: rowToFit(profileRow), audience: rowAudience(profileRow) }
+        : null;
 
       // Process the message with Claude (with or without image)
       const response = await generateFashionResponse(
         validatedData.message,
         validatedData.history || [],
         validatedData.imageData,
-        wardrobe
+        wardrobe,
+        fitProfile
       );
 
       return res.json(response);
@@ -91,6 +111,111 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ message: reason, errors: error.errors });
       }
       return res.status(500).json({ message: 'Error processing your request' });
+    }
+  });
+
+  /**
+   * ADDED: fit profile ("use your body, get clothing options").
+   * One profile per browser session, like the cart and wardrobe. The body photo
+   * is analysed in memory and never stored or logged; only the result is kept.
+   */
+  // Photo analysis is a paid Claude vision call: its own, tighter throttle.
+  const photoLimiter = createRateLimiter({
+    windowMs: 60_000,
+    max: Number(process.env.BODY_PHOTO_RATE_LIMIT_PER_MIN) || 5,
+  });
+
+  app.get('/api/body-profile', async (req, res) => {
+    try {
+      const row = await storage.getBodyProfile(req.sessionId);
+      return res.json({ success: true, profile: row ? rowToView(row) : null });
+    } catch (error) {
+      console.error('Error loading fit profile:', error);
+      return res.status(500).json({ message: 'Error loading fit profile' });
+    }
+  });
+
+  app.put('/api/body-profile', async (req, res) => {
+    try {
+      const input = bodyProfileInputSchema.parse(req.body);
+      const row = await storage.upsertBodyProfile(req.sessionId, valuesFromInput(input));
+      return res.json({ success: true, profile: rowToView(row) });
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        const first = error.errors[0];
+        const field = first?.path.join('.') || 'profile';
+        return res.status(400).json({ message: `${field}: ${first?.message || 'invalid value'}`, errors: error.errors });
+      }
+      console.error('Error saving fit profile:', error);
+      return res.status(500).json({ message: 'Error saving fit profile' });
+    }
+  });
+
+  app.post('/api/body-profile/photo', async (req, res) => {
+    try {
+      const body = z
+        .object({
+          imageData: imageDataSchema,
+          audience: z.enum(PROFILE_AUDIENCES).optional(),
+          heightCm: z.number().min(120).max(230).nullable().optional(),
+        })
+        .parse(req.body);
+
+      const limit = photoLimiter.hit(req.ip || 'unknown');
+      if (!limit.allowed) {
+        res.setHeader('Retry-After', String(limit.retryAfterSec));
+        return res.status(429).json({
+          message: `Too many photo checks. Try again in ${limit.retryAfterSec} seconds.`,
+        });
+      }
+
+      const result = await analyzeBodyPhoto(body.imageData);
+      const existing = await storage.getBodyProfile(req.sessionId);
+      const row = await storage.upsertBodyProfile(
+        req.sessionId,
+        valuesFromPhoto(result, existing, { audience: body.audience, heightCm: body.heightCm }),
+      );
+      return res.json({ success: true, profile: rowToView(row) });
+    } catch (error) {
+      if (error instanceof z.ZodError) {
+        return res.status(400).json({ message: error.errors[0]?.message || 'Invalid photo', errors: error.errors });
+      }
+      if (error instanceof PhotoNotUsableError) {
+        return res.status(422).json({ message: error.message, code: 'photo_not_usable' });
+      }
+      if (error instanceof PhotoAnalysisUnavailableError) {
+        return res.status(503).json({ message: error.message, code: 'photo_analysis_unavailable' });
+      }
+      // Never log the request body here: it is the shopper's photo
+      console.error('Error analysing body photo:', error instanceof Error ? error.message : 'unknown error');
+      return res.status(500).json({ message: 'Error analysing the photo' });
+    }
+  });
+
+  app.delete('/api/body-profile', async (req, res) => {
+    try {
+      const removed = await storage.deleteBodyProfile(req.sessionId);
+      return res.json({ success: true, removed });
+    } catch (error) {
+      console.error('Error deleting fit profile:', error);
+      return res.status(500).json({ message: 'Error deleting fit profile' });
+    }
+  });
+
+  /** Catalog ranked for the saved profile, each card with the reason its cut suits it. */
+  app.get('/api/body-profile/recommendations', async (req, res) => {
+    try {
+      const row = await storage.getBodyProfile(req.sessionId);
+      if (!row) {
+        return res.json({ success: true, hasProfile: false, picks: [] });
+      }
+      const limit = Math.min(Math.max(parseInt(String(req.query.limit || '12'), 10) || 12, 1), 48);
+      const category = typeof req.query.category === 'string' ? req.query.category : undefined;
+      const picks = await recommendForFit(rowToFit(row), rowAudience(row), limit, { category });
+      return res.json({ success: true, hasProfile: true, picks });
+    } catch (error) {
+      console.error('Error building fit recommendations:', error);
+      return res.status(500).json({ message: 'Error building fit recommendations' });
     }
   });
 

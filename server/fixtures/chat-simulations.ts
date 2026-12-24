@@ -1,5 +1,6 @@
 import type { WardrobeItem } from "@shared/schema";
 import type { FashionIntent, FashionAudience, GarmentCategory } from "../services/fashionIntent";
+import type { FitContext } from "@shared/bodyProfile";
 
 export type SimKind = "smallTalk" | "followUp" | "retrieve";
 
@@ -28,6 +29,12 @@ export interface ChatTurnExpect {
   wardrobeMin?: number;
   /** Wardrobe cards carry no productId / affiliateUrl, and the prompt marks closet items NOT for sale. */
   wardrobeNotShoppable?: boolean;
+  /** Fit the router must read from the chat (shape, height band, fit preference). */
+  fit?: FitContext;
+  /** Name of the card that must rank first. */
+  firstCard?: string;
+  /** Minimum cards that say why their cut suits the fit. */
+  fitNotesMin?: number;
 }
 
 export interface ChatSimTurn {
@@ -367,9 +374,7 @@ const PENDING_QUESTIONS: PendingQuestion[] = [
   { id: "D5", user: "compare these two by price", gap: "No comparison intent" },
   { id: "E1", user: "what size should I get", gap: "No size data" },
   { id: "E2", user: "does this run small", gap: "No fit/review data" },
-  { id: "E3", user: "what suits a pear shape", gap: "General advice only; no body-shape retrieval" },
-  { id: "E4", user: "petite options please", gap: "No size-range tags" },
-  { id: "E5", user: "oversized or tailored fit", gap: "Style prose only" },
+  { id: "E4", user: "petite options please", gap: "Cards rank by petite-friendly cuts and 'petite' in the title; merchant feeds carry no size-range field yet" },
   { id: "F1", user: "what is it made of", gap: "No material field" },
   { id: "F2", user: "is it machine washable", gap: "No care or sustainability data" },
   { id: "F3", user: "compare these two items", gap: "No comparison intent" },
@@ -384,7 +389,7 @@ const PENDING_QUESTIONS: PendingQuestion[] = [
   { id: "I2", user: "what am I missing in my wardrobe", gap: "Prose only; no gap analysis" },
   { id: "I3", user: "what should I buy to get more outfits from what I own", gap: "No gap-to-catalog retrieval" },
   { id: "I4", user: "rename my black tee to office tee", gap: "Wardrobe edits are UI-only" },
-  { id: "I5", user: "remember my size and style", gap: "No profile (needs auth)" },
+  { id: "I5", user: "remember my size and style", gap: "Fit profile (shape, height, fit preference) is remembered per browser on the My Fit page; no sizes and no chat command; accounts need auth" },
   { id: "J2", user: "try it in another color", gap: "No variants" },
   { id: "K1", user: "gift for a friend who likes streetwear", gap: "No gifting flow" },
   { id: "K2", user: "gift ideas under $100 for her", gap: "Price filter" },
@@ -425,6 +430,57 @@ CHAT_SIMULATIONS.push(
           wardrobeNotShoppable: true,
         },
         hint: "whole-word garment matching in fashionIntent.ts; 'what do I own' in WARDROBE_CUES (wardrobe.ts)",
+      },
+    ],
+  }
+);
+
+// Fit, size and body (E3, E5): supported since the fit profile work.
+CHAT_SIMULATIONS.push(
+  {
+    name: "fit-pear-shape-advice",
+    questionIds: ["E3"],
+    status: "supported",
+    turns: [
+      {
+        user: "what suits a pear shape",
+        expect: {
+          kind: "retrieve",
+          intent: "general",
+          fit: { shape: "pear" },
+          outfitsMin: 1,
+          firstCard: "Wrap dress",
+          fitNotesMin: 1,
+        },
+        hint: "detectFitMention + fit boost in catalog scoring; 'what' must not read as 'hat'",
+      },
+      {
+        user: "show me dresses",
+        expect: {
+          kind: "retrieve",
+          intent: "browse",
+          category: "dress",
+          fit: { shape: "pear" },
+          firstCard: "Wrap dress",
+        },
+        hint: "the shape named earlier in the chat keeps ranking later turns",
+      },
+    ],
+  },
+  {
+    name: "fit-oversized-or-tailored",
+    questionIds: ["E5"],
+    status: "supported",
+    turns: [
+      {
+        user: "I like an oversized fit, show me dresses",
+        expect: {
+          kind: "retrieve",
+          intent: "browse",
+          category: "dress",
+          fit: { fitPreference: "relaxed" },
+        },
+        hint: "detectFitMention reads oversized/relaxed and tailored/fitted",
       },
     ],
   }

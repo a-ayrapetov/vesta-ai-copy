@@ -6,6 +6,9 @@ import {
   cartItems,
   productClicks,
   wardrobeItems,
+  bodyProfiles,
+  type BodyProfileRow,
+  type InsertBodyProfile,
   type User,
   type InsertUser,
   type ChatHistory,
@@ -64,6 +67,14 @@ export interface IStorage {
     sessionId: string | null,
     source: string
   ): Promise<void>;
+
+  // ADDED: fit profile, one per browser session
+  getBodyProfile(sessionId: string): Promise<BodyProfileRow | undefined>;
+  upsertBodyProfile(
+    sessionId: string,
+    values: Omit<InsertBodyProfile, "id" | "sessionId" | "createdAt" | "updatedAt">
+  ): Promise<BodyProfileRow>;
+  deleteBodyProfile(sessionId: string): Promise<boolean>;
 
   listWardrobeItems(sessionId: string): Promise<WardrobeItem[]>;
   countWardrobeItems(sessionId: string): Promise<number>;
@@ -384,6 +395,51 @@ export class DatabaseStorage implements IStorage {
       .from(wardrobeItems)
       .where(eq(wardrobeItems.sessionId, sessionId));
     return row?.count ?? 0;
+  }
+
+  async getBodyProfile(sessionId: string): Promise<BodyProfileRow | undefined> {
+    const [row] = await db
+      .select()
+      .from(bodyProfiles)
+      .where(eq(bodyProfiles.sessionId, sessionId))
+      .limit(1);
+    return row || undefined;
+  }
+
+  /** Replaces the session's profile: fields left out are cleared, not kept. */
+  async upsertBodyProfile(
+    sessionId: string,
+    values: Omit<InsertBodyProfile, "id" | "sessionId" | "createdAt" | "updatedAt">
+  ): Promise<BodyProfileRow> {
+    const row = {
+      userId: values.userId ?? null,
+      audience: values.audience ?? "any",
+      shape: values.shape ?? null,
+      heightCm: values.heightCm ?? null,
+      measurements: values.measurements ?? {},
+      verticalProportion: values.verticalProportion ?? null,
+      fitPreference: values.fitPreference ?? null,
+      source: values.source ?? "manual",
+      confidence: values.confidence ?? null,
+      observation: values.observation ?? null,
+    };
+    const [saved] = await db
+      .insert(bodyProfiles)
+      .values({ sessionId, ...row })
+      .onConflictDoUpdate({
+        target: bodyProfiles.sessionId,
+        set: { ...row, updatedAt: new Date() },
+      })
+      .returning();
+    return saved;
+  }
+
+  async deleteBodyProfile(sessionId: string): Promise<boolean> {
+    const removed = await db
+      .delete(bodyProfiles)
+      .where(eq(bodyProfiles.sessionId, sessionId))
+      .returning({ id: bodyProfiles.id });
+    return removed.length > 0;
   }
 
   async listWardrobeItems(sessionId: string): Promise<WardrobeItem[]> {
