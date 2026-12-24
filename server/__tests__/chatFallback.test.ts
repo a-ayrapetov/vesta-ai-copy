@@ -110,6 +110,19 @@ describe.skipIf(!hasDb)("chat and the Claude API", () => {
     expect(next.message).toContain(CLAUDE_TEXT);
   });
 
+  it("reads the text when the model puts a thinking block before it (Haiku 5.5 does)", async () => {
+    await freshChatService("sk-test");
+    const reply = claudeReply(CLAUDE_TEXT);
+    create.mockResolvedValue({ ...reply, content: [{ type: "thinking", thinking: "", signature: "x" }, ...reply.content] });
+    expect((await generateFashionResponse("recommend an office outfit")).message).toContain(CLAUDE_TEXT);
+  });
+
+  it("falls back to its own words when the model returns no text at all", async () => {
+    await freshChatService("sk-test");
+    create.mockResolvedValue({ ...claudeReply(""), content: [] });
+    expect((await generateFashionResponse("recommend an office outfit")).message).not.toMatch(/couldn't generate/);
+  });
+
   it("sends Claude a conversation that opens with the shopper, not the app's welcome line", async () => {
     await freshChatService("sk-test");
     create.mockResolvedValue(claudeReply(CLAUDE_TEXT));

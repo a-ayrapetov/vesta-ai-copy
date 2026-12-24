@@ -503,10 +503,12 @@ export async function generateFashionResponse(
       throw lastError || new Error("Failed to get response from any model");
     }
 
-    let assistantMessage =
-      response.content[0].type === "text"
-        ? response.content[0].text
-        : "I'm sorry, I couldn't generate a response.";
+    // CHANGED: the text is not always the first block; newer models can put a thinking block before it
+    let assistantMessage = response.content
+      .map((block: any) => (block.type === "text" ? block.text : ""))
+      .join("")
+      .trim();
+    if (!assistantMessage) return ruleBasedReply();
 
     const displayPlan = mergeMentorHintsForDisplay(
       retrievalPlan,
