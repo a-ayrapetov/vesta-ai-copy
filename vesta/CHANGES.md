@@ -8,7 +8,8 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 | | Before | Now |
 |---|---|---|
 | A photo of yourself | The measuring page only; in chat it did nothing | Send it in chat with your style. Vesta says what works on you and finds it |
-| Seeing it on you | The product picture laid over your photo | A real picture of you wearing one piece, or the whole look, in about 15 seconds |
+| Seeing it on you | The product picture laid over your photo | A real picture of you wearing the whole look, in about 6 seconds. Your face, your hair, your body |
+| "This is my body, what fits me?" | Nothing | Reads a photo in underwear or without a shirt like a tailor: which cuts suit you, why, and a whole outfit |
 | The clothes | 31 demo items, or a search with your exact words | Live items from real stores, with price, sizes and a link to buy |
 | "Heavy metal" | The same four casual items for everything | What people there really wear, piece by piece |
 | "More", "in black", "too expensive" | Forgotten | Remembered, and nothing is shown twice |
@@ -68,6 +69,17 @@ check let through photos from teen listings (scores up to 0.73, with the bar at 
 and more. Tests: "try it on" in `test/server.test.ts`, with the real scores.
 *Lesson:* test with the people who will use it, before saying it is ready.
 
+**What twenty different people showed next (12-24).** Dressed, in underwear, shirtless, mirror selfies, all sizes.
+| Seen | Now |
+|---|---|
+| A photo without a head came back as a completely different man | No head, no picture |
+| A woman came back as the model from the jeans photo | Every picture is compared with the original before it is shown: same person, same hair, not slimmer. If not, a new one is made without the store model's head; if that fails too, none is shown |
+| Bigger people came back slimmer | The next try is told so. Better, not perfect: see Open |
+| Shoes squeezed in under a photo that ends at the thighs | No shoes when there are no feet |
+| "What fits me?" in swim shorts brought swim shorts; a woman was offered the dress she had on | What someone wears is not a wish |
+| 5% of store photos are PNG and failed; one failed piece stopped the whole look | Both read; the rest of the look goes on |
+| "I'm 16" and then "something sexier" was played along with | Bolder instead: color, sparkle, shape |
+
 **A crash after every first message (12-24).** In new Chrome `scrollIntoView` returns a promise, and React took
 it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 
@@ -75,7 +87,7 @@ it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 
 | Layer | What | Command |
 |---|---|---|
-| Server, 47 | The real server on a real local database: who gets in, walls between visitors, money, budget, photos, try-on guard, the connector | `npm test` |
+| Server, 74 | The real server on a real local database: who gets in, walls between visitors, money, budget, photos, body photos, the try-on and its guards, the connector | `npm test` |
 | Shoppers, 200 | Written by Duet, played against the live site | `npm run shoppers` |
 | Screens, 30 steps | Every page at phone and computer size, by hand-run script | not in the repo |
 
@@ -83,6 +95,9 @@ it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 
 | What | Matters when |
 |---|---|
+| Bigger people can still come out a little slimmer in the picture; the text under it says it does not show size | Always. Worth testing every better image model that comes |
+| The age check is a guess from a photo. It is set strict, so a grown person with a covered or very young face is sometimes refused and gets the look laid out | Always |
+| Test photos came from store listings. No photo from a real phone of a real friend yet | Now: Arkadiy and Anisa are the first |
 | Store search has no account. Shopify says that is not for production, and the limit is shared | Before a public launch: free key in Shopify's Dev Dashboard, "Agents" |
 | Requests a minute for DeepSeek. The documented limit is 20 on the standard plan, 50 with prepaid AI Gateway credits; the backups cover the rest | More than about ten people chatting in the same minute |
 | Privacy policy, terms and Impressum. Drafts are in Duet's launch pack, for a lawyer | Before a public launch |
