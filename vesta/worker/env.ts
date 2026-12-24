@@ -14,6 +14,8 @@ export interface Env {
   AI_MODELS?: string;
   /** The most AI may cost in a day, for the whole site. After that chat goes on without AI. */
   AI_DOLLARS_PER_DAY?: string;
+  /** Pictures of a shopper one internet address may ask for in a day. 40 when not set. */
+  PICTURES_PER_ADDRESS?: string;
 }
 
 /** An answer with a status and a message written for the shopper. */

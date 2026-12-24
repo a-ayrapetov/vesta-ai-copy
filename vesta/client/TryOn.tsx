@@ -9,19 +9,21 @@ export const rememberMe = (photo: string) => void (me = photo);
 export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void }) {
   const [photo, setPhoto] = useState(me);
   const [picture, setPicture] = useState<string>();
+  const [png, setPng] = useState(false);
   const [problem, setProblem] = useState("");
   const [attempt, setAttempt] = useState(0); // choosing the same photo again is a second try
 
   useEffect(() => {
     if (!photo) return;
     let gone = false, address = "";
+    const stop = new AbortController(); // closing the sheet stops the request, so no picture is made for nobody
     setPicture(undefined);
     setProblem("");
-    wear(photo, items).then(
-      (made) => { address = made; gone ? URL.revokeObjectURL(made) : setPicture(made); },
+    wear(photo, items, stop.signal).then(
+      (made) => { address = made.address; gone ? URL.revokeObjectURL(address) : (setPng(made.png), setPicture(address)); },
       (e: Error) => !gone && setProblem(e.message),
     );
-    return () => { gone = true; URL.revokeObjectURL(address); };
+    return () => { gone = true; stop.abort(); URL.revokeObjectURL(address); };
   }, [photo, attempt, items.map((i) => i.id).join()]);
 
   const choose = async (file?: File) => {
@@ -31,6 +33,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
       setPhoto(me);
       setAttempt((n) => n + 1);
     } catch (e) {
+      setPicture(undefined);
       setProblem((e as Error).message);
     }
   };
@@ -53,7 +56,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
       )}
       {picture && <p className="quiet">Made by AI. It shows the style and color, not your size.</p>}
       <div className="actions">
-        {picture && <a className="button main" href={picture} download="Vesta look.jpg">Save the picture</a>}
+        {picture && <a className="button main" href={picture} download={png ? "Vesta look.png" : "Vesta look.jpg"}>Save the picture</a>}
         <label className={photo ? "button" : "button main"}>{photo ? "Use another photo" : "Choose a photo of you"}<input type="file" accept="image/*" className="unseen" onChange={(e) => { void choose(e.target.files?.[0]); e.target.value = ""; }} /></label>
         {onBack && <button className="button" onClick={onBack}>Back to the item</button>}
       </div>

@@ -1,9 +1,9 @@
 import type { ChatEvent, ChatRequest, Item, Turn } from "../shared/types";
 
-async function send(method: string, path: string, body?: unknown, accept = "application/json"): Promise<Response> {
+async function send(method: string, path: string, body?: unknown, accept = "application/json", signal?: AbortSignal): Promise<Response> {
   let res: Response;
   try {
-    res = await fetch(`/api/${path}`, { method, headers: { accept, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
+    res = await fetch(`/api/${path}`, { method, headers: { accept, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, signal });
   } catch {
     throw new Error("No connection. Check your internet and try again.");
   }
@@ -15,9 +15,10 @@ async function send(method: string, path: string, body?: unknown, accept = "appl
 export const api = async <T,>(method: string, path: string, body?: unknown): Promise<T> => (await send(method, path, body)).json();
 
 /** The shopper's photo, dressed in these pieces. The caller frees the address when done. */
-export async function wear(photo: string, items: Item[]): Promise<string> {
-  const res = await send("POST", "tryon", { photo, garments: items.map((i) => ({ name: i.name, image: i.image })) });
-  return URL.createObjectURL(await res.blob());
+export async function wear(photo: string, items: Item[], signal?: AbortSignal): Promise<{ address: string; png: boolean }> {
+  const res = await send("POST", "tryon", { photo, garments: items.map((i) => ({ name: i.name, image: i.image })) }, "image/*", signal);
+  const blob = await res.blob();
+  return { address: URL.createObjectURL(blob), png: blob.type === "image/png" };
 }
 
 /** Sends a message; `onLooking` runs as soon as Vesta knows what she is searching for. */

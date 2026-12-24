@@ -33,6 +33,7 @@ is shown, clef-2 compares it with the original: same person, same hair, not slim
 | Setting | Meaning |
 |---|---|
 | `AI_DOLLARS_PER_DAY` | The most AI may cost in a day, all visitors together. After that, chat goes on without AI, for free. Try-on stops at 80% so chat has the rest. The day starts at midnight UTC, 7 in the evening in New York (8 in summer). $5 is about 150 pictures |
+| `PICTURES_PER_ADDRESS` | Pictures one internet address may ask for in a day. 40 when not set |
 | `AI_MODELS` | Models, best first. The next one answers when one fails or is over its limit. Prices are in `worker/ai.ts` |
 
 ## Use it from Claude or another assistant

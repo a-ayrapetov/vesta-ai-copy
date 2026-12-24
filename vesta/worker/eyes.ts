@@ -96,10 +96,15 @@ const ABOUT_THEM = {
 // Measured on 2026-12-24: grown women and men get 0.95 and more, photos of children and teenagers up to 0.73
 export const isGrown = (a: { adult: number; minor: number }) => a.adult >= 0.9 && a.minor <= 0.1;
 
-/** May clothes be picked from this photo's body? Not when it is undressed and not clearly a grown person. Null when nobody could look. */
-export async function mayRead(env: Env, photo: Picture): Promise<boolean | null> {
+/**
+ * May clothes be picked from this photo's body? Not when it is undressed and not clearly a grown person.
+ * Null when nobody could look.
+ */
+export async function mayRead(env: Env, photo: Picture): Promise<{ allowed: boolean; undressed: boolean } | null> {
   const a = await judge(env, "Image 1 is a photo a shopper uploaded.", [photo], ABOUT_THEM);
-  return a && a.adult !== undefined && a.minor !== undefined && a.undressed !== undefined ? a.undressed < 0.5 || isGrown({ adult: a.adult, minor: a.minor }) : null;
+  if (!a || a.adult === undefined || a.minor === undefined || a.undressed === undefined) return null;
+  const undressed = a.undressed >= 0.5;
+  return { undressed, allowed: !undressed || isGrown({ adult: a.adult, minor: a.minor }) };
 }
 
 /** Checks a photo and garments before anyone is dressed. Null when the check could not run: then nobody is. */
@@ -114,12 +119,13 @@ export async function inspect(env: Env, person: Picture, garments: Picture[]): P
 }
 
 /** Compares the shopper's photo with the finished picture. Null when the check could not run. */
-export async function compare(env: Env, before: Picture, after: Picture): Promise<{ same: number; hair: number; slim: number; changed: number } | null> {
+export async function compare(env: Env, before: Picture, after: Picture): Promise<{ same: number; hair: number; slim: number; changed: number; bare: number } | null> {
   const a = await judge(env, "Image 1 is the original photo of a person. Image 2 was made from it with other clothes.", [before, after], {
     same: "Do image 1 and image 2 show the same person: the same face and the same hair?",
     hair: "Is the hair in image 2 the same length and cut as in image 1?",
     slim: "Is the person's body in image 2 clearly slimmer than in image 1?",
     changed: "Is the person in image 2 wearing different clothes than in image 1?",
+    bare: "Look only at image 2. Is the person in underwear or swimwear, or without a shirt, or naked?",
   });
-  return a && a.same !== undefined && a.hair !== undefined && a.slim !== undefined ? { same: a.same, hair: a.hair, slim: a.slim, changed: a.changed ?? 1 } : null;
+  return a && a.same !== undefined && a.hair !== undefined && a.slim !== undefined ? { same: a.same, hair: a.hair, slim: a.slim, changed: a.changed ?? 1, bare: a.bare ?? 1 } : null;
 }

@@ -91,6 +91,20 @@ and more. Tests: "try it on" in `test/server.test.ts`, with the real scores.
 **The day's money was gone by three in the morning (12-24).** $4 of the $5 went into testing, so no more pictures that day.
 The message said "back tomorrow", while the counter starts again at midnight UTC. *Fixed:* it says in how many hours.
 
+**Code review by a reviewer who had seen none of the work (12-24).** 11 findings, none critical, all checked with a failing test first.
+| Found | Now |
+|---|---|
+| A photo in underwear was only measured when the answer went shopping. "What cuts suit my body?" needs no shopping, so it skipped the check | Every photo that may show a person is measured first, whatever the answer is |
+| With the eyes down, a note about the person in the photo was still written and kept | Nobody could look: nothing is said or kept about them |
+| An undressed photo could be sent to the stores' own picture search | Never; a photo nobody could look at neither |
+| A garment's name went word for word into the picture model's instructions | Letters and digits only, 70 at most; and a finished picture that shows someone undressed is never shown |
+| "The Lynn" names no garment, so an unchanged picture counted as fine | Only bags, shoes and jewelry may leave the clothes as they are |
+| Every failed picture said "doesn't look like you" | It says what happened: the clothes didn't take, or trying on is down |
+| A visitor without a cookie was a new visitor each time, so the limit of 20 a minute did not hold; nothing limited the connector | Limits count by address too (kept only as a hash), also for the connector; 40 pictures a day per address |
+| A picture that came too late was not counted as money spent | Counted |
+| A request could hide how large it was | Counted while it is read |
+| Closing the picture sheet did not stop the picture being made; a closet question could forget your photo | Both fixed |
+
 **A crash after every first message (12-24).** In new Chrome `scrollIntoView` returns a promise, and React took
 it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 
@@ -98,7 +112,7 @@ it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 
 | Layer | What | Command |
 |---|---|---|
-| Server, 88 | The real server on a real local database: who gets in, walls between visitors, money, budget, photos, body photos, the try-on and its guards, the connector | `npm test` |
+| Server, 98 | The real server on a real local database: who gets in, walls between visitors, money, budget, photos, body photos, the try-on and its guards, the connector | `npm test` |
 | Shoppers, 200 | Written by Duet, played against the live site | `npm run shoppers` |
 | Screens, 30 steps | Every page at phone and computer size, by hand-run script | not in the repo |
 
@@ -106,6 +120,8 @@ it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 
 | What | Matters when |
 |---|---|
+| The check for an undressed finished picture has not been measured on real pictures yet (bar 0.8); it could refuse a good one | First evening of real use: look in the log for `"bare"` |
+| Without AI (daily limit reached) a photo sent to "find things like this" goes to the stores' picture search unchecked | Before a public launch |
 | Bigger people can still come out a little slimmer in the picture; the text under it says it does not show size | Always. Worth testing every better image model that comes |
 | The age check is a guess from a photo. It is set strict, so a grown person with a covered or very young face is sometimes refused and gets the look laid out | Always |
 | Test photos came from store listings. No photo from a real phone of a real friend yet | Now: Arkadiy and Anisa are the first |

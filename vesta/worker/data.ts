@@ -126,6 +126,12 @@ export async function spentToday(db: D1Database): Promise<number> {
 export const addSpend = (db: D1Database, dollars: number) =>
   db.prepare("INSERT INTO counters (day, name, n) VALUES (?1, 'ai_microdollars', ?2) ON CONFLICT (day, name) DO UPDATE SET n = n + ?2").bind(today(), Math.ceil(dollars * 1e6)).run();
 
+/** Adds one to today's count under this name and gives back the new count. */
+export async function countToday(db: D1Database, name: string): Promise<number> {
+  const row = await db.prepare("INSERT INTO counters (day, name, n) VALUES (?, ?, 1) ON CONFLICT (day, name) DO UPDATE SET n = n + 1 RETURNING n").bind(today(), name).first<{ n: number }>();
+  return row?.n ?? 1;
+}
+
 /** Run daily: what nobody has touched for a year goes, and gives back the photo keys to remove. */
 export async function tidy(db: D1Database): Promise<string[]> {
   const old = Date.now() - 365 * 24 * 60 * 60_000;

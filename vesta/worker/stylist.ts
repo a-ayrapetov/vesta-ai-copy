@@ -182,8 +182,22 @@ async function shop(env: Env, r: Request, plan: Plan): Promise<Answer> {
   const own = plan.closet.map((n) => r.closet[n - 1]).filter(Boolean);
   const closetRail: Rail[] = own.length ? [{ label: "From your closet", items: own }] : [];
   const similar = plan.looks_like_photo && !SHOWS_PERSON.has(plan.photo_shows) && r.photo;
+  // Every photo that may show a person is measured, whatever the planner made of it and whatever the answer is
+  const photo = r.photo && plan.photo_shows !== "garment" ? { content_type: r.photo.contentType, base64: r.photo.base64 } : undefined;
+  const checking = photo ? mayRead(env, photo) : Promise.resolve(undefined);
+  const refused = (a: Awaited<typeof checking>) => a?.allowed === false || (a === null && plan.photo_shows === "body");
+  const NO_PHOTO: Answer = { reply: DRESSED_PLEASE, rails: [], by: "ai", seen: undefined, you: undefined };
+  // Nobody could look: then nothing is said or kept about the person in it
+  const unseen = (a: Awaited<typeof checking>) => (a === null ? { seen: undefined, you: undefined } : {});
   if (plan.searches.length === 0 && !similar) {
-    return { reply: plan.reply || "Tell me what you want to wear, or where you are going.", rails: closetRail, by: "ai" };
+    const a = await checking;
+    if (refused(a)) return NO_PHOTO;
+    return { reply: plan.reply || "Tell me what you want to wear, or where you are going.", rails: closetRail, by: "ai", ...unseen(a) };
+  }
+  if (similar && photo) {
+    // The photo itself goes to the stores' search. Not one of a person undressed, and not one nobody could look at
+    const a = await checking;
+    if (!a || a.undressed) return { ...NO_PHOTO, reply: "I can't search the stores with this photo. Send one of just the garment, or tell me what you are looking for." };
   }
 
   const base: ShopQuery = {
@@ -201,15 +215,14 @@ async function shop(env: Env, r: Request, plan: Plan): Promise<Answer> {
   }
   r.onPlan?.(searches.map((s) => s.label));
 
-  const photo = r.photo && !similar && plan.photo_shows !== "garment" ? { content_type: r.photo.contentType, base64: r.photo.base64 } : undefined;
-  const allowed = photo ? mayRead(env, photo) : true;
   const results = await Promise.allSettled(searches.map(async (s) => {
     const items = await searchShops(s.query);
     // A very precise wish can find nothing at all; the garment by its name finds something to choose from
     return items.length || !s.query.query ? items : searchShops({ ...s.query, query: s.label });
   }));
-  // Nobody could look: then a body photo is not used either
-  if ((await allowed) === false || ((await allowed) === null && plan.photo_shows === "body")) return { reply: DRESSED_PLEASE, rails: [], by: "ai", seen: undefined, you: undefined };
+  const about = await checking;
+  if (refused(about)) return NO_PHOTO;
+  const note = about === null ? "" : plan.photo_note;
   if (results.every((x) => x.status === "rejected")) throw new ShopError("no search answered");
   const seen = new Set(r.used);
   const shows = new Map<string, string>();
@@ -225,7 +238,7 @@ async function shop(env: Env, r: Request, plan: Plan): Promise<Answer> {
   });
 
   // A fair share of the photos for every garment
-  const shopper = plan.photo_shows === "body" ? undefined : photo;
+  const shopper = plan.photo_shows === "body" || similar || about === null ? undefined : photo;
   const share = Math.floor((MAX_PHOTOS - (shopper ? 1 : 0)) / rails.length);
   const toSee = similar ? [] : rails.flatMap((rail) => rail.items.slice(0, share));
   const { products: looked, person } = await look(env, toSee.map((item) => ({ image: item.image, shows: shows.get(item.id)! })), shopper);
@@ -239,13 +252,13 @@ async function shop(env: Env, r: Request, plan: Plan): Promise<Answer> {
   }
 
   const numbered = rails.flatMap((rail, i) => rail.items.map((item) => ({ rail: i, item })));
-  if (numbered.length === 0) return { reply: NOTHING, rails: closetRail, by: "ai" };
+  if (numbered.length === 0) return { reply: NOTHING, rails: closetRail, by: "ai", ...unseen(about) };
   let n = 0;
   const list = rails.map((rail) => `## ${rail.label}\n${rail.items.map((item) => `${++n}. ${item.name} | ${dollars(item.priceCents)} | ${item.store}${match.get(item.id) === undefined ? "" : ` | ${Math.round(match.get(item.id)! * 100)}% match`}`).join("\n")}`).join("\n");
 
   const picked = await ask(env, {
     system: PICK_SYSTEM,
-    text: `${situation(r)}\n\n${conversation(r)}${r.photo && plan.photo_note ? ` [${plan.photo_shows === "body" ? "body photo" : "photo"}: ${plan.photo_note}]` : ""}\n\nItems found:\n${list}\n\nWrite the reply in the language of these words: ${JSON.stringify(r.message.slice(0, 300))}`,
+    text: `${situation(r)}\n\n${conversation(r)}${r.photo && note ? ` [${plan.photo_shows === "body" ? "body photo" : "photo"}: ${note}]` : ""}\n\nItems found:\n${list}\n\nWrite the reply in the language of these words: ${JSON.stringify(r.message.slice(0, 300))}`,
     schema: PICK_JSON,
     parse: (raw) => pickSchema.safeParse(raw).data ?? null,
     maxTokens: 900,
@@ -270,6 +283,7 @@ async function shop(env: Env, r: Request, plan: Plan): Promise<Answer> {
     reply: [picked?.reply ?? (full.length ? "Here's what the stores have." : NOTHING), plan.question].filter(Boolean).join(" "),
     rails: [...closetRail, ...full],
     by: "ai",
+    ...unseen(about),
   };
 }
 

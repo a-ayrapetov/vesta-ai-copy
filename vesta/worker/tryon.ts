@@ -82,7 +82,8 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
   const loaded = await Promise.all(garments.map(async (g) => {
     const photo = await loadPhoto(g.image, SMALL, SMALL);
     try {
-      return photo && { name: g.name.slice(0, 90), photo, picture: open(Uint8Array.from(atob(photo.base64), (c) => c.charCodeAt(0))) };
+      // The name goes into the picture model's instructions: letters and digits only, and not many
+      return photo && { name: g.name.replace(/[^\p{L}\p{N} '&-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 70) || "this piece", photo, picture: open(Uint8Array.from(atob(photo.base64), (c) => c.charCodeAt(0))) };
     } catch {
       return null; // a kind of picture that can't be opened; the rest of the look goes on
     }
@@ -125,33 +126,43 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
     form.append("width", String(side(person.width)));
     form.append("height", String(side(person.height)));
     const packed = new Response(form);
-    const result: any = await Promise.race([
-      env.AI!.run(MODEL as any, { multipart: { body: packed.body, contentType: packed.headers.get("content-type") } } as any),
-      new Promise((_, no) => setTimeout(() => no(new Error("too slow")), TIMEOUT_MS)),
-    ]);
+    // Counted when it ran, also when the picture comes too late to use
+    const run = (env.AI!.run(MODEL as any, { multipart: { body: packed.body, contentType: packed.headers.get("content-type") } } as any) as Promise<any>)
+      .then(async (made) => (await addSpend(env.DB, DOLLARS), made));
+    const result: any = await Promise.race([run, new Promise((_, no) => setTimeout(() => no(new Error("too slow")), TIMEOUT_MS))]);
     if (!result?.image) throw new Error("no picture in the reply");
     return String(result.image);
   };
   // Every picture is looked at before she sees it. Measured on 2026-12-24: good ones score 0.94 and more for the same
   // person, and a woman who came back as the model from the jeans photo scored 0.30
-  // With only a bag, shoes or a scarf to add, the clothes are meant to stay
-  const dressing = visible.some((g) => ["top", "bottom", "dress", "outerwear"].includes(detectAnchorCategory(g.name)));
+  // With only a bag, shoes or a scarf to add, the clothes are meant to stay. "The Lynn" could be anything, so it counts as clothes
+  const dressing = visible.some((g) => !["shoes", "bag", "accessory"].includes(detectAnchorCategory(g.name)));
+  let why = "I couldn't get a picture that really looks like you this time. Try again, or use another photo.";
   let best: { bytes: Uint8Array<ArrayBuffer>; slim: number } | undefined;
   let tries = 0, made = 0;
   while (tries++ < 3 && made < 2) {
     try {
       const image = await make();
       made++;
-      await addSpend(env.DB, DOLLARS);
       const bytes = Uint8Array.from(atob(image), (c) => c.charCodeAt(0));
       const seen = await compare(env, { content_type: photo.contentType, base64: photo.base64 }, { content_type: bytes[0] === 0x89 ? "image/png" : "image/jpeg", base64: image });
       console.log(JSON.stringify({ tryon: tries, ...seen, ms: Date.now() - started }));
-      if (!seen) break;
+      if (!seen) {
+        why = "Trying on isn't working right now. Try again in a minute.";
+        break;
+      }
+      // Whatever a title or a photo made the model do: nobody is shown undressed
+      if (seen.bare >= 0.8) {
+        why = "I couldn't make a good picture with these pieces. Try other ones.";
+        continue;
+      }
       if (dressing && seen.changed < 0.5) {
+        why = "The new clothes didn't take this time. Try again, or try fewer pieces.";
         prompt += " Important: the old clothes of image 0 must be gone, replaced by the new ones.";
         continue;
       }
       if (seen.same < 0.85 || seen.hair < 0.75) {
+        why = "I couldn't get a picture that really looks like you this time. Try again, or use another photo.";
         // The model from a store photo took over. Without her head she can't
         if (made === 1) {
           const headless = await Promise.all(visible.map(async (g) => {
@@ -172,6 +183,6 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
       if (!/\b3030\b/.test(message)) break;
     }
   }
-  if (!best) throw new HttpError(503, "I couldn't get a picture that really looks like you this time. Try again, or use another photo.");
+  if (!best) throw new HttpError(503, why);
   return new Response(best.bytes, { headers: { "content-type": best.bytes[0] === 0x89 ? "image/png" : "image/jpeg", "cache-control": "no-store" } });
 }

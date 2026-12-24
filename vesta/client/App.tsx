@@ -40,7 +40,7 @@ export function App() {
       const done = await chat({ ...request, chatId }, (labels) => mine === run.current && setDraft((d) => d && { ...d, labels }));
       if (mine !== run.current) return; // another chat was opened meanwhile
       setTurns((old) => [...old, { ...done, photo: request.photo }]);
-      if (done.you) rememberMe(request.photo!);
+      if (done.you && request.photo) rememberMe(request.photo);
       setChatId(done.chatId);
       loadChats();
     } catch (e) {
