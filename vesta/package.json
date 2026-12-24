@@ -9,7 +9,8 @@
     "dev": "npm run build && wrangler d1 migrations apply vesta --local && wrangler dev",
     "check": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "deploy": "node scripts/deploy.mjs"
+    "deploy": "node scripts/deploy.mjs",
+    "shoppers": "node --experimental-strip-types test/shoppers/run.ts"
   },
   "dependencies": {
     "@fontsource-variable/sofia-sans": "^5.3.1",
