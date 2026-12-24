@@ -250,7 +250,7 @@ export default function Profile() {
             <TabsContent value="details">
               <form onSubmit={onSave} className="space-y-4">
                 {photoNote && (
-                  <p role="status" className="text-sm rounded-md border border-primary/40 bg-primary/5 p-3">
+                  <p role="status" className="text-sm rounded-md border border-emerald-300 bg-emerald-50 text-emerald-950 p-3">
                     {photoNote}
                   </p>
                 )}

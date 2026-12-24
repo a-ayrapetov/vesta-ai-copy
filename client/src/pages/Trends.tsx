@@ -1,25 +1,29 @@
-import React from 'react';
-import { Card, CardContent, CardHeader, CardFooter } from '@/components/ui/card';
+import { useQuery } from '@tanstack/react-query';
+import { Card, CardContent } from '@/components/ui/card';
 import { Separator } from '@/components/ui/separator';
 
-interface TrendCardProps {
-  title: string;
-  description: string;
+interface TrendItem {
+  name: string;
   imageUrl: string;
+  link: string;
+  merchant: string;
 }
 
-const TrendCard = ({ title, description, imageUrl }: TrendCardProps) => (
+const TrendCard = ({ title, description, item }: { title: string; description: string; item?: TrendItem }) => (
   <Card className="h-full">
-    <div className="h-48 overflow-hidden rounded-t-lg">
-      <img 
-        src={imageUrl} 
-        alt={title} 
-        className="w-full h-full object-cover transition-transform hover:scale-105 duration-300"
-      />
-    </div>
+    {item && (
+      <a href={item.link} target="_blank" rel="noopener noreferrer" className="block h-64 overflow-hidden rounded-t-lg bg-white">
+        <img src={item.imageUrl} alt={item.name} className="w-full h-full object-contain" />
+      </a>
+    )}
     <CardContent className="p-4">
       <h3 className="font-semibold text-lg">{title}</h3>
       <p className="text-muted-foreground text-sm mt-1">{description}</p>
+      {item && (
+        <a href={item.link} target="_blank" rel="noopener noreferrer" className="text-primary text-sm mt-2 inline-block">
+          {item.name}, at {item.merchant}
+        </a>
+      )}
     </CardContent>
   </Card>
 );
@@ -40,25 +44,23 @@ const ColorTrend = ({ name, hexCode }: ColorTrendProps) => (
 );
 
 export default function Trends() {
+  const { data: items } = useQuery<Record<string, TrendItem>>({ queryKey: ['/api/trends'] });
   // Sample trend data - in a real app, this would come from the API
   const fashionTrends = [
     {
-      id: '1',
+      id: 'blazers',
       title: 'Oversized Blazers',
-      description: 'The structured yet relaxed silhouette continues to dominate casual and formal settings',
-      imageUrl: 'https://source.unsplash.com/random/300x200/?blazer,fashion'
+      description: 'The structured yet relaxed silhouette continues to dominate casual and formal settings'
     },
     {
-      id: '2',
+      id: 'sustainable',
       title: 'Sustainable Materials',
-      description: 'Eco-conscious fabrics and production methods are becoming fashion essentials',
-      imageUrl: 'https://source.unsplash.com/random/300x200/?sustainable,fashion'
+      description: 'Eco-conscious fabrics and production methods are becoming fashion essentials'
     },
     {
-      id: '3',
+      id: 'accessories',
       title: 'Statement Accessories',
-      description: 'Bold jewelry and accessories that elevate even the simplest outfit',
-      imageUrl: 'https://source.unsplash.com/random/300x200/?accessories,fashion'
+      description: 'Bold jewelry and accessories that elevate even the simplest outfit'
     },
   ];
   
@@ -85,7 +87,7 @@ export default function Trends() {
               key={trend.id}
               title={trend.title}
               description={trend.description}
-              imageUrl={trend.imageUrl}
+              item={items?.[trend.id]}
             />
           ))}
         </div>

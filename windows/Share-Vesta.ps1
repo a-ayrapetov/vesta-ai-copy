@@ -9,7 +9,7 @@ $Port = 3001                       # EDIT: port of the shared copy
 $ChatsPerDay = 300                 # EDIT: chat messages a day, all visitors together
 $Tunnel = Join-Path $State 'cloudflared.exe'
 $TunnelLog = Join-Path $State 'tunnel.log'
-$Card = Join-Path $App 'Link to send.txt'
+$Card = Join-Path $App 'Message for Anisa.txt'
 function Say($m) { Write-Host "$(Get-Date -Format HH:mm:ss) [INFO] $m" }
 function Status($url, $pass) {
     $h = @{}
@@ -18,7 +18,13 @@ function Status($url, $pass) {
     catch { if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { 0 } }
 }
 try {
-    & "$PSScriptRoot\Stop-Sharing.ps1"
+    # A tunnel that is still up is kept, so the link people already have goes on working
+    $url = $null; $PidFile = Join-Path $State 'tunnel.pid'; $UrlFile = Join-Path $State 'tunnel-url.txt'
+    if ((Test-Path $PidFile) -and (Test-Path $UrlFile)) {
+        $tp = Get-CimInstance Win32_Process -Filter "ProcessId=$([int](Get-Content $PidFile))"
+        if ($tp -and $tp.CommandLine -like '*cloudflared*') { $url = [IO.File]::ReadAllText($UrlFile).Trim() }
+    }
+    if ($url) { & "$PSScriptRoot\Stop-Sharing.ps1" -KeepLink } else { & "$PSScriptRoot\Stop-Sharing.ps1" }
     & "$PSScriptRoot\Start-Vesta.ps1" -NoBrowser
     if ($LASTEXITCODE -eq 1) { throw 'The app itself did not start' }
     Set-Location $App
@@ -58,16 +64,18 @@ try {
     # Never open the tunnel unless the lock really holds
     if ((Status $local $null) -ne 401) { throw 'The password lock is not working, so nothing was put online' }
 
+    if (-not $url) {
     Say 'Opening the public address'
     if (Test-Path $TunnelLog) { Remove-Item $TunnelLog }
     $t = Start-Process $Tunnel "tunnel --no-autoupdate --url http://127.0.0.1:$Port --logfile `"$TunnelLog`"" -WindowStyle Hidden -PassThru
     [IO.File]::WriteAllText("$State\tunnel.pid", "$($t.Id)")
-    $url = $null
     for ($i = 0; $i -lt 40 -and -not $url; $i++) {
         Start-Sleep 1
         if (Test-Path $TunnelLog) { $m = Select-String $TunnelLog -Pattern 'https://(?!api\.)[a-z0-9-]+\.trycloudflare\.com' | Select-Object -First 1; if ($m) { $url = $m.Matches[0].Value } }
     }
     if (-not $url) { throw 'Cloudflare gave no address, see .local\tunnel.log' }
+    [IO.File]::WriteAllText($UrlFile, $url)
+    }
     # Ask Cloudflare's own DNS where the address is. Asking the home router seconds after the
     # address is made gets "does not exist", and the router then keeps repeating that.
     $site = ([uri]$url).Host; $ip = $null
@@ -85,9 +93,21 @@ try {
     $open = Public $pass; $shut = Public $null
     if ($open -ne '200') { throw "The public address does not answer (got $open)" }
     if ($shut -ne '401') { throw "The address did not ask for the password (got $shut)" }
-    [IO.File]::WriteAllText($Card, "Vesta AI test link`r`n`r`nLink:      $url`r`nUser name: vesta`r`nPassword:  $pass`r`n`r`nIt works while Arkadiy's laptop is on. If it stops opening, ask him for a new link.`r`n")
+    $text = @"
+Hey Anisa, I fixed your app. Tap this and it opens, nothing to install and no login:
+
+$url/?key=$pass
+
+Two things to try:
+1. In the chat, ask for clothes you would really buy, then tap Buy at store.
+2. Tap the menu, then My Fit, then Use a photo. Put in your height and a head to feet photo.
+
+"Try it on" isn't finished yet, so skip that one. Send me a screenshot of anything that looks wrong.
+"@
+    [IO.File]::WriteAllText($Card, $text)
+    try { Set-Clipboard -Value $text } catch { }
     Write-Host "VERIFY: $url  with password: $open  without: $shut" -ForegroundColor Green
-    Write-Host 'The link and password are in "Link to send.txt".'
+    Write-Host 'The message for Anisa is copied. Paste it to her. It is also in "Message for Anisa.txt".'
 } catch {
     Write-Host "FAILED: $($_.Exception.Message)" -ForegroundColor Red
     & "$PSScriptRoot\Stop-Sharing.ps1"

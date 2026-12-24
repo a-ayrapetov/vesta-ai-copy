@@ -168,11 +168,11 @@ export default function VirtualTryOn({ open, onOpenChange, productImageUrl, prod
     <Dialog open={open} onOpenChange={handleClose}>
       <DialogContent className="max-w-4xl max-h-[90vh] overflow-y-auto">
         <DialogHeader>
-          <DialogTitle>{liveNow ? 'Live try-on' : 'Virtual Try-On (Demo)'}</DialogTitle>
+          <DialogTitle>{liveNow ? 'Live try-on' : 'Try it on (preview)'}</DialogTitle>
           <DialogDescription>
             {liveNow
               ? `Generate a garment-on-person preview of ${productName}. Your photo is sent to the hosted try-on provider.`
-              : `Demo overlay — not a production fit. Upload a photo to see an approximate composite of ${productName}.`}
+              : `Upload a photo to see ${productName} laid over it.`}
           </DialogDescription>
         </DialogHeader>
 
@@ -182,7 +182,7 @@ export default function VirtualTryOn({ open, onOpenChange, productImageUrl, prod
           </div>
         ) : (
           <div className="rounded-md border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900 mb-2">
-            Demo mode: simple overlay. Set VTO_PROVIDER=hosted and REPLICATE_API_TOKEN for Live garment-on-person results.
+            This is a rough preview: the picture is placed over your photo and does not show how it would fit.
           </div>
         )}
 

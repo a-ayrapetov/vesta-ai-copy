@@ -88,6 +88,10 @@ function noteClaudeFailure(error: any): void {
   } else if (status === 401 || status === 403) {
     skipClaudeUntil = Date.now() + BAD_KEY_WAIT_MS;
     console.error("Claude API rejected the key (check ANTHROPIC_API_KEY): rule-based answers for 5 minutes");
+  } else if (/credit balance/i.test(String(error?.message))) {
+    // Out of credit: the app keeps working without Claude; look again in five minutes
+    skipClaudeUntil = Date.now() + BAD_KEY_WAIT_MS;
+    console.error("Claude API: no credit left. Rule-based answers for 5 minutes");
   } else {
     console.log("Claude API error, using the rule-based answer for this request");
   }

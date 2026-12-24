@@ -8,7 +8,7 @@ $App   = Split-Path -Parent $PSScriptRoot
 # so two ways of starting Vesta would see two different databases.
 $State = Join-Path $App '.local'
 $Data  = Join-Path $State 'pgdata'
-$PgBin = 'C:\Program Files\PostgreSQL\17\bin'   # EDIT: Postgres program folder
+$PgBin = @((Join-Path $State 'pgsql\bin'), 'C:\Program Files\PostgreSQL\17\bin') | Where-Object { Test-Path (Join-Path $_ 'initdb.exe') } | Select-Object -First 1   # EDIT: Postgres program folder
 $PgPort = 5433                                  # EDIT: database port
 $Url   = 'http://localhost:3000'
 $Log   = Join-Path $State 'server.log'

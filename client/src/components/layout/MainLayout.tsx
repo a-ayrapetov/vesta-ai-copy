@@ -146,9 +146,9 @@ export function MainLayout({ children }: MainLayoutProps) {
       </main>
       
       {/* Footer */}
-      <footer className="bg-background border-t py-6 shrink-0">
+      <footer className="bg-background border-t py-2 md:py-6 shrink-0">
         <div className="container mx-auto px-4 text-center text-sm text-muted-foreground">
-          <p>© 2025 Vesta AI Companion. All rights reserved.</p>
+          <p>© 2026 Vesta AI Companion. All rights reserved.</p>
         </div>
       </footer>
     </div>

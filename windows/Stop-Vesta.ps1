@@ -10,7 +10,8 @@ if (Test-Path $PidFile) {
 }
 $Data = Join-Path $State 'pgdata'
 if (Test-Path (Join-Path $Data 'postmaster.pid')) {
-    & 'C:\Program Files\PostgreSQL\17\bin\pg_ctl.exe' stop -w -m fast -D $Data | Out-Null
+    $PgBin = @((Join-Path $State 'pgsql\bin'), 'C:\Program Files\PostgreSQL\17\bin') | Where-Object { Test-Path (Join-Path $_ 'pg_ctl.exe') } | Select-Object -First 1
+    & "$PgBin\pg_ctl.exe" stop -w -m fast -D $Data | Out-Null
 }
 # Say 'stopped' only if nothing answers any more
 $left = @(Get-NetTCPConnection -State Listen -LocalPort 3000, 5433 -ErrorAction SilentlyContinue)

@@ -28,7 +28,7 @@ import {
 } from "./services/bodyProfile";
 import { recommendForFit } from "./services/catalog";
 import { shopPicksForFit } from "./services/stylist";
-import { shopSearchEnabled } from "./services/shopSearch";
+import { searchShops, shopSearchEnabled } from "./services/shopSearch";
 import { createRateLimiter } from "./middleware/rateLimit";
 import { isSafeHttpUrl } from "@shared/safeUrl";
 import { objectStorage } from "./services/objectStorage";
@@ -71,6 +71,19 @@ export async function registerRoutes(app: Express): Promise<Server> {
       vtoProvider: resolveVtoProvider(),
       vtoHostedConfigured: hostedVtoConfigured(),
     });
+  });
+
+  // One real store item for each style on the Trends page (the store search is cached)
+  const TREND_SEARCHES = { blazers: "oversized blazer", sustainable: "organic cotton clothing", accessories: "statement necklace" };
+  app.get('/api/trends', async (_req, res) => {
+    if (!shopSearchEnabled()) return res.json({});
+    const found = await Promise.allSettled(Object.values(TREND_SEARCHES).map((query) => searchShops({ query })));
+    const items = Object.keys(TREND_SEARCHES).flatMap((key, i) => {
+      const result = found[i];
+      const item = result.status === "fulfilled" ? result.value[0] : undefined;
+      return item ? [[key, { name: item.name, imageUrl: item.imageUrl, link: item.affiliateUrl, merchant: item.merchant }]] : [];
+    });
+    return res.json(Object.fromEntries(items));
   });
 
   // Chat endpoint
