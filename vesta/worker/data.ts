@@ -132,8 +132,8 @@ export async function tidy(db: D1Database): Promise<string[]> {
   const { results } = await db.prepare("DELETE FROM wardrobe WHERE added_at < ?1 AND owner NOT IN (SELECT owner FROM chats WHERE updated_at >= ?1) RETURNING photo_key").bind(old).all<{ photo_key: string }>();
   await db.batch([
     db.prepare("DELETE FROM chats WHERE updated_at < ?").bind(old),
-    db.prepare("DELETE FROM saved WHERE saved_at < ?").bind(old),
-    db.prepare("DELETE FROM fit WHERE updated_at < ?").bind(old),
+    db.prepare("DELETE FROM saved WHERE saved_at < ?1 AND owner NOT IN (SELECT owner FROM chats WHERE updated_at >= ?1)").bind(old),
+    db.prepare("DELETE FROM fit WHERE updated_at < ?1 AND owner NOT IN (SELECT owner FROM chats WHERE updated_at >= ?1)").bind(old),
     db.prepare("DELETE FROM counters WHERE day < ?").bind(new Date(Date.now() - 60 * 24 * 60 * 60_000).toISOString().slice(0, 10)),
   ]);
   return results.map((r) => r.photo_key);

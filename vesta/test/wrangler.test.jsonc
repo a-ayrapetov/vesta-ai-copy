@@ -1,0 +1,7 @@
+// Database and photo storage for the tests: real SQLite and R2 on this computer, no account needed
+{
+  "name": "vesta-test",
+  "compatibility_date": "2026-12-01",
+  "d1_databases": [{ "binding": "DB", "database_name": "vesta-test", "database_id": "test" }],
+  "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "vesta-test" }]
+}
