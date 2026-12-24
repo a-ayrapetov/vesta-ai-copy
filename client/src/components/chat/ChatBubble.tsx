@@ -20,7 +20,7 @@ export default function ChatBubble({ message }: ChatBubbleProps) {
 
         return (
           <>
-            {textContent && <p className="text-sm mb-3">{textContent}</p>}
+            {textContent && <p className="text-sm mb-3 whitespace-pre-line">{textContent}</p>}
             {hasOutfits && <OutfitGrid outfits={jsonData.outfits} />}
             {hasAccessories && <AccessoryList accessories={jsonData.accessories} />}
             {jsonData.conclusion && <p className="text-sm mt-3">{jsonData.conclusion}</p>}
@@ -28,7 +28,7 @@ export default function ChatBubble({ message }: ChatBubbleProps) {
         );
       }
 
-      return <p className="text-sm">{message.content}</p>;
+      return <p className="text-sm whitespace-pre-line">{message.content}</p>;
     } catch {
       return <p className="text-sm">{message.content}</p>;
     }

@@ -27,6 +27,8 @@ import {
   valuesFromPhoto,
 } from "./services/bodyProfile";
 import { recommendForFit } from "./services/catalog";
+import { shopPicksForFit } from "./services/stylist";
+import { shopSearchEnabled } from "./services/shopSearch";
 import { createRateLimiter } from "./middleware/rateLimit";
 import { isSafeHttpUrl } from "@shared/safeUrl";
 import { objectStorage } from "./services/objectStorage";
@@ -211,7 +213,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       const limit = Math.min(Math.max(parseInt(String(req.query.limit || '12'), 10) || 12, 1), 48);
       const category = typeof req.query.category === 'string' ? req.query.category : undefined;
-      const picks = await recommendForFit(rowToFit(row), rowAudience(row), limit, { category });
+      const picks = shopSearchEnabled()
+        ? await shopPicksForFit(rowToFit(row), rowAudience(row), limit, category)
+        : await recommendForFit(rowToFit(row), rowAudience(row), limit, { category });
       return res.json({ success: true, hasProfile: true, picks });
     } catch (error) {
       console.error('Error building fit recommendations:', error);

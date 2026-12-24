@@ -68,12 +68,6 @@ export function useFitProfile() {
     onSuccess: onSaved,
   });
 
-  const analyzePhoto = useMutation({
-    mutationFn: (input: { imageData: string; audience?: ProfileAudience; heightCm?: number | null }) =>
-      call<{ profile: FitProfile }>('POST', '/api/body-profile/photo', input),
-    onSuccess: onSaved,
-  });
-
   const remove = useMutation({
     mutationFn: () => call<{ removed: boolean }>('DELETE', '/api/body-profile'),
     onSuccess: () => onSaved({ profile: null }),
@@ -84,7 +78,6 @@ export function useFitProfile() {
     isLoading: profileQuery.isLoading,
     isError: profileQuery.isError,
     save,
-    analyzePhoto,
     remove,
   };
 }
@@ -99,21 +92,4 @@ export function useFitPicks(category: string, enabled: boolean) {
         `/api/body-profile/recommendations?limit=12${category ? `&category=${category}` : ''}`,
       ).then((d) => d.picks),
   });
-}
-
-/**
- * Shrinks a photo in the browser before upload: longest side 1280 px, JPEG.
- * Keeps the request small and well under the server's image limit.
- */
-export async function photoToDataUrl(file: File, maxSide = 1280): Promise<string> {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement('canvas');
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  const ctx = canvas.getContext('2d');
-  if (!ctx) throw new Error('Could not read that image');
-  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  return canvas.toDataURL('image/jpeg', 0.85);
 }

@@ -13,6 +13,8 @@ export default defineConfig({
     environment: "node",
     include: ["server/**/*.test.ts", "shared/**/*.test.ts"],
     setupFiles: ["dotenv/config"],
+    // No network in tests; shopSearch.test.ts and stylist.test.ts turn it on with recorded replies
+    env: { SHOP_SEARCH: "off" },
     // Integration tests share one Postgres database; run files one at a time.
     fileParallelism: false,
   },

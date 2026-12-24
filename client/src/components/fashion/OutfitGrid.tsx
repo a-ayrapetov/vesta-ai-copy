@@ -22,19 +22,21 @@ export default function OutfitGrid({ outfits }: OutfitGridProps) {
 
   return (
     <>
-      <div className="grid grid-cols-2 gap-2 my-3">
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 my-3">
         {outfits.map((outfit) => {
           const isShoppable = Boolean(outfit.productId);
+          // Live store result: opens at the store itself
+          const storeUrl = outfit.source === 'shop' ? outfit.affiliateUrl : undefined;
 
           return (
             <div
               key={outfit.id}
-              className="rounded-lg overflow-hidden border border-gray-200 bg-white flex flex-col items-center p-2 w-36 mx-auto"
+              className="rounded-lg overflow-hidden border border-gray-200 bg-white flex flex-col items-center p-2 w-full max-w-56 mx-auto"
             >
               <div
-                className="w-28 h-28 bg-gray-100 rounded-md mb-2"
+                className="w-full aspect-square bg-gray-100 rounded-md mb-2"
                 style={{
-                  backgroundImage: `url(${outfit.imageUrl})`,
+                  backgroundImage: `url("${outfit.imageUrl}")`,
                   backgroundSize: 'cover',
                   backgroundPosition: 'center',
                 }}
@@ -45,7 +47,7 @@ export default function OutfitGrid({ outfits }: OutfitGridProps) {
                 <p className="text-[10px] text-primary text-center mb-1">{outfit.fitNote}</p>
               )}
 
-              {isShoppable ? (
+              {isShoppable || storeUrl ? (
                 <>
                   <p className="text-xs font-medium text-center text-gray-900">
                     {formatPrice(outfit.priceCents, outfit.currency)}
@@ -64,7 +66,17 @@ export default function OutfitGrid({ outfits }: OutfitGridProps) {
                 </p>
               )}
 
-              <div className="flex flex-col gap-1 w-full">
+              <div className="flex flex-col gap-1 w-full mt-auto">
+                {storeUrl && (
+                  <a
+                    className="bg-primary text-white text-xs px-2 py-1.5 rounded text-center hover:opacity-90 transition-opacity w-full"
+                    href={storeUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                  >
+                    Buy at store
+                  </a>
+                )}
                 {isShoppable && (
                   <>
                     <button

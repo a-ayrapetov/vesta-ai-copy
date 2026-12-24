@@ -29,7 +29,7 @@ export interface FashionOutfit {
   priceCents?: number;
   currency?: string;
   merchant?: string;
-  source?: "affiliate" | "deepfashion" | "sample" | "wardrobe";
+  source?: "affiliate" | "deepfashion" | "sample" | "wardrobe" | "shop";
   /** Present on wardrobe cards; never shoppable. */
   wardrobeItemId?: number;
   /** Why this cut suits the shopper's fit profile, when one is known. */

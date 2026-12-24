@@ -11,6 +11,7 @@ import { resolveOutfitSuggestions } from './catalog';
 import { buildRetrievalPlan, type FashionQueryPlan } from './fashionIntent';
 import type { FitContext, ProfileAudience } from '@shared/bodyProfile';
 import { detectFitMention, fitGuidelines, hasFitSignal, mergeFit } from './fitStyling';
+import { shopSearchEnabled } from './shopSearch';
 import { trySmallTalkReply, HELP_TAIL } from './fashionSmallTalk';
 
 export { trySmallTalkReply } from './fashionSmallTalk';
@@ -208,6 +209,16 @@ export async function generateLocalFashionResponse(
     }
   }
 
+  // ADDED: with live stores on, anything the stylist did not answer is a general
+  // question. Say what works instead of showing the same demo items again.
+  if (shopSearchEnabled() && !hasFitSignal(plan.fit)) {
+    return {
+      message:
+        'I can find real clothes, but I can\'t answer open questions without the AI service. Try "black leather jacket under $200", "outfit for dinner", "what goes with a navy blazer", or attach a photo.',
+      intent: plan.intent,
+    };
+  }
+
   if (plan.needsFollowUp) {
     const garment =
       plan.anchorGarment === "unknown" ? "pieces" : `${plan.anchorGarment}s`;
@@ -263,7 +274,9 @@ export async function generateLocalFashionResponse(
   const isAccessoryQuery = lowerQuery.includes('accessory') || lowerQuery.includes('accessories') || lowerQuery.includes('jewelry');
   
   // Identify season if mentioned
-  let season = 'summer'; // Default to summer
+  // CHANGED: was always 'summer'. Northern hemisphere by month.
+  const month = new Date().getMonth();
+  let season = month <= 1 || month === 11 ? 'winter' : month <= 4 ? 'spring' : month <= 7 ? 'summer' : 'fall';
   if (lowerQuery.includes('spring')) season = 'spring';
   if (lowerQuery.includes('summer')) season = 'summer';
   if (lowerQuery.includes('fall') || lowerQuery.includes('autumn')) season = 'fall';

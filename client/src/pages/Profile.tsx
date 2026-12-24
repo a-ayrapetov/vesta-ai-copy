@@ -7,9 +7,10 @@ import { Label } from '@/components/ui/label';
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs';
 import { AffiliateDisclosure } from '@/components/fashion/AffiliateDisclosure';
 import { useCart, formatPrice } from '@/hooks/useCart';
+import { measureBodyPhoto } from '@/lib/bodyPhoto';
+import { PhotoMeasureError } from '@shared/photoMeasure';
 import { useToast } from '@/hooks/use-toast';
 import {
-  photoToDataUrl,
   useFitPicks,
   useFitProfile,
   type FitProfile,
@@ -60,7 +61,7 @@ function sourceLine(profile: FitProfile): string {
 }
 
 export default function Profile() {
-  const { profile, isLoading, isError, save, analyzePhoto, remove } = useFitProfile();
+  const { profile, isLoading, isError, save, remove } = useFitProfile();
   const { addItem } = useCart();
   const { toast } = useToast();
 
@@ -75,7 +76,20 @@ export default function Profile() {
   const [preference, setPreference] = useState<FitPreference | ''>('');
   const [category, setCategory] = useState('');
   const fileRef = useRef<HTMLInputElement>(null);
-  const [photoName, setPhotoName] = useState('');
+  const [tab, setTab] = useState('details');
+  const [reading, setReading] = useState(false);
+  const [photoError, setPhotoError] = useState('');
+  const [photoNote, setPhotoNote] = useState('');
+
+  /** Switch units and convert what is already typed. */
+  const changeUnit = (next: Unit) => {
+    const convert = (text: string) => show(toCm(text, unit), next);
+    setHeight(convert(height));
+    setBust(convert(bust));
+    setWaist(convert(waist));
+    setHips(convert(hips));
+    setUnit(next);
+  };
 
   // Fill the form from the saved profile (and again after a photo check or unit switch)
   useEffect(() => {
@@ -89,7 +103,9 @@ export default function Profile() {
     setShape(profile.source === 'measurements' ? '' : profile.shape ?? '');
     setProportion(profile.verticalProportion ?? '');
     setPreference(profile.fitPreference ?? '');
-  }, [profile, unit]);
+    // Units are converted by changeUnit; refilling here would wipe unsaved typing
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile]);
 
   const picks = useFitPicks(category, Boolean(profile));
 
@@ -110,13 +126,15 @@ export default function Profile() {
         fitPreference: preference || null,
       },
       {
-        onSuccess: ({ profile: saved }) =>
+        onSuccess: ({ profile: saved }) => {
+          setPhotoNote('');
           toast({
             title: saved.shape ? 'Fit profile saved' : 'Saved, but the shape is still unknown',
             description: saved.shape
               ? undefined
               : 'Add bust/chest, waist and hips, or pick a shape, to get picks by cut.',
-          }),
+          });
+        },
         onError: (error) =>
           toast({ title: 'Could not save', description: error.message, variant: 'destructive' }),
       },
@@ -124,27 +142,31 @@ export default function Profile() {
   };
 
   const onPhoto = async () => {
+    setPhotoError('');
     const file = fileRef.current?.files?.[0];
-    if (!file) {
-      toast({ title: 'Choose a photo first', variant: 'destructive' });
-      return;
+    const heightCm = toCm(height, unit);
+    if (!file) return setPhotoError('Choose a photo first.');
+    if (!heightCm || heightCm < 120 || heightCm > 230) {
+      return setPhotoError(`Enter your height in ${unit === 'cm' ? 'centimetres' : 'inches'} first. The photo is measured against it.`);
     }
+    setReading(true);
     try {
-      const imageData = await photoToDataUrl(file);
-      analyzePhoto.mutate(
-        { imageData, audience, heightCm: toCm(height, unit) ?? null },
-        {
-          onSuccess: () => {
-            toast({ title: 'Photo checked', description: 'Review the result and correct it if it looks off.' });
-            if (fileRef.current) fileRef.current.value = '';
-            setPhotoName('');
-          },
-          onError: (error) =>
-            toast({ title: 'Photo not used', description: error.message, variant: 'destructive' }),
-        },
+      const m = await measureBodyPhoto(file, heightCm, audience);
+      setBust(show(m.bust, unit));
+      setWaist(show(m.waist, unit));
+      setHips(show(m.hips, unit));
+      setShape('');
+      setPhotoNote(`Read from your photo: these are estimates. ${m.note} Then press Save.`);
+      setTab('details');
+    } catch (error) {
+      console.error('Body photo:', error);
+      setPhotoError(
+        error instanceof PhotoMeasureError
+          ? error.message
+          : 'This browser could not read the photo. Use a JPEG, PNG or WebP, or enter your measurements.',
       );
-    } catch {
-      toast({ title: 'Could not read that image', description: 'Use a JPEG, PNG or WebP photo.', variant: 'destructive' });
+    } finally {
+      setReading(false);
     }
   };
 
@@ -213,7 +235,7 @@ export default function Profile() {
           <h2 className="text-lg font-semibold">{profile ? 'Update your fit' : 'Set up your fit'}</h2>
         </CardHeader>
         <CardContent>
-          <Tabs defaultValue="details">
+          <Tabs value={tab} onValueChange={setTab}>
             <TabsList className="mb-4">
               <TabsTrigger value="details">
                 <Ruler className="w-4 h-4 mr-1" aria-hidden="true" />
@@ -227,6 +249,11 @@ export default function Profile() {
 
             <TabsContent value="details">
               <form onSubmit={onSave} className="space-y-4">
+                {photoNote && (
+                  <p role="status" className="text-sm rounded-md border border-primary/40 bg-primary/5 p-3">
+                    {photoNote}
+                  </p>
+                )}
                 <div className="grid grid-cols-2 gap-4">
                   <div>
                     <Label htmlFor="fit-audience">Shopping for</Label>
@@ -247,7 +274,7 @@ export default function Profile() {
                       id="fit-unit"
                       className={selectClass}
                       value={unit}
-                      onChange={(e) => setUnit(e.target.value as Unit)}
+                      onChange={(e) => changeUnit(e.target.value as Unit)}
                     >
                       <option value="cm">Centimetres</option>
                       <option value="in">Inches</option>
@@ -339,13 +366,33 @@ export default function Profile() {
             <TabsContent value="photo">
               <div className="space-y-4">
                 <p className="text-sm">
-                  Use a clear, front-facing photo that shows you from shoulders to knees, in
-                  fitted clothes if you can. Vesta reads your proportions from it.
+                  Stand facing the camera, head to feet in the picture, arms a little away from your
+                  sides, nothing in your hands. Fitted clothes and a plain background work best.
                 </p>
                 <p className="text-sm text-muted-foreground">
-                  Your photo is sent to the AI service (Anthropic) for this one check. It is not
-                  saved or logged by Vesta; only the result is kept, and you can delete that any time.
+                  Your photo stays on this device. It is read here in your browser and never uploaded.
                 </p>
+                <div className="grid grid-cols-3 gap-4">
+                  <div>
+                    <Label htmlFor="photo-height">Height ({unit})</Label>
+                    <Input id="photo-height" inputMode="decimal" value={height} onChange={(e) => setHeight(e.target.value)} />
+                  </div>
+                  <div>
+                    <Label htmlFor="photo-unit">Units</Label>
+                    <select id="photo-unit" className={selectClass} value={unit} onChange={(e) => changeUnit(e.target.value as Unit)}>
+                      <option value="cm">Centimetres</option>
+                      <option value="in">Inches</option>
+                    </select>
+                  </div>
+                  <div>
+                    <Label htmlFor="photo-audience">Shopping for</Label>
+                    <select id="photo-audience" className={selectClass} value={audience} onChange={(e) => setAudience(e.target.value as ProfileAudience)}>
+                      <option value="any">Everything</option>
+                      <option value="feminine">Women's</option>
+                      <option value="masculine">Men's</option>
+                    </select>
+                  </div>
+                </div>
                 <div>
                   <Label htmlFor="fit-photo">Photo (JPEG, PNG or WebP)</Label>
                   <Input
@@ -353,15 +400,17 @@ export default function Profile() {
                     ref={fileRef}
                     type="file"
                     accept="image/jpeg,image/png,image/webp"
-                    onChange={(e) => setPhotoName(e.target.files?.[0]?.name ?? '')}
+                    onChange={() => setPhotoError('')}
                   />
                 </div>
-                <Button type="button" onClick={onPhoto} disabled={analyzePhoto.isPending || !photoName}>
-                  {analyzePhoto.isPending ? 'Checking photo…' : 'Check my photo'}
+                <Button type="button" onClick={onPhoto} disabled={reading}>
+                  {reading ? 'Reading photo… (first time takes longer)' : 'Check my photo'}
                 </Button>
-                <p className="text-xs text-muted-foreground">
-                  A photo cannot show your height. Add it under “Enter details” for petite or tall suggestions.
-                </p>
+                {photoError && (
+                  <p role="alert" className="text-sm font-medium text-red-600">
+                    {photoError}
+                  </p>
+                )}
               </div>
             </TabsContent>
           </Tabs>
@@ -398,7 +447,7 @@ export default function Profile() {
             <p className="text-sm text-muted-foreground">
               {profile.guidelines.length === 0
                 ? 'Add measurements or pick a shape to see picks.'
-                : 'Nothing in the catalog matches these cuts yet. The guidelines above still apply when you shop elsewhere.'}
+                : 'No store pieces matched these cuts just now. The guidelines above still apply.'}
             </p>
           )}
 
@@ -419,6 +468,16 @@ export default function Profile() {
                       {pick.merchant ? <span className="text-muted-foreground"> at {pick.merchant}</span> : null}
                     </p>
                     <p className="text-xs text-muted-foreground mt-1 flex-1">{pick.fitNote}</p>
+                    {pick.source === 'shop' && (
+                      <a
+                        className="mt-2 rounded-md bg-primary px-3 py-2 text-center text-sm font-medium text-white hover:opacity-90"
+                        href={pick.affiliateUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        Buy at store
+                      </a>
+                    )}
                     {pick.productId && (
                       <div className="flex flex-col gap-1 mt-2">
                         <Button
@@ -442,7 +501,7 @@ export default function Profile() {
                   </li>
                 ))}
               </ul>
-              <AffiliateDisclosure className="mt-3" />
+              {picks.data.some((p) => p.productId) && <AffiliateDisclosure className="mt-3" />}
             </>
           )}
         </section>

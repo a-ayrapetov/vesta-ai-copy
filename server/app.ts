@@ -36,6 +36,12 @@ export async function createApp(): Promise<{ app: Express; server: Server }> {
   );
   app.use("/data/deepfashion/images", express.static(deepFashionImagesPath));
 
+  // ADDED: the on-device body reader (client/src/lib/bodyPhoto.ts) loads its engine from here
+  app.use(
+    "/vendor/mediapipe",
+    express.static(path.join(process.cwd(), "node_modules/@mediapipe/tasks-vision/wasm"), { maxAge: "7d" }),
+  );
+
   // Local uploads (wardrobe / future product assets) when STORAGE_MODE=local
   if ((process.env.STORAGE_MODE || "local") === "local") {
     const uploadsRoot =
