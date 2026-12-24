@@ -25,24 +25,25 @@ const SHARE_OF_LIMIT = 0.8;
 export interface Garment { name: string; image: string }
 
 const percent = z.number().min(0).max(100);
-const headSchema = z.object({ head: z.object({ left: percent, top: percent, right: percent, bottom: percent }).nullable() });
+const headSchema = z.object({ head: z.object({ left: percent, top: percent, right: percent, bottom: percent }).nullable(), feet: z.boolean().catch(true) });
+const SHOES = /\b(shoes?|boots?|booties|sneakers?|trainers?|heels?|pumps?|sandals?|loafers?|oxfords?|brogues?|derbys?|derbies|mules?|slides?|clogs?|flats|slippers?|moccasins?|flip.?flops?|high.?tops?|low.?tops?)\b/i;
 
-/** Where the head is, in pixels, with some room around it. Null when it can't be seen. */
-async function findHead(env: Env, photo: Photo, p: Picture): Promise<Box | null> {
+/** Where the head is, in pixels, with some room around it (null when it can't be seen), and whether the feet are in the photo. */
+async function readPerson(env: Env, photo: Photo, p: Picture): Promise<{ head: Box | null; feet: boolean }> {
   const found = await ask(env, {
-    system: "You find the head of the person in a photo: hair, face and chin, without neck and shoulders. Give its edges in percent of the photo's width (left, right) and height (top, bottom), measured from the top left corner. Use null when no head is visible.",
-    text: "Where is the head?",
+    system: "You find the head of the person in a photo: hair, face and chin, without neck and shoulders. Give its edges in percent of the photo's width (left, right) and height (top, bottom), measured from the top left corner. Use null when no head is visible. Also say whether both the ankles and the feet are inside the photo.",
+    text: "Where is the head, and are the feet in the photo?",
     photo,
-    schema: { type: "object", properties: { head: { type: ["object", "null"], properties: { left: { type: "number" }, top: { type: "number" }, right: { type: "number" }, bottom: { type: "number" } }, required: ["left", "top", "right", "bottom"] } }, required: ["head"] },
+    schema: { type: "object", properties: { head: { type: ["object", "null"], properties: { left: { type: "number" }, top: { type: "number" }, right: { type: "number" }, bottom: { type: "number" } }, required: ["left", "top", "right", "bottom"] }, feet: { type: "boolean" } }, required: ["head", "feet"] },
     parse: (raw) => headSchema.safeParse(raw).data ?? null,
     maxTokens: 100,
   });
-  const h = found?.head;
-  if (!h || h.right - h.left < 2 || h.bottom - h.top < 2) return null;
+  const feet = found?.feet ?? true, h = found?.head;
+  if (!h || h.right - h.left < 2 || h.bottom - h.top < 2) return { head: null, feet };
   const x = ((h.left + h.right) / 200) * p.width, y = ((h.top + h.bottom) / 200) * p.height;
   const half = Math.max(((h.right - h.left) / 100) * p.width, ((h.bottom - h.top) / 100) * p.height) * 0.8;
   const box = { left: Math.max(0, x - half), top: Math.max(0, y - half), right: Math.min(p.width, x + half), bottom: Math.min(p.height, y + half) };
-  return box.right - box.left > 24 && box.bottom - box.top > 24 ? box : null;
+  return { head: box.right - box.left > 24 && box.bottom - box.top > 24 ? box : null, feet };
 }
 
 /** How the four pictures are laid out, and the words that tell the model what is in them. */
@@ -60,7 +61,7 @@ export function arrange(person: Picture, head: Box | null, garments: { name: str
     pictures,
     prompt: `Edit image 0, a photo of a person.${head ? " Image 1 is a close-up of the same person's face." : ""} Change only the clothes: dress the person in ${words.join("; ")}. Take only the named piece from each of those pictures, never the people in them. Pieces that replace something the person wears take its place; open jackets, cardigans and overshirts go over the top. ${
       head ? "The face must be exactly the face in image 1: same eyes, nose, mouth, skin and age, no makeup added, no beautifying." : "Keep the face and anything in front of it as in image 0."
-    } Keep the hair, body size and shape, pose, arms, hands, camera angle, framing and background of image 0. Realistic photo.`,
+    } The body stays exactly as wide and as tall as in image 0, never slimmer. Keep the hair, pose, arms, hands, camera angle and background of image 0, and end the picture where image 0 ends: nothing below its lower edge is added. Realistic photo.`,
   };
 }
 
@@ -78,9 +79,9 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
   const clothes = await Promise.all(garments.map((g) => loadPhoto(g.image, SMALL, SMALL)));
   if (clothes.some((c) => c?.content_type !== "image/jpeg")) throw new HttpError(502, "The store's picture didn't load. Try another piece.");
 
-  const [found, head] = await Promise.all([
+  const [found, { head, feet }] = await Promise.all([
     inspect(env, { content_type: photo.contentType, base64: photo.base64 }, clothes.map((c) => c!)),
-    findHead(env, photo, person),
+    readPerson(env, photo, person),
   ]);
   if (!found) throw new HttpError(503, "Trying on isn't working right now. Try again in a minute.");
   if (found.person < 0.5) throw new HttpError(422, "I need a photo with one person in it, from the knees up or more.");
@@ -88,7 +89,11 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
   if (found.adult < 0.9 || found.minor > 0.1) throw new HttpError(422, "I only make these pictures when the photo clearly shows an adult. Here's your look, laid out instead.");
   if (found.bare.some((p) => p >= 0.5)) throw new HttpError(422, "I don't put underwear, swimwear or see-through clothes on photos.");
 
-  const { pictures, prompt } = arrange(person, head, garments.map((g, i) => ({ name: g.name.slice(0, 90), picture: open(Uint8Array.from(atob(clothes[i]!.base64), (c) => c.charCodeAt(0))) })));
+  const all = garments.map((g, i) => ({ name: g.name.slice(0, 90), picture: open(Uint8Array.from(atob(clothes[i]!.base64), (c) => c.charCodeAt(0))) }));
+  // With shoes in the order, a photo that ends at the thighs would get tiny legs squeezed in
+  const visible = feet ? all : all.filter((g) => !SHOES.test(g.name));
+  if (visible.length === 0) throw new HttpError(422, "For shoes I need a photo with your feet in it.");
+  const { pictures, prompt } = arrange(person, head, visible);
   // The photo's own shape, at about a megapixel, in steps of 16 as the model wants
   const k = Math.sqrt(1_000_000 / (person.width * person.height));
   const side = (n: number) => Math.min(1920, Math.max(256, Math.floor((n * k) / 16) * 16));

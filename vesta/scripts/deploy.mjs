@@ -44,7 +44,8 @@ try {
   wrangler(["d1", "migrations", "apply", "vesta", "--remote"]);
 
   say("Sending the app to Cloudflare");
-  const deployed = wrangler(["deploy"]).out;
+  const build = new Date().toISOString();
+  const deployed = wrangler(["deploy", "--var", `BUILD:${build}`]).out;
   const url = deployed.match(/https:\/\/[\w.-]+\.workers\.dev/)?.[0];
   if (!url) throw new Error(`Deployed, but no address came back:\n${deployed.slice(-800)}`);
 
@@ -63,16 +64,19 @@ try {
   }
 
   say("Checking");
-  let open = 0;
-  for (let i = 0; i < 20 && open !== 200; i++) { // a new address and new secrets take a few seconds
-    open = await withLink(url, key).catch(() => 0);
-    if (open !== 200) await new Promise((r) => setTimeout(r, 1500));
+  // The old version keeps answering for up to half a minute; ten answers in a row from the new one is new enough
+  let row = 0, last = "";
+  for (let i = 0; i < 90 && row < 10; i++) {
+    const health = await withLink(url, key).catch((e) => ({ status: 0, build: e.message }));
+    last = `${health.status} ${health.build}`;
+    row = health.status === 200 && health.build === build ? row + 1 : 0;
+    if (!row) await new Promise((r) => setTimeout(r, 1500));
   }
   const shut = (await fetch(url, { redirect: "manual" })).status;
   if (shut !== 401) throw new Error(`The address answered ${shut} without the password; it must be 401`);
-  if (open !== 200) throw new Error(`The address answered ${open} with the password`);
+  if (row < 10) throw new Error(`The new version did not come up; the address answers ${last}`);
   writeFileSync("Link.txt", `${url}/?key=${key}\n`);
-  say(`VERIFY: ${url} with the link: ${open}, without it: ${shut}`);
+  say(`VERIFY: ${url} new version live, with the link: 200, without it: ${shut}`);
   say("The link to send is in Link.txt");
 } catch (error) {
   console.error(`FAILED: ${error.message}`);
@@ -82,6 +86,8 @@ try {
 /** Opens the link the way a browser does: follow the key, keep the cookie. */
 async function withLink(url, key) {
   const first = await fetch(`${url}/?key=${encodeURIComponent(key)}`, { redirect: "manual" });
-  const cookie = (first.headers.getSetCookie?.() ?? []).map((c) => c.split(";")[0]).join("; ");
-  return first.status === 302 ? (await fetch(`${url}/api/health`, { headers: { cookie } })).status : first.status;
+  if (first.status !== 302) return { status: first.status };
+  const cookie = first.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
+  const r = await fetch(`${url}/api/health`, { headers: { cookie } });
+  return { status: r.status, build: (await r.json()).build };
 }

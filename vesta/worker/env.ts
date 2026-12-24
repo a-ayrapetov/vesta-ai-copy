@@ -8,6 +8,8 @@ export interface Env {
   SITE_KEY?: string;
   /** Signs the visitor cookie. Changing it gives every visitor a fresh, empty account. */
   SESSION_SECRET?: string;
+  /** Set by every deploy, so it can tell when the new version is the one that answers. */
+  BUILD?: string;
   /** Workers AI models, best first; prices are in ai.ts. */
   AI_MODELS?: string;
   /** The most AI may cost in a day, for the whole site. After that chat goes on without AI. */

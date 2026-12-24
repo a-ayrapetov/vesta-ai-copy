@@ -163,7 +163,7 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, 
   const [, , what, id] = url.pathname.split("/").map(decodeURIComponent);
   const route = `${request.method} ${what}${id ? "/:id" : ""}`;
   switch (route) {
-    case "GET health": return Response.json({ status: "ok" });
+    case "GET health": return Response.json({ status: "ok", build: env.BUILD });
     case "POST chat": return chat(request, env, owner, ctx);
     case "GET chats": return Response.json(await data.listChats(db, owner));
     case "GET chats/:id": {

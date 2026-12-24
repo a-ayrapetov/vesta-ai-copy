@@ -34,7 +34,6 @@ export async function loadPhoto(address: string, width: number, height?: number)
     const url = new URL(address);
     url.searchParams.set("width", String(width));
     if (height) url.searchParams.set("height", String(height));
-    url.searchParams.set("format", "jpg");
     const res = await fetch(url.href, { headers: { accept: "image/jpeg,image/png" }, signal: AbortSignal.timeout(FETCH_MS) });
     const type = (res.headers.get("content-type") || "").split(";")[0];
     if (!res.ok || !/^image\/(jpeg|png|webp)$/.test(type)) return null;

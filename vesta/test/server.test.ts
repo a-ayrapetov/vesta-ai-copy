@@ -243,7 +243,7 @@ const garment = (name: string) => ({ name, image: JACKET });
 const dresser = (over: Record<string, number> = {}, head: object | null = { left: 40, top: 5, right: 60, bottom: 25 }) => (call: AiCall) =>
   isTryOn(call) ? { image: PHOTO.split(",")[1] }
   : isEyes(call) ? { answers: Object.fromEntries(Object.keys(call.input.questions).map((id) => [id, { type: "noul", noul: over[id] ?? (id.startsWith("bare") || id === "minor" ? 0.02 : 0.97) }])), usage: { input_tokens: 1000 } }
-  : says({ head });
+  : says({ head, feet: over.feet !== 0 });
 const wear = (over: object = {}) => ({ photo: PHOTO, garments: [garment("Brown jacket")], ...over });
 const sentForm = (call: AiCall) => new Response(call.input.multipart.body, { headers: { "content-type": call.input.multipart.contentType } }).formData();
 
@@ -269,6 +269,15 @@ test("a look of four pieces fits in the four pictures the model takes", async ()
   expect([0, 1, 2, 3, 4].map((i) => form.has(`input_image_${i}`))).toEqual([true, true, true, true, false]);
   for (const g of garments) expect(form.get("prompt")).toContain(g.name);
   expect(Number(form.get("width")) * Number(form.get("height"))).toBeLessThanOrEqual(1024 * 1024);
+});
+
+test("no shoes are drawn on a photo that ends above the feet", async () => {
+  const { browser, aiCalls } = await server({ ai: dresser({ feet: 0 }) });
+  const garments = ["Navy cardigan", "Brown suede sneakers"].map(garment);
+  expect((await (await browser()).send("POST", "/api/tryon", wear({ garments }))).status).toBe(200);
+  const prompt = (await sentForm(aiCalls.find(isTryOn)!)).get("prompt");
+  expect(prompt).toContain("Navy cardigan");
+  expect(prompt).not.toContain("sneakers");
 });
 
 test("a photo where no face can be found is still dressed", async () => {
