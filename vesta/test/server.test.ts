@@ -10,7 +10,7 @@ afterAll(stopServer);
 const allItems = (data: any) => data.rails.flatMap((r: any) => r.items);
 /** Plans one jacket search, trusts every photo, shows the first three. */
 const good = (over: { plan?: object; eyes?: (q: string, n: number) => number; picks?: number[] } = {}) => (call: AiCall) =>
-  isEyes(call) ? sees(over.eyes ?? (() => 0.95), call.input) : isPlan(call) ? says(plan(over.plan)) : says({ picks: over.picks ?? [1, 2, 3], reply: "Black leather, cut close." });
+  isEyes(call) ? sees(over.eyes ?? ((q) => (/very same garment/.test(q) ? 0.02 : 0.95)), call.input) : isPlan(call) ? says(plan(over.plan)) : says({ picks: over.picks ?? [1, 2, 3], reply: "Black leather, cut close." });
 
 // ---------- who gets in ----------
 
@@ -532,4 +532,37 @@ test("a lowest price above a garment's highest is left out: the store refuses su
   const { browser, storeCalls } = await server({ ai: good({ plan: { searches, min_price_usd: 40, max_price_usd: 200 } }) });
   await (await browser()).say("a suit and socks, nothing cheap");
   expect(storeCalls[0].filters.price).toEqual({ max: 1500 });
+});
+
+// Real scores from clef-2, 2026-12-24: her own dress in the store 0.97, other dresses up to 0.24, similar jeans up to 0.70
+test("the very piece she has on in her photo is never offered to her", async () => {
+  const same = RECORDED.jackets.result.structuredContent.products[0].title;
+  const { browser, aiCalls } = await server({
+    ai: good({ plan: { photo_shows: "shopper", photo_note: "Long dark hair." }, eyes: (q) => (/very same garment/.test(q) ? (/image 1\b/.test(q) ? 0.97 : 0.7) : 0.95) }),
+  });
+  const { data } = await (await browser()).say("party under $80", { photo: PHOTO });
+  const pick = aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0];
+  expect(offered(pick).join("\n")).not.toContain(same.slice(0, 30));
+  expect(offered(pick).length).toBeGreaterThan(2);
+  expect(allItems(data).length).toBeGreaterThan(0);
+  expect(aiCalls.find(isEyes)!.input.images.length).toBeLessThanOrEqual(32);
+});
+
+test("three searches for the same garment make one rail, not three", async () => {
+  const searches = ["navy", "burgundy"].map((c) => ({ label: "Party dress", query: `${c} dress`, looks: `a ${c} dress` }));
+  const { browser } = await server({ ai: good({ plan: { searches }, picks: [1, 2, 3, 4] }), store: (c) => (/navy/.test(c.query) ? RECORDED.jackets : RECORDED.martens) });
+  const { data } = await (await browser()).say("a party dress");
+  expect(data.rails.map((r: any) => r.label)).toEqual(["Party dress"]);
+  expect(data.rails[0].items).toHaveLength(4);
+});
+
+test.each([
+  ["her old clothes at first, then the new ones", [{ changed: 0.03 }, {}], ["Brown jacket"], 200, 2],
+  ["her old clothes twice: not shown", [{ changed: 0.03 }], ["Brown jacket"], 503, 2],
+  ["only a bag: the clothes are meant to stay", [{ changed: 0.03 }], ["Leather tote bag"], 200, 1],
+  ["only a scarf", [{ changed: 0.03 }], ["Wool scarf"], 200, 1],
+])("a picture where nothing changed is no picture: %s", async (_what, scores, names, status, pictures) => {
+  const { browser, aiCalls } = await server({ ai: checked(scores as Record<string, number>[]) });
+  expect((await (await browser()).send("POST", "/api/tryon", wear({ garments: names.map(garment) }))).status).toBe(status);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(pictures);
 });

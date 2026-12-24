@@ -133,6 +133,8 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
   };
   // Every picture is looked at before she sees it. Measured on 2026-12-24: good ones score 0.94 and more for the same
   // person, and a woman who came back as the model from the jeans photo scored 0.30
+  // With only a bag, shoes or a scarf to add, the clothes are meant to stay
+  const dressing = visible.some((g) => ["top", "bottom", "dress", "outerwear"].includes(detectAnchorCategory(g.name)));
   let best: { bytes: Uint8Array<ArrayBuffer>; slim: number } | undefined;
   let tries = 0, made = 0;
   while (tries++ < 3 && made < 2) {
@@ -144,6 +146,10 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
       const seen = await compare(env, { content_type: photo.contentType, base64: photo.base64 }, { content_type: bytes[0] === 0x89 ? "image/png" : "image/jpeg", base64: image });
       console.log(JSON.stringify({ tryon: tries, ...seen, ms: Date.now() - started }));
       if (!seen) break;
+      if (dressing && seen.changed < 0.5) {
+        prompt += " Important: the old clothes of image 0 must be gone, replaced by the new ones.";
+        continue;
+      }
       if (seen.same < 0.85 || seen.hair < 0.75) {
         // The model from a store photo took over. Without her head she can't
         if (made === 1) {

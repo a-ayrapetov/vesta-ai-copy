@@ -102,7 +102,7 @@ const TEEN = `If the shopper says they are under 18, or may be from the photo: c
 const PLAN_SYSTEM = `You are Vesta, a stylist with real taste. You turn what a shopper says into searches of online clothing stores.
 
 - One specific product, brand or single garment: exactly one search, in the words stores use. Fix spelling and nicknames ("doc's" is Dr. Martens, "501s" is Levi's 501). If a model number does not exist, search the closest real one.
-- A style, band, film, era, place or occasion: three to five searches, one per garment, in the order a person gets dressed. Work out what people there really wear and be concrete: cut, material, color. Never just put the shopper's word in front of "shirt".
+- A style, band, film, era, place or occasion: three to five searches, one per garment, in the order a person gets dressed. Work out what people there really wear and be concrete: cut, material, color. Never just put the shopper's word in front of "shirt". Each garment once: a party is one dress, shoes, a bag and earrings, not three dresses. An occasion decides how dressed up it gets, not what they have on in a photo: jeans in the photo do not make a birthday dinner a jeans night.
 - "More", "in black", "cheaper", a complaint: keep the goal and everything said so far (who it is for, color, budget, size range), and search differently. Work out what was wrong with the last ones. "Cheaper" sets max_price_usd clearly below the prices shown before. When they ask to change some pieces, search only those pieces.
 - "What do I wear" for a weather, a place or an event always gets searches, never only advice.
 - A very vague ask ("something nice", "outfit"): three searches for one good everyday look for today's season, plus a question that would help you most.
@@ -202,18 +202,27 @@ async function shop(env: Env, r: Request, plan: Plan): Promise<Answer> {
   }));
   if (results.every((x) => x.status === "rejected")) throw new ShopError("no search answered");
   const seen = new Set(r.used);
-  const rails: Rail[] = searches.map((s, i) => {
+  const shows = new Map<string, string>();
+  const rails: Rail[] = [];
+  searches.forEach((s, i) => {
     const result = results[i];
     const items = result.status === "fulfilled" ? result.value.filter((item) => !seen.has(item.id) && seen.add(item.id)) : [];
-    return { label: s.label, items };
+    items.forEach((item) => shows.set(item.id, s.looks));
+    // Three searches for a party dress are one choice of party dresses, taken from each in turn
+    const same = rails.find((rail) => rail.label.toLowerCase() === s.label.toLowerCase());
+    if (!same) return void rails.push({ label: s.label, items });
+    same.items = Array.from({ length: Math.max(same.items.length, items.length) }).flatMap((_, k) => [same.items[k], items[k]].filter(Boolean));
   });
 
   // A fair share of the photos for every garment
-  const share = Math.floor(MAX_PHOTOS / rails.length);
-  const toSee = similar ? [] : rails.flatMap((rail, i) => rail.items.slice(0, share).map((item) => ({ item, shows: searches[i].looks })));
-  const scores = await look(env, toSee.map(({ item, shows }) => ({ image: item.image, shows })));
-  const match = new Map(toSee.map(({ item }, i) => [item.id, scores[i]]));
+  const shopper = plan.photo_shows === "shopper" && r.photo ? { content_type: r.photo.contentType, base64: r.photo.base64 } : undefined;
+  const share = Math.floor((MAX_PHOTOS - (shopper ? 1 : 0)) / rails.length);
+  const toSee = similar ? [] : rails.flatMap((rail) => rail.items.slice(0, share));
+  const looked = await look(env, toSee.map((item) => ({ image: item.image, shows: shows.get(item.id)! })), shopper);
+  const match = new Map(toSee.map((item, i) => [item.id, looked[i].match]));
+  const worn = new Set(toSee.filter((_, i) => looked[i].worn).map((item) => item.id));
   for (const rail of rails) {
+    rail.items = rail.items.filter((item) => !worn.has(item.id));
     const right = rail.items.filter((item) => (match.get(item.id) ?? 0) >= 0.5);
     // Clearly something else: out, as long as enough good ones are left
     if (right.length >= 3) rail.items = rail.items.filter((item) => (match.get(item.id) ?? 1) >= 0.1);

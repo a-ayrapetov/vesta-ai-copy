@@ -76,7 +76,9 @@ and more. Tests: "try it on" in `test/server.test.ts`, with the real scores.
 | A woman came back as the model from the jeans photo | Every picture is compared with the original before it is shown: same person, same hair, not slimmer. If not, a new one is made without the store model's head; if that fails too, none is shown |
 | Bigger people came back slimmer | The next try is told so. Better, not perfect: see Open |
 | Shoes squeezed in under a photo that ends at the thighs | No shoes when there are no feet |
-| "What fits me?" in swim shorts brought swim shorts; a woman was offered the dress she had on | What someone wears is not a wish |
+| "What fits me?" in swim shorts brought swim shorts | What someone wears in a body photo is not a wish |
+| A woman was offered the very dress she had on, and "wearing" it changed nothing. Telling the AI not to did not help | The eyes compare every product with her photo (her own dress 0.97, all others 0.70 and less) and drop it. A picture where nothing changed is made again |
+| "Party" brought three rows of party dresses and no shoes; a birthday dinner brought jeans because she stood there in jeans | One row per garment; the occasion decides how dressed up it gets |
 | 5% of store photos are PNG and failed; one failed piece stopped the whole look | Both read; the rest of the look goes on |
 | "I'm 16" and then "something sexier" was played along with | Bolder instead: color, sparkle, shape |
 | "Party under $80" came back with shoes and no dress: one store search had failed | Each search is asked a second time; a lowest price above the highest is never sent (the store refuses it); the store's own reason is in the log |
@@ -88,7 +90,7 @@ it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 
 | Layer | What | Command |
 |---|---|---|
-| Server, 76 | The real server on a real local database: who gets in, walls between visitors, money, budget, photos, body photos, the try-on and its guards, the connector | `npm test` |
+| Server, 82 | The real server on a real local database: who gets in, walls between visitors, money, budget, photos, body photos, the try-on and its guards, the connector | `npm test` |
 | Shoppers, 200 | Written by Duet, played against the live site | `npm run shoppers` |
 | Screens, 30 steps | Every page at phone and computer size, by hand-run script | not in the repo |
 
