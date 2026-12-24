@@ -23,7 +23,7 @@ export function fitContext(p: BodyProfileInput | null): { fit: FitContext | null
   const audience = p.audience ?? "any";
   return {
     audience,
-    fit: { shape: p.shape ?? classifyShape(p.measurements ?? {}), heightBand: heightBandFor(p.heightCm, audience), verticalProportion: p.verticalProportion ?? null, fitPreference: p.fitPreference ?? null },
+    fit: { audience, shape: p.shape ?? classifyShape(p.measurements ?? {}), heightBand: heightBandFor(p.heightCm, audience), verticalProportion: p.verticalProportion ?? null, fitPreference: p.fitPreference ?? null },
   };
 }
 

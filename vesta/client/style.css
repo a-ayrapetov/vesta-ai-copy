@@ -14,6 +14,7 @@ ul { list-style: none; }
 button, input, select, textarea { font: inherit; color: inherit; }
 button { cursor: pointer; background: none; border: 0; }
 img { display: block; max-width: 100%; }
+a { color: inherit; }
 h1, h2, h3, .wordmark { font-family: var(--tag); font-weight: 800; line-height: .95; letter-spacing: -.005em; text-wrap: balance; }
 h1 { font-size: clamp(2.9rem, 9vw, 5.2rem); }
 :focus-visible { outline: 3px solid var(--pink); outline-offset: 3px; border-radius: 2px; }
@@ -50,14 +51,14 @@ main { min-width: 0; padding-bottom: calc(var(--tabs) + env(safe-area-inset-bott
 @media (min-width: 60rem) {
   :root { --tabs: 0rem; }
   .app { display: grid; grid-template-columns: 15.5rem minmax(0, 1fr); }
-  .side { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 1.6rem; height: 100dvh; padding: 1.6rem 1rem 1rem; background: var(--ink); color: var(--white); overflow-y: auto; }
+  .side { flex-direction: column; align-items: stretch; justify-content: flex-start; gap: 1.6rem; height: 100dvh; padding: 1.6rem 1rem 1rem; background: var(--ink); color: var(--white); overflow: hidden auto; }
   .wordmark { font-size: 3rem; color: var(--white); padding-left: .6rem; }
   .side :focus-visible { outline-color: var(--tape); }
   .top-actions { display: none; }
   nav { position: static; display: grid; grid-template-columns: 1fr; gap: .15rem; height: auto; padding: 0; }
-  nav a { display: flex; align-items: center; gap: .7rem; min-height: 2.9rem; padding: 0 .6rem; border-radius: 4px; font-size: 1.0625rem; color: var(--white); }
+  nav a { display: flex; place-content: center start; align-items: center; gap: .7rem; min-height: 2.9rem; padding: 0 .6rem; border-radius: 4px; font-size: 1.0625rem; color: var(--white); }
   nav a:hover { background: rgb(255 255 255 / .1); }
-  .side-past { display: grid; gap: .7rem; align-content: start; padding: 0 .6rem; }
+  .side-past { display: grid; grid-template-columns: minmax(0, 1fr); gap: .7rem; align-content: start; padding: 0 .6rem; }
   .side-past h2 { font-size: 1.35rem; margin-top: .6rem; }
   .side-past .button { background: transparent; border-color: #7f8db0; color: var(--white); }
   .side-past .button:hover { background: var(--white); color: var(--ink); }
@@ -106,6 +107,7 @@ main { min-width: 0; padding-bottom: calc(var(--tabs) + env(safe-area-inset-bott
 .welcome { display: grid; gap: 2.2rem; padding: 1.2rem 0 2rem; }
 .welcome-top { display: grid; gap: 1rem; justify-items: start; padding: 0 var(--gutter); }
 .welcome h1 { max-width: 10.5ch; }
+@media (min-width: 60rem) { .welcome { padding-top: 2.4rem; } .welcome h1 { max-width: 16ch; } }
 .welcome .lead { max-width: 40ch; }
 .welcome .button.main { min-height: 3.4rem; padding: .6rem 1.5rem; font-size: 1.15rem; }
 .small-print { max-width: 46ch; font-size: .95rem; line-height: 1.4; }

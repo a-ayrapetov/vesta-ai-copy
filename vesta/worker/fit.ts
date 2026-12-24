@@ -128,6 +128,44 @@ const SHAPE_RULES: Record<BodyShape, Rule> = {
   },
 };
 
+/** The same shapes in men's cuts. */
+const MENS_SHAPE_RULES: Record<BodyShape, Rule> = {
+  inverted_triangle: {
+    favor: ["v-neck", "crew-neck", "straight-leg", "relaxed", "bootcut", "mid-rise"],
+    soften: ["skinny", "structured"],
+    goal: "balance your shoulders",
+    advice: ["Shirts and jackets: soft shoulders and a straight body. Skip the padding.", "Trousers: straight, relaxed or bootcut legs match the width up top."],
+  },
+  rectangle: {
+    favor: ["structured", "slim", "tapered", "straight-leg", "cropped"],
+    soften: ["relaxed", "longline"],
+    goal: "add shape at the shoulders",
+    advice: ["Shirts and jackets: structured shoulders, chest pockets and layers add shape up top. Trucker jackets and overshirts work well.", "Trousers: straight or lightly tapered legs keep the line clean."],
+  },
+  pear: {
+    favor: ["structured", "crew-neck", "straight-leg", "bootcut"],
+    soften: ["skinny", "tapered"],
+    goal: "bring the eye up to your shoulders",
+    advice: ["Shirts and jackets: structure at the shoulder, lighter colors and detail on top.", "Trousers: straight or bootcut legs in darker colors fall cleanly from the hip."],
+  },
+  apple: {
+    favor: ["v-neck", "structured", "straight-leg", "mid-rise", "longline"],
+    soften: ["skinny", "slim", "cropped"],
+    goal: "draw one long, straight line",
+    advice: ["Shirts and jackets: V necks and open layers draw a long line. Let shirts hang straight from the shoulder.", "Trousers: a mid rise and straight legs sit well and fall clean."],
+  },
+  hourglass: {
+    favor: ["fitted", "slim", "structured", "straight-leg"],
+    soften: ["relaxed"],
+    goal: "follow your shape",
+    advice: ["Shirts and jackets: darted shirts and tailored jackets follow your shape.", "Trousers: straight or slim legs with room at the thigh."],
+  },
+};
+const MENS_HEIGHT_ADVICE: Partial<Record<HeightBand, string[]>> = {
+  petite: ["Height: shorter jackets, trousers that just touch the shoe and one color from top to toe make a longer line."],
+  tall: ["Height: longer shirts and coats sit where they should. Tall ranges add length in the leg, sleeve and body."],
+};
+
 const HEIGHT_RULES: Partial<Record<HeightBand, Rule>> = {
   petite: {
     favor: ["petite-range", "cropped", "high-rise", "mini", "slim", "straight-leg", "fitted", "v-neck"],
@@ -179,8 +217,10 @@ const PREFERENCE_RULES: Partial<Record<FitPreference, Rule>> = {
 
 function activeRules(fit: FitContext): Rule[] {
   const rules: Rule[] = [];
-  if (fit.shape && SHAPE_RULES[fit.shape]) rules.push(SHAPE_RULES[fit.shape]);
-  if (fit.heightBand && HEIGHT_RULES[fit.heightBand]) rules.push(HEIGHT_RULES[fit.heightBand]!);
+  const mens = fit.audience === "masculine";
+  if (fit.shape) rules.push((mens ? MENS_SHAPE_RULES : SHAPE_RULES)[fit.shape]);
+  const height = fit.heightBand && HEIGHT_RULES[fit.heightBand];
+  if (height) rules.push(mens ? { ...height, advice: MENS_HEIGHT_ADVICE[fit.heightBand!]! } : height);
   if (fit.verticalProportion && PROPORTION_RULES[fit.verticalProportion]) {
     rules.push(PROPORTION_RULES[fit.verticalProportion]!);
   }

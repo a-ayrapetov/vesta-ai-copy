@@ -44,7 +44,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
       {photo && holding && <HoldUp photo={photo} item={items[0]} />}
       {photo && !holding && (
         picture ? <img className="worn" src={picture} alt={`You wearing ${items.map((i) => i.name).join(", ")}`} />
-        : !problem && <div className="dressing"><img src={photo} alt="Your photo" /><p role="status">Putting it on you. It takes about ten seconds.</p></div>
+        : !problem && <div className="dressing"><img src={photo} alt="Your photo" /><p role="status">Putting it on you. It takes about 15 seconds.</p></div>
       )}
       {problem && <p role="alert" className="problem">{problem}</p>}
       {picture && !holding && <p className="quiet">Made by AI. It shows the style and color, not your size.</p>}

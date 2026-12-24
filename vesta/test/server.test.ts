@@ -319,3 +319,23 @@ test("a very long message is read from the start instead of being refused", asyn
   const { browser } = await server({ ai: good() });
   expect((await (await browser()).say("jeans ".repeat(900))).status).toBe(200);
 });
+
+test("free mode reads 'nothing over $150' as a budget, not as a band", async () => {
+  const { browser, storeCalls } = await server();
+  const { data } = await (await browser()).say("70s rock for a guy, nothing over $150");
+  for (const call of storeCalls) {
+    expect(call.query).not.toMatch(/nothing|over/);
+    expect(call.filters.price.max).toBe(15_000);
+  }
+  for (const item of allItems(data)) expect(item.priceCents).toBeLessThanOrEqual(15_000);
+});
+
+test("fit advice for men's clothes never mentions dresses, skirts or peplums", async () => {
+  const { browser } = await server();
+  const bob = await browser();
+  for (const measurements of [{ bust: 100, waist: 92, hips: 100 }, { bust: 118, waist: 90, hips: 98 }, { bust: 95, waist: 85, hips: 112 }, { bust: 105, waist: 118, hips: 106 }, { bust: 105, waist: 74, hips: 105 }]) {
+    const { data } = await bob.send("PUT", "/api/fit", { audience: "masculine", heightCm: 190, measurements });
+    expect(data.advice.length, data.shapeLabel).toBeGreaterThan(1);
+    expect(data.advice.join(" "), data.shapeLabel).not.toMatch(/dress|skirt|peplum|wrap|A-line|curve/i);
+  }
+});

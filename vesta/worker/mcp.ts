@@ -89,7 +89,7 @@ Example: "I'm 170 cm, 92-74-102, women's" -> height_cm=170, bust_cm=92, waist_cm
       },
       async ({ bust_cm, waist_cm, hips_cm, height_cm, audience }) => {
         const shape = classifyShape(bodyMeasurementsSchema.parse({ bust: bust_cm, waist: waist_cm, hips: hips_cm }))!;
-        const fit = { shape, heightBand: heightBandFor(height_cm, audience) };
+        const fit = { audience, shape, heightBand: heightBandFor(height_cm, audience) };
         return text([`# ${SHAPE_LABELS[shape]}\n${SHAPE_SUMMARIES[shape]}`, fitGuidelines(fit).map((g) => `- ${g}`).join("\n"), rails(await railsForFit(fit, audience))].join("\n\n"));
       },
     );

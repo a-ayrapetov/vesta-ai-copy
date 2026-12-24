@@ -33,6 +33,8 @@ export type ProfileSource = (typeof PROFILE_SOURCES)[number];
 
 /** What retrieval and the mentor prompt need; a saved profile or a one-off chat mention. */
 export interface FitContext {
+  /** Whose clothes: the same shape gets different advice for men's and women's cuts. */
+  audience?: ProfileAudience;
   shape?: BodyShape | null;
   heightBand?: HeightBand | null;
   verticalProportion?: VerticalProportion | null;

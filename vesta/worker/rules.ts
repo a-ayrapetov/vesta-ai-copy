@@ -23,7 +23,7 @@ const FILLER = new Set(
   vibe vibes style styles styled clothes clothing clothe piece pieces item items stuff outfit outfits wear wearing garment garments apparel fashion fashionable wardrobe dressed attire gear fit fits
   men men's mens man male guy guys women women's womens woman female lady ladies girl girls boy boys masculine feminine
   today tonight tomorrow monday tuesday wednesday thursday friday saturday sunday weekend week month night evening morning day time event
-  under below less than max maximum budget cheap cheaper dollars bucks usd about around
+  under below over above nothing less than max maximum budget cheap cheaper dollars bucks usd about around
   garbage trash crap shit shitty bullshit suck sucks sucked awful terrible horrible bad worse worst wrong useless damn fuck fucking fucked hell hate dumb stupid ugly
   goes match matches matching pair pairs combine color colors colour colours good best great cool sexy photo picture image pic attached`.split(/\s+/),
 );
@@ -39,14 +39,14 @@ function topicWords(text: string): string[] {
   const words: string[] = text
     .toLowerCase()
     .replace(IDIOMS, " ")
-    .replace(/\$\s*\d+(\.\d+)?|\b\d+\s*(dollars|bucks|usd)\b|\b(under|below|max)\s*\d+/g, " ")
+    .replace(/\$\s*\d+(\.\d+)?|\b\d+\s*(dollars|bucks|usd)\b|\b(under|below|over|max)\s*\d+/g, " ")
     .replace(/’/g, "'")
     .match(/[a-z0-9][a-z0-9'&-]*/g) ?? ([] as string[]);
   return words.filter((w, i) => !FILLER.has(w) && w.length > 1 && words.indexOf(w) === i);
 }
 
 function maxPrice(text: string): number | undefined {
-  const m = text.match(/\b(?:under|below|less than|max(?:imum)?|up to|budget(?: of| is)?)\s*\$?\s*(\d{1,5})\b/i) ?? text.match(/\$\s*(\d{1,5})\s*(?:or less|max|budget)/i);
+  const m = text.match(/\b(?:under|below|less than|(?:nothing|not|no more|don\'t go) (?:over|above|than)|at most|max(?:imum)?|up to|budget(?: of| is)?)\s*\$?\s*(\d{1,5})\b/i) ?? text.match(/\$\s*(\d{1,5})\s*(?:or less|max|budget)/i);
   return m ? Number(m[1]) * 100 : undefined;
 }
 

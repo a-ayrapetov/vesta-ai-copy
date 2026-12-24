@@ -1,5 +1,7 @@
 # Vesta AI (Fashion Companion)
 
+> **The current app is in [`vesta/`](vesta/README.md).** It runs on Cloudflare. What is below is the earlier version, kept for reference.
+
 Local-first AI fashion companion: chat styling advice, DeepFashion image suggestions, affiliate catalog, in-app cart, and virtual try-on (Demo overlay by default; Live when hosted). **Online-only commerce** — no owned inventory.
 
 ## Features

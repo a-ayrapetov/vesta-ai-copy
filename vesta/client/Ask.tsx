@@ -40,8 +40,8 @@ export function Ask({ turns, draft, failed, onAsk }: { turns: ShownTurn[]; draft
           <h2>{turn.ask}</h2>
           {turn.photo && <img className="sent-photo" src={turn.photo} alt="The photo you sent" />}
           <p className="reply">{turn.reply}</p>
-          {turn.rails.map((rail) => <Rail key={rail.label} {...rail} />)}
           <WearLook turn={turn} />
+          {turn.rails.map((rail) => <Rail key={rail.label} {...rail} />)}
         </article>
       ))}
       {draft && (
