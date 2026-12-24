@@ -126,7 +126,7 @@ const PICK_SYSTEM = `You are Vesta, a stylist with real taste. Stores returned t
 - Best first within each group. The same thing from two stores: keep the better priced one. Aim for variety, not eight versions of one item.
 - "match" says how surely the product photo shows the right garment and color. Under 20% it does not belong, whatever the title says; from 20% to 50%, weigh it against the title. No number means nobody could look.
 - One group: up to 8 items. More groups: 3 or 4 in each, so there is a choice; fewer only when the rest are wrong, and none if all are.
-- Reply: at most two short sentences. Say what ties the look together, or what matters when choosing. If something they named is not there (a model number, a color, a budget), say so plainly; never mention anything else that is missing or weak. Do not list the items; they are on the screen. Do not tell them what they are wearing in the photo; they know. Never talk about titles, photos, matches, listings, searching, or what you left out. Ask no questions.
+- Reply: at most two short sentences. Say what ties the look together, or what matters when choosing. If something they named in their own words is not there (a model number, a color, a budget with a number), say so plainly; never mention anything else that is missing or weak. Never say "returns", "results", "options", "groups" or "categories". Do not list the items; they are on the screen. Do not tell them what they are wearing in the photo; they know. Never talk about titles, photos, matches, listings, searching, or what you left out. Ask no questions.
 ${VOICE}
 When there is a note about the shopper's photo, say in the reply what works on them and why, kindly and concretely ("Your legs are long, so ..."). No words about size, build, frame or figure.
 After a body photo, talk like a good tailor to a friend: name the two cuts that do most for them and say what each one does ("A mid rise and a longer top even out your legs and torso"). They can use that in any store. Never mention what they wear in the photo.
@@ -154,7 +154,7 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
   try {
     const plan = await ask<Plan>(env, {
       system: PLAN_SYSTEM,
-      text: `${situation(r)}\n\n${conversation(r)}`,
+      text: `${situation(r)}\n\n${conversation(r)}${r.photo ? "\n\nA photo is attached. photo_shows says what is in it, never none. With a person in it, photo_note is never empty." : ""}`,
       photo: r.photo,
       schema: PLAN_JSON,
       parse: (raw) => planSchema.safeParse(raw).data ?? null,
@@ -165,7 +165,7 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
       return { ...byRules, by: "rules" };
     }
     const seen = r.photo && plan.photo_note ? plan.photo_note : undefined;
-    return { ...(await shop(env, r, plan)), ...(seen ? { seen } : {}), ...(r.photo && SHOWS_PERSON.has(plan.photo_shows) ? { you: true } : {}) };
+    return { ...(r.photo && SHOWS_PERSON.has(plan.photo_shows) ? { you: true } : {}), ...(await shop(env, r, plan)), ...(seen ? { seen } : {}) };
   } catch (error) {
     if (!(error instanceof ShopError)) throw error;
     return { reply: "The stores are not answering right now, so I have nothing real to show you. Try again in a minute.", rails: [], by: "rules" };
@@ -215,10 +215,10 @@ async function shop(env: Env, r: Request, plan: Plan): Promise<Answer> {
   });
 
   // A fair share of the photos for every garment
-  const shopper = plan.photo_shows === "shopper" && r.photo ? { content_type: r.photo.contentType, base64: r.photo.base64 } : undefined;
+  const shopper = r.photo && !similar && !["body", "garment"].includes(plan.photo_shows) ? { content_type: r.photo.contentType, base64: r.photo.base64 } : undefined;
   const share = Math.floor((MAX_PHOTOS - (shopper ? 1 : 0)) / rails.length);
   const toSee = similar ? [] : rails.flatMap((rail) => rail.items.slice(0, share));
-  const looked = await look(env, toSee.map((item) => ({ image: item.image, shows: shows.get(item.id)! })), shopper);
+  const { products: looked, person } = await look(env, toSee.map((item) => ({ image: item.image, shows: shows.get(item.id)! })), shopper);
   const match = new Map(toSee.map((item, i) => [item.id, looked[i].match]));
   const worn = new Set(toSee.filter((_, i) => looked[i].worn).map((item) => item.id));
   for (const rail of rails) {
@@ -256,6 +256,7 @@ async function shop(env: Env, r: Request, plan: Plan): Promise<Answer> {
   }
   const full = chosen.filter((rail) => rail.items.length > 0).map((rail) => ({ ...rail, items: rail.items.map((item) => withFitNote(item, r.fit)) }));
   return {
+    ...(r.photo && (person || SHOWS_PERSON.has(plan.photo_shows)) ? { you: true } : {}),
     reply: [picked?.reply ?? (full.length ? "Here's what the stores have." : NOTHING), plan.question].filter(Boolean).join(" "),
     rails: [...closetRail, ...full],
     by: "ai",

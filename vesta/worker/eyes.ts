@@ -68,9 +68,10 @@ export interface Seen { match?: number; worn: boolean }
  * How surely each photo shows what it should, 0 to 1; no match where nobody could look.
  * With a photo of the shopper also: is it the very piece they have on? Measured on 2026-12-24:
  * a woman's own dress scored 0.97, other dresses up to 0.24, jeans much like hers up to 0.70.
+ * And is there a person in it at all? The planner overlooked that for 2 of 14 people.
  */
-export async function look(env: Env, looks: Look[], shopper?: Picture): Promise<Seen[]> {
-  const blind = looks.map((): Seen => ({ worn: false }));
+export async function look(env: Env, looks: Look[], shopper?: Picture): Promise<{ products: Seen[]; person: boolean }> {
+  const blind = { products: looks.map((): Seen => ({ worn: false })), person: false };
   if (!env.AI || looks.length === 0 || (await spentToday(env.DB)) >= (Number(env.AI_DOLLARS_PER_DAY) || 0)) return blind;
   const loaded = await Promise.all(looks.slice(0, MAX_PHOTOS - (shopper ? 1 : 0)).map((l) => loadPhoto(l.image, PHOTO_WIDTH)));
   const seen = loaded.flatMap((photo, at) => (photo ? [{ photo, at }] : []));
@@ -78,13 +79,13 @@ export async function look(env: Env, looks: Look[], shopper?: Picture): Promise<
   const last = seen.length + 1;
   const answers = await judge(env, `Product photos from online clothing stores, numbered in order from image 1.${shopper ? ` Image ${last} is a photo of the shopper.` : ""}`,
     [...seen.map((s) => s.photo), ...(shopper ? [shopper] : [])],
-    Object.fromEntries(seen.flatMap((s, i) => [
+    Object.fromEntries([...(shopper ? [["person", `Look only at image ${last}. Is it a photo of a person, with at least the upper body visible?`]] : []), ...seen.flatMap((s, i) => [
       [`i${i + 1}`, `Look only at image ${i + 1}. Is the item for sale ${looks[s.at].shows}?`],
       ...(shopper ? [[`w${i + 1}`, `Is the item for sale in image ${i + 1} the very same garment that the person in image ${last} is wearing: same color, same cut, same details?`]] : []),
-    ])));
-  const all = [...blind];
-  seen.forEach((s, i) => (all[s.at] = { match: answers?.[`i${i + 1}`], worn: (answers?.[`w${i + 1}`] ?? 0) >= 0.85 }));
-  return all;
+    ])]));
+  const products = [...blind.products];
+  seen.forEach((s, i) => (products[s.at] = { match: answers?.[`i${i + 1}`], worn: (answers?.[`w${i + 1}`] ?? 0) >= 0.85 }));
+  return { products, person: (answers?.person ?? 0) >= 0.5 };
 }
 
 /** Checks a photo and garments before anyone is dressed. Null when the check could not run: then nobody is. */

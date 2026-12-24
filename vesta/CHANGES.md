@@ -78,6 +78,7 @@ and more. Tests: "try it on" in `test/server.test.ts`, with the real scores.
 | Shoes squeezed in under a photo that ends at the thighs | No shoes when there are no feet |
 | "What fits me?" in swim shorts brought swim shorts | What someone wears in a body photo is not a wish |
 | A woman was offered the very dress she had on, and "wearing" it changed nothing. Telling the AI not to did not help | The eyes compare every product with her photo (her own dress 0.97, all others 0.70 and less) and drop it. A picture where nothing changed is made again |
+| For 2 of 14 people the planner overlooked that the photo was of them, so "See this look on me" asked for a photo again | The eyes say whether there is a person in it |
 | "Party" brought three rows of party dresses and no shoes; a birthday dinner brought jeans because she stood there in jeans | One row per garment; the occasion decides how dressed up it gets |
 | 5% of store photos are PNG and failed; one failed piece stopped the whole look | Both read; the rest of the look goes on |
 | "I'm 16" and then "something sexier" was played along with | Bolder instead: color, sparkle, shape |
@@ -90,7 +91,7 @@ it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 
 | Layer | What | Command |
 |---|---|---|
-| Server, 82 | The real server on a real local database: who gets in, walls between visitors, money, budget, photos, body photos, the try-on and its guards, the connector | `npm test` |
+| Server, 84 | The real server on a real local database: who gets in, walls between visitors, money, budget, photos, body photos, the try-on and its guards, the connector | `npm test` |
 | Shoppers, 200 | Written by Duet, played against the live site | `npm run shoppers` |
 | Screens, 30 steps | Every page at phone and computer size, by hand-run script | not in the repo |
 

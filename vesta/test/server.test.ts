@@ -566,3 +566,15 @@ test.each([
   expect((await (await browser()).send("POST", "/api/tryon", wear({ garments: names.map(garment) }))).status).toBe(status);
   expect(aiCalls.filter(isTryOn)).toHaveLength(pictures);
 });
+
+test("a photo of her is hers even when the planner overlooks it", async () => {
+  const { browser, aiCalls } = await server({ ai: good({ plan: { photo_shows: "none" }, eyes: (q) => (/very same garment/.test(q) ? 0.02 : 0.95) }) });
+  const { data } = await (await browser()).say("clean girl aesthetic", { photo: PHOTO });
+  expect(data.you).toBe(true);
+  expect(String(aiCalls.find(isPlan)!.input.messages[1].content.map?.((c: any) => c.text ?? "").join("") ?? aiCalls.find(isPlan)!.input.messages[1].content)).toMatch(/photo is attached/i);
+});
+
+test("a photo of a jacket is not taken for the shopper", async () => {
+  const { browser } = await server({ ai: good({ plan: { photo_shows: "garment" }, eyes: (q) => (/photo of a person/.test(q) ? 0.03 : /very same garment/.test(q) ? 0.02 : 0.95) }) });
+  expect((await (await browser()).say("what goes with this?", { photo: PHOTO })).data.you).toBeUndefined();
+});
