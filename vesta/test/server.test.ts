@@ -223,3 +223,14 @@ test("other assistants can use Vesta at /mcp with the key, and only with it", as
   expect(look.content[0].text).toContain("Black leather, cut close.");
   await client.close();
 });
+
+test("cheaper means cheaper: the stylist sees the old prices and can cap one garment alone", async () => {
+  const searches = [{ label: "Boots", query: "chelsea boots", looks: "boots", max_price_usd: 60 }, { label: "Jacket", query: "brown jacket", looks: "a brown jacket" }];
+  const { browser, aiCalls, storeCalls } = await server({ ai: good({ plan: { searches, max_price_usd: 150 } }) });
+  const anna = await browser();
+  const { data } = await anna.say("70s rock under $150");
+  expect(storeCalls.map((c) => c.filters.price.max)).toEqual([6_000, 15_000]);
+  await anna.say("cheaper boots", { chatId: data.chatId });
+  const first = allItems(data)[0];
+  expect(String(aiCalls.filter(isPlan)[1].input.messages[1].content)).toContain(`${first.name} $${first.priceCents / 100}`);
+});

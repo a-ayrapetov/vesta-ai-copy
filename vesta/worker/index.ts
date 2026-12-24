@@ -90,7 +90,7 @@ const chatSchema = z.object({
 });
 
 function pastFrom(turns: Turn[], history?: { role: string; content: string }[]): Past[] {
-  if (turns.length) return turns.map((t) => ({ ask: t.ask, reply: t.reply, seen: t.seen, shown: t.rails.flatMap((r) => r.items.map((i) => i.name)) }));
+  if (turns.length) return turns.map((t) => ({ ask: t.ask, reply: t.reply, seen: t.seen, shown: t.rails.flatMap((r) => r.items.map((i) => (i.priceCents ? `${i.name} $${i.priceCents / 100}` : i.name))) }));
   const past: Past[] = [];
   for (const m of history ?? []) {
     if (m.role === "user") past.push({ ask: m.content.slice(0, 2000), reply: "", shown: [] });
