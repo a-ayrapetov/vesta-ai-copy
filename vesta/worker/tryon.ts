@@ -28,8 +28,8 @@ const percent = z.number().min(0).max(100);
 const headSchema = z.object({ head: z.object({ left: percent, top: percent, right: percent, bottom: percent }).nullable(), feet: z.boolean().catch(true) });
 const SHOES = /\b(shoes?|boots?|booties|sneakers?|trainers?|heels?|pumps?|sandals?|loafers?|oxfords?|brogues?|derbys?|derbies|mules?|slides?|clogs?|flats|slippers?|moccasins?|flip.?flops?|high.?tops?|low.?tops?)\b/i;
 
-/** Where the head is, in pixels, with some room around it (null when it can't be seen), and whether the feet are in the photo. */
-async function readPerson(env: Env, photo: Photo, p: Picture): Promise<{ head: Box | null; feet: boolean }> {
+/** Where the head is, in pixels, with some room around it (null when it can't be seen), and whether the feet are in the photo. Null when nobody could look. */
+async function readPerson(env: Env, photo: Photo, p: Picture): Promise<{ head: Box | null; feet: boolean } | null> {
   const found = await ask(env, {
     system: "You find the head of the person in a photo: hair, face and chin, without neck and shoulders. Give its edges in percent of the photo's width (left, right) and height (top, bottom), measured from the top left corner. Use null when no head is visible. Also say whether both the ankles and the feet are inside the photo.",
     text: "Where is the head, and are the feet in the photo?",
@@ -38,7 +38,8 @@ async function readPerson(env: Env, photo: Photo, p: Picture): Promise<{ head: B
     parse: (raw) => headSchema.safeParse(raw).data ?? null,
     maxTokens: 100,
   });
-  const feet = found?.feet ?? true, h = found?.head;
+  if (!found) return null;
+  const { feet, head: h } = found;
   if (!h || h.right - h.left < 2 || h.bottom - h.top < 2) return { head: null, feet };
   const x = ((h.left + h.right) / 200) * p.width, y = ((h.top + h.bottom) / 200) * p.height;
   const half = Math.max(((h.right - h.left) / 100) * p.width, ((h.bottom - h.top) / 100) * p.height) * 0.8;
@@ -47,8 +48,8 @@ async function readPerson(env: Env, photo: Photo, p: Picture): Promise<{ head: B
 }
 
 /** How the four pictures are laid out, and the words that tell the model what is in them. */
-export function arrange(person: Picture, head: Box | null, garments: { name: string; picture: Picture }[]): { pictures: Picture[]; prompt: string } {
-  const pictures = [within(person, SMALL), ...(head ? [within(person, SMALL, head)] : [])];
+export function arrange(person: Picture, head: Box, garments: { name: string; picture: Picture }[]): { pictures: Picture[]; prompt: string } {
+  const pictures = [within(person, SMALL), within(person, SMALL, head)];
   const each = Math.ceil(garments.length / (PICTURES - pictures.length));
   const words: string[] = [];
   for (let i = 0; i < garments.length; i += each) {
@@ -59,9 +60,7 @@ export function arrange(person: Picture, head: Box | null, garments: { name: str
   }
   return {
     pictures,
-    prompt: `Edit image 0, a photo of a person.${head ? " Image 1 is a close-up of the same person's face." : ""} Change only the clothes: dress the person in ${words.join("; ")}. Take only the named piece from each of those pictures, never the people in them. Pieces that replace something the person wears take its place; open jackets, cardigans and overshirts go over the top. ${
-      head ? "The face must be exactly the face in image 1: same eyes, nose, mouth, skin and age, no makeup added, no beautifying." : "Keep the face and anything in front of it as in image 0."
-    } The body stays exactly as wide and as tall as in image 0, never slimmer. Keep the hair, pose, arms, hands, camera angle and background of image 0, and end the picture where image 0 ends: nothing below its lower edge is added. Realistic photo.`,
+    prompt: `Edit image 0, a photo of a person. Image 1 is a close-up of the same person's head. Change only the clothes: dress the person in ${words.join("; ")}. Take only the named piece from each of those pictures, never the people in them. Pieces that replace something the person wears take its place; open jackets, cardigans and overshirts go over the top. The face must be exactly the face in image 1: same eyes, nose, mouth, skin and age, no makeup added, no beautifying; anything in front of it, like a phone, stays. The body stays exactly as wide and as tall as in image 0, never slimmer. Keep the hair, pose, arms, hands, camera angle and background of image 0, and end the picture where image 0 ends: nothing below its lower edge is added. Realistic photo.`,
   };
 }
 
@@ -69,31 +68,39 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
   if (!env.AI || (await spentToday(env.DB)) >= (Number(env.AI_DOLLARS_PER_DAY) || 0) * SHARE_OF_LIMIT) {
     throw new HttpError(503, "Trying on is used up for today. It's back tomorrow.");
   }
-  if (photo.contentType !== "image/jpeg") throw new HttpError(400, "Send the photo as a JPEG.");
   let person: Picture;
   try {
     person = open(photo.bytes);
   } catch {
     throw new HttpError(400, "That photo can't be opened. Try another one.");
   }
-  const clothes = await Promise.all(garments.map((g) => loadPhoto(g.image, SMALL, SMALL)));
-  if (clothes.some((c) => c?.content_type !== "image/jpeg")) throw new HttpError(502, "The store's picture didn't load. Try another piece.");
+  const loaded = await Promise.all(garments.map(async (g) => {
+    const photo = await loadPhoto(g.image, SMALL, SMALL);
+    try {
+      return photo && { name: g.name.slice(0, 90), photo, picture: open(Uint8Array.from(atob(photo.base64), (c) => c.charCodeAt(0))) };
+    } catch {
+      return null; // a kind of picture that can't be opened; the rest of the look goes on
+    }
+  }));
+  const clothes = loaded.filter((c) => c !== null);
+  if (clothes.length === 0) throw new HttpError(502, "The store's picture didn't load. Try another piece.");
 
-  const [found, { head, feet }] = await Promise.all([
-    inspect(env, { content_type: photo.contentType, base64: photo.base64 }, clothes.map((c) => c!)),
+  const [found, body] = await Promise.all([
+    inspect(env, { content_type: photo.contentType, base64: photo.base64 }, clothes.map((c) => c.photo)),
     readPerson(env, photo, person),
   ]);
-  if (!found) throw new HttpError(503, "Trying on isn't working right now. Try again in a minute.");
+  if (!found || !body) throw new HttpError(503, "Trying on isn't working right now. Try again in a minute.");
   if (found.person < 0.5) throw new HttpError(422, "I need a photo with one person in it, from the knees up or more.");
   // Measured on 2026-12-24: grown women and men get 0.95 and more, photos of children and teenagers up to 0.73
+  // Without the head to go by, the model makes up a different person
+  if (!body.head) throw new HttpError(422, "Your head isn't in this photo, so the picture wouldn't be you. Use one with all of you in it. Here's your look, laid out meanwhile.");
   if (found.adult < 0.9 || found.minor > 0.1) throw new HttpError(422, "I only make these pictures when the photo clearly shows an adult. Here's your look, laid out instead.");
   if (found.bare.some((p) => p >= 0.5)) throw new HttpError(422, "I don't put underwear, swimwear or see-through clothes on photos.");
 
-  const all = garments.map((g, i) => ({ name: g.name.slice(0, 90), picture: open(Uint8Array.from(atob(clothes[i]!.base64), (c) => c.charCodeAt(0))) }));
   // With shoes in the order, a photo that ends at the thighs would get tiny legs squeezed in
-  const visible = feet ? all : all.filter((g) => !SHOES.test(g.name));
+  const visible = body.feet ? clothes : clothes.filter((g) => !SHOES.test(g.name));
   if (visible.length === 0) throw new HttpError(422, "For shoes I need a photo with your feet in it.");
-  const { pictures, prompt } = arrange(person, head, visible);
+  const { pictures, prompt } = arrange(person, body.head, visible);
   // The photo's own shape, at about a megapixel, in steps of 16 as the model wants
   const k = Math.sqrt(1_000_000 / (person.width * person.height));
   const side = (n: number) => Math.min(1920, Math.max(256, Math.floor((n * k) / 16) * 16));
@@ -118,7 +125,7 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
     throw new HttpError(503, "The picture didn't work out this time. Try again, or use another photo.");
   }
   await addSpend(env.DB, DOLLARS);
-  console.log(JSON.stringify({ ai: MODEL, garments: garments.length, face: Boolean(head), ms: Date.now() - started }));
+  console.log(JSON.stringify({ ai: MODEL, garments: visible.length, ms: Date.now() - started }));
   const bytes = Uint8Array.from(atob(image), (c) => c.charCodeAt(0));
   return new Response(bytes, { headers: { "content-type": bytes[0] === 0x89 ? "image/png" : "image/jpeg", "cache-control": "no-store" } });
 }

@@ -1,4 +1,6 @@
 import { Client } from "@modelcontextprotocol/client";
+import { encode as encodePng } from "fast-png";
+import { open } from "../worker/pictures";
 import { afterAll, afterEach, expect, test, vi } from "vitest";
 import { isEyes, isPlan, isTryOn, KEY, offered, PHOTO, plan, says, sees, server, SITE, stopServer, type AiCall } from "./helpers";
 
@@ -280,12 +282,33 @@ test("no shoes are drawn on a photo that ends above the feet", async () => {
   expect(prompt).not.toContain("sneakers");
 });
 
-test("a photo where no face can be found is still dressed", async () => {
+// 6 of 120 real store photos come as PNG, whatever the request says (measured 2026-12-24)
+test.each([
+  ["see-through", { width: 2, height: 1, channels: 4, data: new Uint8Array([255, 0, 0, 255, 0, 0, 0, 0]) }, [255, 0, 0, 255, 255, 255, 255, 255]],
+  ["plain", { width: 2, height: 1, channels: 3, data: new Uint8Array([255, 0, 0, 9, 8, 7]) }, [255, 0, 0, 255, 9, 8, 7, 255]],
+  ["grey", { width: 2, height: 1, channels: 1, data: new Uint8Array([10, 200]) }, [10, 10, 10, 255, 200, 200, 200, 255]],
+])("a %s PNG opens, with white behind it", (_what, png, pixels) => {
+  expect(Array.from(open(encodePng(png as any)).data)).toEqual(pixels);
+});
+
+test("one store photo that won't load does not cost her the whole look", async () => {
+  let n = 0;
+  const { browser, aiCalls } = await server({ ai: dresser(), image: () => (n++ === 1 ? new Response("gone", { status: 404 }) : new Response(encodePng({ width: 30, height: 40, channels: 3, data: new Uint8Array(3600).fill(90) }) as Uint8Array<ArrayBuffer>, { headers: { "content-type": "image/png" } })) });
+  const answer = await (await browser()).send("POST", "/api/tryon", wear({ garments: ["White top", "Lost cardigan", "Blue jeans"].map(garment) }));
+  expect(answer.status).toBe(200);
+  const prompt = (await sentForm(aiCalls.find(isTryOn)!)).get("prompt");
+  expect(prompt).toContain("White top");
+  expect(prompt).toContain("Blue jeans");
+  expect(prompt).not.toContain("Lost cardigan");
+});
+
+// Seen live on 2026-12-24: a shirtless photo that ended at the neck came back as a completely different man
+test("no head in the photo, no picture: it would be somebody else", async () => {
   const { browser, aiCalls } = await server({ ai: dresser({}, null) });
-  expect((await (await browser()).send("POST", "/api/tryon", wear())).status).toBe(200);
-  const form = await sentForm(aiCalls.find(isTryOn)!);
-  expect([0, 1, 2].map((i) => form.has(`input_image_${i}`))).toEqual([true, true, false]);
-  expect(form.get("prompt")).not.toMatch(/close-up/);
+  const answer = await (await browser()).send("POST", "/api/tryon", wear());
+  expect(answer.status).toBe(422);
+  expect(answer.data.message).toMatch(/head/);
+  expect(aiCalls.some(isTryOn)).toBe(false);
 });
 
 // Real scores from clef-2, 2026-12-24: photos in kids' and teen listings got up to 0.73 for "adult", grown women 0.95 and more

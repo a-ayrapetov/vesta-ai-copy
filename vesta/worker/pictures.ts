@@ -1,10 +1,27 @@
 /** The little photo editing the server needs: cut a piece out, make it smaller, put two side by side. */
+import { convertIndexedToRgb, decode as decodePng } from "fast-png";
 import { decode, encode } from "jpeg-js";
 
 export interface Picture { width: number; height: number; data: Uint8Array }
 export interface Box { left: number; top: number; right: number; bottom: number }
 
-export const open = (jpeg: Uint8Array): Picture => decode(jpeg, { useTArray: true, maxResolutionInMP: 16, maxMemoryUsageInMB: 100 });
+/** Opens a JPEG or a PNG. See-through parts of a PNG become white. */
+export function open(file: Uint8Array): Picture {
+  if (file[0] !== 0x89) return decode(file, { useTArray: true, maxResolutionInMP: 16, maxMemoryUsageInMB: 100 });
+  // The size stands in the first bytes; a small file can claim to be a giant picture
+  const size = new DataView(file.buffer, file.byteOffset);
+  if (size.getUint32(16) * size.getUint32(20) > 16_000_000) throw new Error("picture too large");
+  const png = decodePng(file);
+  const { width, height } = png;
+  const from = png.palette ? convertIndexedToRgb(png) : png.data;
+  const channels = png.palette ? png.palette[0].length : png.channels, deep = !png.palette && png.depth === 16 ? 257 : 1;
+  const data = new Uint8Array(width * height * 4).fill(255);
+  for (let i = 0; i < width * height; i++) {
+    const at = i * channels, clear = channels % 2 === 0 ? from[at + channels - 1] / deep / 255 : 1;
+    for (let c = 0; c < 3; c++) data[i * 4 + c] = Math.round((from[at + (channels < 3 ? 0 : c)] / deep) * clear + 255 * (1 - clear));
+  }
+  return { width, height, data };
+}
 export const save = (p: Picture): Uint8Array<ArrayBuffer> => new Uint8Array(encode(p, 92).data);
 
 /** The part of a picture inside `box` (in pixels), drawn at the given size. */
