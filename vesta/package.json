@@ -9,7 +9,7 @@
     "dev": "npm run build && wrangler d1 migrations apply vesta --local && wrangler dev",
     "check": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "deploy": "npm run build && wrangler d1 migrations apply vesta --remote && wrangler deploy"
+    "deploy": "node scripts/deploy.mjs"
   },
   "dependencies": {
     "@fontsource-variable/sofia-sans": "^5.3.1",

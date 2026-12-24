@@ -5,3 +5,7 @@ dist
 client/public/vendor
 *.log
 wrangler.local.jsonc
+.site-key
+.secrets.tmp.json
+Link.txt
+install.log
