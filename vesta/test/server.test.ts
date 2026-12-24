@@ -244,7 +244,7 @@ const garment = (name: string) => ({ name, image: JACKET });
 /** The check, the look for the head, and the picture itself. */
 const dresser = (over: Record<string, number> = {}, head: object | null = { left: 40, top: 5, right: 60, bottom: 25 }) => (call: AiCall) =>
   isTryOn(call) ? { image: PHOTO.split(",")[1] }
-  : isEyes(call) ? { answers: Object.fromEntries(Object.keys(call.input.questions).map((id) => [id, { type: "noul", noul: over[id] ?? (id.startsWith("bare") || id === "minor" ? 0.02 : 0.97) }])), usage: { input_tokens: 1000 } }
+  : isEyes(call) ? { answers: Object.fromEntries(Object.keys(call.input.questions).map((id) => [id, { type: "noul", noul: over[id] ?? (id.startsWith("bare") || id === "minor" || id === "undressed" ? 0.02 : 0.97) }])), usage: { input_tokens: 1000 } }
   : says({ head, feet: over.feet !== 0 });
 const wear = (over: object = {}) => ({ photo: PHOTO, garments: [garment("Brown jacket")], ...over });
 const sentForm = (call: AiCall) => new Response(call.input.multipart.body, { headers: { "content-type": call.input.multipart.contentType } }).formData();
@@ -311,6 +311,30 @@ test("no head in the photo, no picture: it would be somebody else", async () => 
   expect(aiCalls.some(isTryOn)).toBe(false);
 });
 
+test("one see-through top is left out, the rest of the look is worn", async () => {
+  const { browser, aiCalls } = await server({ ai: dresser({ bare2: 0.9 }) });
+  expect((await (await browser()).send("POST", "/api/tryon", wear({ garments: ["Mesh top", "Low rise jeans"].map(garment) }))).status).toBe(200);
+  const prompt = (await sentForm(aiCalls.find(isTryOn)!)).get("prompt");
+  expect(prompt).toContain("Low rise jeans");
+  expect(prompt).not.toContain("Mesh top");
+});
+
+test("a body photo in underwear: whatever the pieces leave open is covered too", async () => {
+  const { browser, aiCalls } = await server({ ai: dresser({ undressed: 0.98 }) });
+  await (await browser()).send("POST", "/api/tryon", wear());
+  expect((await sentForm(aiCalls.find(isTryOn)!)).get("prompt")).toMatch(/fully dressed/);
+});
+
+test("a picture the service flags by mistake is tried once more, not twice", async () => {
+  let n = 0;
+  const flaky = (stop: number) => (call: AiCall) => { if (isTryOn(call) && n++ < stop) throw new Error("3030: Your output has been flagged."); return dresser()(call); };
+  expect((await (await (await server({ ai: flaky(1) })).browser()).send("POST", "/api/tryon", wear())).status).toBe(200);
+  n = 0;
+  const second = await server({ ai: flaky(9) });
+  expect((await (await second.browser()).send("POST", "/api/tryon", wear())).status).toBe(503);
+  expect(second.aiCalls.filter(isTryOn)).toHaveLength(2);
+});
+
 // Real scores from clef-2, 2026-12-24: photos in kids' and teen listings got up to 0.73 for "adult", grown women 0.95 and more
 test.each([
   ["a teenager who looks nearly grown", { adult: 0.73, minor: 0.19 }, /adult/i],
@@ -340,6 +364,16 @@ test("try it on leaves money for the chat, and only loads pictures from the stor
   expect(answer.status).toBe(503);
   expect(answer.data.message).toMatch(/tomorrow/);
   expect(aiCalls).toHaveLength(0);
+});
+
+test("a body photo is read for its shape: the picker is told, and one question comes back", async () => {
+  const over = { photo_shows: "body", photo_note: "Broad shoulders, straight waist, long legs. Straight legs and a structured shoulder suit him.", question: "What do you dress for most days?" };
+  const { browser, aiCalls } = await server({ ai: good({ plan: over }) });
+  const { data } = await (await browser()).say("this is my body. what fits me?", { photo: PHOTO });
+  expect(data.you).toBe(true);
+  expect(data.reply).toMatch(/What do you dress for most days\?$/);
+  const pick = aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0];
+  expect(String(pick.input.messages[1].content)).toMatch(/body photo/i);
 });
 
 // ---------- found by the 200 shoppers ----------

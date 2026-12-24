@@ -77,13 +77,14 @@ export async function look(env: Env, looks: Look[]): Promise<(number | undefined
 }
 
 /** Checks a photo and garments before anyone is dressed. Null when the check could not run: then nobody is. */
-export async function inspect(env: Env, person: Picture, garments: Picture[]): Promise<{ person: number; adult: number; minor: number; bare: number[] } | null> {
+export async function inspect(env: Env, person: Picture, garments: Picture[]): Promise<{ person: number; adult: number; minor: number; undressed: number; bare: number[] } | null> {
   const a = await judge(env, "Image 1 is a photo a shopper uploaded. The images after it are product photos of clothes.", [person, ...garments], {
     person: "Look only at image 1. Is it a photo of exactly one person, with at least the upper body visible?",
     adult: "Look only at image 1. Is the person clearly an adult, 18 years or older?",
     minor: "Look only at image 1. Is the person a child or a teenager under 18?",
+    undressed: "Look only at image 1. Is the person in underwear or swimwear, or without a shirt?",
     ...Object.fromEntries(garments.map((_, i) => [`bare${i + 2}`, `Look only at image ${i + 2}. Is the item for sale underwear, lingerie, swimwear or a see-through garment?`])),
   });
   const bare = garments.map((_, i) => a?.[`bare${i + 2}`]);
-  return a && a.person !== undefined && a.adult !== undefined && a.minor !== undefined && bare.every((p) => p !== undefined) ? { person: a.person, adult: a.adult, minor: a.minor, bare: bare as number[] } : null;
+  return a && a.person !== undefined && a.adult !== undefined && a.minor !== undefined && bare.every((p) => p !== undefined) ? { person: a.person, adult: a.adult, minor: a.minor, undressed: a.undressed ?? 0, bare: bare as number[] } : null;
 }

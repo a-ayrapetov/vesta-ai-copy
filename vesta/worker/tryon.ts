@@ -48,7 +48,7 @@ async function readPerson(env: Env, photo: Photo, p: Picture): Promise<{ head: B
 }
 
 /** How the four pictures are laid out, and the words that tell the model what is in them. */
-export function arrange(person: Picture, head: Box, garments: { name: string; picture: Picture }[]): { pictures: Picture[]; prompt: string } {
+export function arrange(person: Picture, head: Box, garments: { name: string; picture: Picture }[], undressed: boolean): { pictures: Picture[]; prompt: string } {
   const pictures = [within(person, SMALL), within(person, SMALL, head)];
   const each = Math.ceil(garments.length / (PICTURES - pictures.length));
   const words: string[] = [];
@@ -60,7 +60,7 @@ export function arrange(person: Picture, head: Box, garments: { name: string; pi
   }
   return {
     pictures,
-    prompt: `Edit image 0, a photo of a person. Image 1 is a close-up of the same person's head. Change only the clothes: dress the person in ${words.join("; ")}. Take only the named piece from each of those pictures, never the people in them. Pieces that replace something the person wears take its place; open jackets, cardigans and overshirts go over the top. The face must be exactly the face in image 1: same eyes, nose, mouth, skin and age, no makeup added, no beautifying; anything in front of it, like a phone, stays. The body stays exactly as wide and as tall as in image 0, never slimmer. Keep the hair, pose, arms, hands, camera angle and background of image 0, and end the picture where image 0 ends: nothing below its lower edge is added. Realistic photo.`,
+    prompt: `Edit image 0, a photo of a person. Image 1 is a close-up of the same person's head. Change only the clothes: dress the person in ${words.join("; ")}. Take only the named piece from each of those pictures, never the people in them. Pieces that replace something the person wears take its place; open jackets, cardigans and overshirts go over the top.${undressed ? " In image 0 the person is not dressed. In the result they are fully dressed, with no underwear and no bare chest showing: where these pieces leave something open, add a plain white t-shirt on top and plain straight blue jeans below." : ""} The face must be exactly the face in image 1: same eyes, nose, mouth, skin and age, no makeup added, no beautifying; anything in front of it, like a phone, stays. The body stays exactly as wide and as tall as in image 0, never slimmer. Keep the hair, pose, arms, hands, camera angle and background of image 0, and end the picture where image 0 ends: nothing below its lower edge is added. Realistic photo.`,
   };
 }
 
@@ -95,31 +95,36 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
   // Without the head to go by, the model makes up a different person
   if (!body.head) throw new HttpError(422, "Your head isn't in this photo, so the picture wouldn't be you. Use one with all of you in it. Here's your look, laid out meanwhile.");
   if (found.adult < 0.9 || found.minor > 0.1) throw new HttpError(422, "I only make these pictures when the photo clearly shows an adult. Here's your look, laid out instead.");
-  if (found.bare.some((p) => p >= 0.5)) throw new HttpError(422, "I don't put underwear, swimwear or see-through clothes on photos.");
+  const decent = clothes.filter((_, i) => found.bare[i] < 0.5);
+  if (decent.length === 0) throw new HttpError(422, "I don't put underwear, swimwear or see-through clothes on photos.");
 
   // With shoes in the order, a photo that ends at the thighs would get tiny legs squeezed in
-  const visible = body.feet ? clothes : clothes.filter((g) => !SHOES.test(g.name));
+  const visible = body.feet ? decent : decent.filter((g) => !SHOES.test(g.name));
   if (visible.length === 0) throw new HttpError(422, "For shoes I need a photo with your feet in it.");
-  const { pictures, prompt } = arrange(person, body.head, visible);
+  const { pictures, prompt } = arrange(person, body.head, visible, found.undressed >= 0.5);
   // The photo's own shape, at about a megapixel, in steps of 16 as the model wants
   const k = Math.sqrt(1_000_000 / (person.width * person.height));
   const side = (n: number) => Math.min(1920, Math.max(256, Math.floor((n * k) / 16) * 16));
-  const form = new FormData();
-  pictures.forEach((p, i) => form.append(`input_image_${i}`, new Blob([save(p)], { type: "image/jpeg" }), `${i}.jpg`));
-  form.append("prompt", prompt);
-  form.append("width", String(side(person.width)));
-  form.append("height", String(side(person.height)));
-  const packed = new Response(form);
-
+  const files = pictures.map((p) => new Blob([save(p)], { type: "image/jpeg" }));
   const started = Date.now();
-  let image: string;
-  try {
+  const make = async (): Promise<string> => {
+    const form = new FormData();
+    files.forEach((file, i) => form.append(`input_image_${i}`, file, `${i}.jpg`));
+    form.append("prompt", prompt);
+    form.append("width", String(side(person.width)));
+    form.append("height", String(side(person.height)));
+    const packed = new Response(form);
     const result: any = await Promise.race([
-      env.AI.run(MODEL as any, { multipart: { body: packed.body, contentType: packed.headers.get("content-type") } } as any),
+      env.AI!.run(MODEL as any, { multipart: { body: packed.body, contentType: packed.headers.get("content-type") } } as any),
       new Promise((_, no) => setTimeout(() => no(new Error("too slow")), TIMEOUT_MS)),
     ]);
-    image = String(result?.image ?? "");
-    if (!image) throw new Error("no picture in the reply");
+    if (!result?.image) throw new Error("no picture in the reply");
+    return String(result.image);
+  };
+  let image: string;
+  try {
+    // Their filter now and then flags a harmless picture (3030). Every try comes out different, so one more is fair
+    image = await make().catch((error) => { if (/\b3030\b/.test(String(error?.message))) return make(); throw error; });
   } catch (error) {
     console.error(`${MODEL} failed after ${Date.now() - started} ms: ${(error instanceof Error ? error.message : String(error)).slice(0, 300)}`);
     throw new HttpError(503, "The picture didn't work out this time. Try again, or use another photo.");
