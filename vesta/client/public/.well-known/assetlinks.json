@@ -1,0 +1,1 @@
+[{ "relation": ["delegate_permission/common.handle_all_urls"], "target": { "namespace": "android_app", "package_name": "co.ayrapetov.vesta", "sha256_cert_fingerprints": ["D5:B2:D3:9D:BB:A1:BC:DD:E8:02:6D:B6:2C:3A:61:20:B4:A3:F8:12:77:44:86:62:5B:30:85:B5:30:68:55:54"] } }]

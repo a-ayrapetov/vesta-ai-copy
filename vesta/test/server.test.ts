@@ -893,3 +893,31 @@ test("a size in the question: the picker sees which sizes each item has", async 
   await anna.say("black leather jacket size XL");
   expect(pick()[0]).toMatch(/sizes: Small, Medium, Large, XL, XXL/);
 });
+
+// ---------- the app on a phone, 2026-12-25 ----------
+
+test.each(["/.well-known/assetlinks.json", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/apple-touch-icon.png"])("a phone reads %s without the password, or the app has no name and no icon", async (path) => {
+  const { browser } = await server();
+  expect((await (await browser(false)).send("GET", path)).status).toBe(200);
+});
+test.each(["/", "/index.html", "/vesta.apk", "/assets/index.js", "/icon.svg/../index.html", "/.well-known/other", "/ICON.svg"])("%s stays behind the password", async (path) => {
+  const { browser } = await server();
+  expect((await (await browser(false)).send("GET", path)).status).toBe(401);
+});
+test("whoever keeps using Vesta is never locked out: every visit starts the time again", async () => {
+  const { browser } = await server();
+  const anna = await browser();
+  const before = new Map(anna.jar);
+  const cookies = (await anna.send("GET", "/", undefined, { accept: "text/html" })).headers.getSetCookie();
+  expect(cookies).toHaveLength(2);
+  for (const c of cookies) expect(c).toMatch(/Max-Age=34560000; Secure$/); // 400 days, the longest a browser keeps one
+  expect(anna.jar, "the same place and the same closet").toEqual(before);
+  expect((await anna.send("GET", "/assets/index.js")).headers.getSetCookie()).toHaveLength(0);
+});
+test("a visit does not renew a place that was made up", async () => {
+  const { browser } = await server();
+  const anna = await browser();
+  anna.jar.set("vesta_id", "abc.def");
+  const cookies = (await anna.send("GET", "/", undefined, { accept: "text/html" })).headers.getSetCookie();
+  expect(cookies.some((c) => c.startsWith("vesta_id=abc.def"))).toBe(false);
+});

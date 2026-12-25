@@ -1,0 +1,28 @@
+// Vesta as an Android app: a window onto the site, full screen, run by the phone's own Chrome.
+// Changes to the site reach the app by themselves; a new package is needed only when something in this folder changes.
+plugins { id "com.android.application" version "8.13.2" }
+
+android {
+    namespace "co.ayrapetov.vesta"
+    compileSdk 36
+    defaultConfig {
+        applicationId "co.ayrapetov.vesta"
+        minSdk 26
+        targetSdk 36
+        versionCode 1 // one more for every package that goes out
+        versionName "1.0"
+    }
+    // The key is not in the repository. Without it the package is built unsigned
+    def key = System.getenv("VESTA_KEYSTORE")
+    if (key) signingConfigs {
+        vesta {
+            storeFile file(key)
+            storePassword System.getenv("VESTA_KEYSTORE_PASSWORD")
+            keyAlias "vesta"
+            keyPassword System.getenv("VESTA_KEYSTORE_PASSWORD")
+        }
+    }
+    buildTypes { release { minifyEnabled true; shrinkResources true; proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"); if (key) signingConfig signingConfigs.vesta } }
+}
+
+dependencies { implementation "com.google.androidbrowserhelper:androidbrowserhelper:2.8.0" }

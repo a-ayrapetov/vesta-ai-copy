@@ -7,8 +7,8 @@
 import type { Env } from "./env";
 import { HttpError } from "./env";
 
-const DAYS_90 = 60 * 60 * 24 * 90;
-const YEAR = 60 * 60 * 24 * 365;
+/** The longest a browser keeps a cookie. Every visit starts it again, so only someone away for over a year has to open the link anew. */
+const DAYS_400 = 60 * 60 * 24 * 400;
 const encoder = new TextEncoder();
 const hex = (bytes: ArrayBuffer | Uint8Array) => Array.from(new Uint8Array(bytes as ArrayBuffer), (b) => b.toString(16).padStart(2, "0")).join("");
 
@@ -46,6 +46,17 @@ const loginPage = (problem = "") => `<!doctype html><html lang="en"><head><meta 
 const page = (html: string, status: number) =>
   new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'" } });
 
+/** What a phone reads before anyone is in: the app's name, its icons, and which Android app may show this site. Nothing else. */
+export const OPEN_FILES = new Set(["/.well-known/assetlinks.json", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/apple-touch-icon.png"]);
+
+/** The same two cookies, with their time started again. Only for a visitor the lock has let in. */
+export async function renew(request: Request, env: Env, url: URL): Promise<string[]> {
+  const { vesta_gate: gate, vesta_id: place } = cookies(request);
+  if (!gate) return [];
+  const known = place && !(await visitor(request, env, url)).setCookie;
+  return [cookie("vesta_gate", gate, DAYS_400, url), ...(known ? [cookie("vesta_id", place, DAYS_400, url)] : [])];
+}
+
 /** Undefined when the visitor may pass; otherwise the answer to send. */
 export async function lock(request: Request, env: Env, url: URL): Promise<Response | undefined> {
   if (!env.SITE_KEY || !env.SESSION_SECRET) return page(loginPage("Not set up yet: the site has no password."), 503);
@@ -60,7 +71,7 @@ export async function lock(request: Request, env: Env, url: URL): Promise<Respon
     if (await same(given, env.SITE_KEY)) {
       if (url.pathname === "/mcp") return undefined; // apps send the key on every call
       const headers = new Headers({ location: `/${url.pathname.replace(/^[/\\]+/, "")}`, "cache-control": "no-store", "referrer-policy": "no-referrer" });
-      headers.append("set-cookie", cookie("vesta_gate", pass, DAYS_90, url));
+      headers.append("set-cookie", cookie("vesta_gate", pass, DAYS_400, url));
       // Their place is given here, not on the first request: a page's first requests go out side by side, and each would get its own
       const who = await visitor(request, env, url);
       if (who.setCookie) headers.append("set-cookie", who.setCookie);
@@ -81,5 +92,5 @@ export async function visitor(request: Request, env: Env, url: URL): Promise<Vis
   const [id, mark] = (cookies(request).vesta_id || "").split(".");
   if (id && mark && (await same(mark, await sign(env.SESSION_SECRET, id)))) return { owner: await sha256(id) };
   const fresh = hex(crypto.getRandomValues(new Uint8Array(24)));
-  return { owner: await sha256(fresh), setCookie: cookie("vesta_id", `${fresh}.${await sign(env.SESSION_SECRET, fresh)}`, YEAR, url) };
+  return { owner: await sha256(fresh), setCookie: cookie("vesta_id", `${fresh}.${await sign(env.SESSION_SECRET, fresh)}`, DAYS_400, url) };
 }

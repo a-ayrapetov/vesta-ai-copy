@@ -12,7 +12,7 @@ import { searchShops, ShopError } from "./shop";
 import { answer, withFitNote, type Past } from "./stylist";
 import { fromStore } from "./eyes";
 import { tryOn } from "./tryon";
-import { lock, sign, visitor } from "./visitor";
+import { lock, OPEN_FILES, renew, sign, visitor } from "./visitor";
 
 const MAX_BODY = 6 * 1024 * 1024;
 const MAX_PHOTO = 4 * 1024 * 1024;
@@ -273,10 +273,10 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, 
   }
 }
 
-function finish(response: Response, setCookie?: string): Response {
+function finish(response: Response, ...setCookies: (string | undefined)[]): Response {
   const out = new Response(response.body, response);
   for (const [name, value] of Object.entries(SAFETY)) if (!out.headers.has(name)) out.headers.set(name, value);
-  if (setCookie) out.headers.append("set-cookie", setCookie);
+  for (const c of setCookies) if (c) out.headers.append("set-cookie", c);
   return out;
 }
 
@@ -286,13 +286,17 @@ export default {
     try {
       // Says only that the site is up and which version answers; a deploy from anywhere can check itself with it
       if (url.pathname === "/api/health" && request.method === "GET") return finish(Response.json({ status: "ok", build: env.BUILD }, { headers: { "cache-control": "no-store" } }));
+      if (OPEN_FILES.has(url.pathname) && request.method === "GET") return finish(await env.ASSETS.fetch(request));
       const stop = await lock(request, env, url);
       if (stop) return finish(stop);
       if (url.pathname === "/mcp") {
         if (env.LIMITER && !(await env.LIMITER.limit({ key: `mcp:at:${await address(request, env)}` })).success) throw new HttpError(429, "Too many requests. Wait a minute.");
         return await mcp(env).fetch(request);
       }
-      if (!url.pathname.startsWith("/api/")) return finish(await env.ASSETS.fetch(request));
+      if (!url.pathname.startsWith("/api/")) {
+        const visit = (request.headers.get("accept") || "").includes("text/html"); // a page, not one of its files
+        return finish(await env.ASSETS.fetch(request), ...(visit ? await renew(request, env, url) : []));
+      }
 
       // Another website must not be able to act with this visitor's cookie
       const origin = request.headers.get("origin");

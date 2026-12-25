@@ -11,3 +11,9 @@ Link.txt
 install.log
 .lab/
 wrangler.lab.jsonc
+# Android build leftovers, and signing keys never
+android/build
+android/.gradle
+*.p12
+*.jks
+*key-password*

@@ -1,0 +1,12 @@
+<resources>
+    <color name="ink">#14213d</color>
+    <color name="chalk">#e9edf4</color>
+    <color name="tape">#ffd23f</color>
+    <string name="asset_statements" translatable="false">[{\"relation\": [\"delegate_permission/common.handle_all_urls\"], \"target\": {\"namespace\": \"web\", \"site\": \"https://vesta.aglitch.workers.dev\"}}]</string>
+    <style name="Launch" parent="@android:style/Theme.DeviceDefault.Light.NoActionBar">
+        <item name="android:windowBackground">@color/chalk</item>
+        <item name="android:statusBarColor">@color/chalk</item>
+        <item name="android:navigationBarColor">@color/ink</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
+</resources>
