@@ -1,6 +1,6 @@
 # Vesta AI: status and handoff
 
-Reader: Claude Duet, or any new Claude chat taking this over. Written 2026-12-25 14:10 New York by the Claude chat that built it.
+Reader: Claude Duet, or any new Claude chat taking this over. Written 2026-12-25 14:10 New York by the Claude chat that built it; updated 15:00 after the phone test described in `CHANGES.md` ("Used like a phone").
 Owner: Arkadiy Ayrapetov. No coding background. He directs, Claude does the work. Plain words, short answers, one step at a time.
 Usage rule for Duet, his words 2026-12-15: "every single job, period, inside Duet": go lighter on usage, only what is important and required, no extra reviews, rounds or fan-out unless he asks.
 
@@ -9,8 +9,8 @@ Usage rule for Duet, his words 2026-12-15: "every single job, period, inside Due
 | What | Where |
 |---|---|
 | Code, the one source | `github.com/a-ayrapetov/vesta-ai-copy`, branch `vesta-cloud`, folder `vesta/` |
-| Commit running live | `6f53ec0` (later commits change documents and the GitHub test job only) |
-| GitHub test job | `.github/workflows/ci.yml`: types, 128 tests and the build of `vesta/` on every push to `vesta-cloud`. Before 2026-12-25 it tested the old app in the top folder and failed on every push; those emails mean nothing |
+| Commit running live | `c5ce478` (later commits change documents only) |
+| GitHub test job | `.github/workflows/ci.yml`: types, 139 tests and the build of `vesta/` on every push to `vesta-cloud`. Before 2026-12-25 it tested the old app in the top folder and failed on every push; those emails mean nothing |
 | Every change, decision, test result, incident, open item | `vesta/CHANGES.md` |
 | How it works and how to deploy | `vesta/README.md` |
 | This file | `vesta/HANDOFF.md` |
@@ -24,7 +24,7 @@ His words, 2026-12-25: "I have not tested what you created. I have not read the 
 
 | Step | State |
 |---|---|
-| App built, deployed, reviewed | Done |
+| App built, deployed, reviewed | Done. Used end to end in a phone-sized browser on 2026-12-25; eight faults found and fixed |
 | Arkadiy opens the link on his phone and tests | Not done. This is the next step |
 | Arkadiy sends Anisa the link and the code | Not done. After his own test |
 | Permanent deploys without the laptop | Not done. Job for Duet, below |
@@ -57,7 +57,7 @@ A shopper opens a link on a phone, adds a photo of themselves, says what they wa
 | Without AI | When the day's money is used up, chat goes on by plain rules, English only | `worker/rules.ts` |
 | Connector | MCP server at `/mcp`, 3 read-only tools, same password as Bearer | `worker/mcp.ts` |
 | Screens | React, plain CSS | `client/` |
-| Tests | 128, real local database, AI and stores scripted from recorded replies | `test/` |
+| Tests | 139, real local database, AI and stores scripted from recorded replies | `test/` |
 
 One chat message: plan (DeepSeek) and photo check (clef-2) side by side, store searches, clef-2 looks at up to 32 product photos, DeepSeek picks. About 5 seconds, about 0.2 cents.
 One picture: photo checked (one adult, head visible), FLUX makes it, clef-2 compares it with the original (same person, same hair, not slimmer, clothes changed, not undressed). Wrong: made once more. Wrong twice: not shown, the look is laid out instead.
@@ -113,7 +113,7 @@ Never, in any way: rotate `SITE_KEY` or `SESSION_SECRET` (the first kills every 
 
 He has not done this yet. Give it to him one step at a time.
 1. On his phone, open the link in `Link.txt` (laptop: `C:\Users\arkad\Workbench\Projects\Code\Vesta\Link.txt`).
-2. Add a photo of himself, head in the picture. Dressed, or in boxers.
+2. Add a photo of himself, head to feet. Dressed, or in boxers. A selfie works too, but shows only the top half.
 3. Type what he wants, for example "this is my body, what fits me?"
 4. Press "See this look on me". About 6 seconds.
 5. Say "cheaper" or "in black".
@@ -122,6 +122,8 @@ He has not done this yet. Give it to him one step at a time.
 Tell him before he sends it: each phone and each browser is its own closet. The same link opened inside Instagram or WhatsApp is a new empty one. Use Chrome or Safari.
 
 ## Verified on 2026-12-25
+
+The newest checks, on commit `c5ce478`, are in `CHANGES.md` under "Used like a phone". The list below is from `6f53ec0`, earlier the same day.
 
 - 128 of 128 tests pass, also from a clean unzip of the code. `tsc` clean.
 - Live site, commit `6f53ec0`: with the link 200, without it 401, `/api/health` open.
@@ -132,9 +134,9 @@ Tell him before he sends it: each phone and each browser is its own closet. The 
 
 ## Not verified
 
-- Arkadiy himself, a real phone, a real phone photo. Every test photo came from a store listing.
+- Arkadiy himself, a real phone, a real phone photo. Every test photo came from a store listing or a stock photo site.
 - iPhone: HEIC photos, the site added to the home screen.
-- The 200 scripted shoppers were last run in full on 2026-12-24 (92% of answers fully right, 0 empty); a sample of 38 after the photo changes gave 91%. Not run after the 12-25 fixes. `npm run shoppers` costs about $1 of the day's AI money.
+- The 200 scripted shoppers were last run in full on 2026-12-24 (92% of answers fully right, 0 empty); a sample of 38 after the photo changes gave 91%. After the 12-25 fixes a sample of 40 gave 92%. `npm run shoppers` costs about $1 of the day's AI money.
 - Workers Builds, see the job above.
 
 ## Known limits

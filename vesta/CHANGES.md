@@ -122,6 +122,20 @@ The message said "back tomorrow", while the counter starts again at midnight UTC
 
 **"CI: All jobs have failed" on every push (12-25).** GitHub's test job was still the old app's: it tested the top folder (Postgres, the old server), never `vesta/`. 28 runs on this branch, 0 passed. The live app was never affected. *Fixed:* the job now checks `vesta/`: types, tests, build.
 
+**Used like a phone, before Arkadiy's own test (12-25, evening).** The live site in a phone-sized browser, with stock photos of eight adults made to look like phone photos (12 megapixels, stored sideways). Fixed, each server and measuring fix with a test that failed first; live as `c5ce478`:
+| Found | Now |
+|---|---|
+| A selfie came back as a whole person with a made-up slim body, called "This look on you" | Only what the photo has room for is worn, in the same framing, and a line says why. If the head in the finished picture is under 70% of its size in the photo, the camera moved back and it is made again; twice: not shown. Four selfies and half photos on the live site: all right |
+| The answer to a selfie talked about "your legs and torso". The sentence was copied from an example in the instructions | Example removed; the eyes say whether legs are in the photo, and if not, nobody mentions them, also later in the chat |
+| "See this look on me" was hidden behind the typing bar on a phone when the answer was long | It stands beside the photo. Checked at 384 x 740 and 360 x 640 |
+| A man in a navy suit was offered a navy blazer, navy trousers, a white shirt and brown shoes: 4 of 4 times | The planner's form asked for searches before it asked what is in the photo. The order is turned round. Afterwards 3 of 4 got another outfit; now and then one still comes close |
+| A reload threw the chat away, and a phone reloads by itself after the camera or a store page | The open chat comes back (kept for that tab only). The photo does not; it is asked for again |
+| "Size 11": "not confirmed", while the item page listed it | The picker sees the sizes when a size is named |
+| My fit read 52 inches around the hips of a slim man: his hands were counted | Hands are cut off like arms: 40 inches |
+| Russian was drawn with Bulgarian letters | Russian letters |
+
+Checked after it: 40 of the 200 shoppers (49 messages), 92% fully right, 97% of checks, 0 without AI: the same as before. 227 requests, 0 errors. The day's AI cost until then: $0.56.
+
 **A crash after every first message (12-24).** In new Chrome `scrollIntoView` returns a promise, and React took
 it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 
@@ -129,7 +143,7 @@ it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 
 | Layer | What | Command |
 |---|---|---|
-| Server and rules, 128 | The real server on a real local database: who gets in, walls between visitors, money, budget, photos, body photos, the try-on and its guards, the connector | `npm test` |
+| Server and rules, 139 | The real server on a real local database: who gets in, walls between visitors, money, budget, photos, body photos, the try-on and its guards, the connector | `npm test` |
 | Shoppers, 200 | Written by Duet, played against the live site | `npm run shoppers` |
 | Screens, 30 steps | Every page at phone and computer size, by hand-run script | not in the repo |
 
@@ -137,13 +151,16 @@ it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 
 | What | Matters when |
 |---|---|
+| "What suits me?" can still bring one piece close to what they have on | Now and then |
+| "See this look on me" after "What goes with it?" in the closet shows the new pieces only, not their own piece | Always; closet photos are not sent to the picture model yet |
+| HEIC photos (off by default on Samsung) are refused by Chrome with "Use a JPEG or PNG" | If he switched them on in the camera |
 | A visitor is one browser: the same link on a second phone, or in an app's built-in browser, is a new empty closet | Tell testers; a "move my things" code before a public launch |
 | The password is in the link, so it is in the Cloudflare log and in browser history | Before a public launch |
 | The yearly clean-up goes by last chat, not last visit; someone who only uses the closet loses pieces older than a year | Before a public launch |
 | Words for a garment still reach the picture model as written; a made-up request could try to give it orders. The finished picture is checked (bar 0.5) | Before a public launch: send only a name built by the app |
 | Bigger people can still come out a little slimmer in the picture; the text under it says it does not show size | Always. Worth testing every better image model that comes |
 | The age check is a guess from a photo. It is set strict, so a grown person with a covered or very young face is sometimes refused and gets the look laid out | Always |
-| Test photos came from store listings. No photo from a real phone of a real friend yet | Now: Arkadiy and Anisa are the first |
+| Test photos came from store listings and stock photo sites. No photo from a real phone of a real friend yet | Now: Arkadiy and Anisa are the first |
 | Store search has no account. Shopify says that is not for production, and the limit is shared | Before a public launch: free key in Shopify's Dev Dashboard, "Agents" |
 | Requests a minute for DeepSeek. The documented limit is 20 on the standard plan, 50 with prepaid AI Gateway credits; the backups cover the rest | More than about ten people chatting in the same minute |
 | Privacy policy, terms and Impressum. Drafts are in Duet's launch pack, for a lawyer | Before a public launch |
