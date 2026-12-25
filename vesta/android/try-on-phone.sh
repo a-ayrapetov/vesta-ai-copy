@@ -22,6 +22,7 @@ adb logcat -d | grep -iE "TWALauncher|OriginVerifier|digital_asset|DigitalAsset|
 ok=1
 says() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; ok=0; fi; }
 says "Vesta's page is on the screen" "grep -q 'private test' screens/ui.xml"
+says "the sign-in in the package reaches the site" "grep -q 'password is not right' screens/ui.xml"
 says "it fills the screen, no address bar" "grep -q 'private test' screens/ui.xml && ! grep -qE 'id/(url_bar|title_url_container|toolbar)\"' screens/ui.xml"
 says "shown by the app, not by a browser tab" "grep -qi 'customtab\|TrustedWeb' screens/activity.txt"
 adb shell input keyevent KEYCODE_HOME; sleep 2

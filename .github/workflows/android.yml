@@ -4,7 +4,7 @@ name: Android app
 # without Chrome's address bar. No password is used, so what it shows is the password page.
 on:
   push:
-    branches: [vesta-cloud]
+    branches: [phone-test]
     paths: [vesta/client/public/vesta.apk, .github/workflows/android.yml]
   workflow_dispatch:
 
