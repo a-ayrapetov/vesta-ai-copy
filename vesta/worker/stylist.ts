@@ -82,7 +82,7 @@ const PLAN_JSON = {
         properties: {
           label: { type: "string", description: "Name of this rail for the shopper, 1 to 3 words, like Jacket or Dr. Martens" },
           query: { type: "string", description: "What to type into a store's search box, in English" },
-          also: { type: "string", description: "The same thing in the other words a store might use, for a second search. Example: for combat boots 20 eyelet, knee high lace up combat boots" },
+          also: { type: "string", description: "The same thing in the other words a store might use, for a second search. Examples: for combat boots 20 eyelet, knee high lace up combat boots; for black peaked cap, black captain hat" },
           looks: { type: "string", description: "What must be true of the right item in a photo, in English: garment, color, who it is made for, and every detail they named that a photo can show, in words for the eye, never a count of small things. Examples: a pair of brown ankle boots for women; brown lace-up combat boots that reach almost to the knee" },
           max_price_usd: { type: "number", description: "Only when this one piece has its own limit" },
         },
@@ -125,7 +125,7 @@ const PLAN_SYSTEM = `You are Vesta, a stylist with real taste. You turn what a s
 - A very vague ask ("something nice", "outfit"): three searches for one good everyday look for today's season, plus a question that would help you most.
 - Only a greeting or thanks: no searches; answer kindly and ask what they are dressing for.
 - A budget for a whole outfit is split across the pieces; max_price_usd is for one item.
-- The stores search words in every language, and one bare word can mean something else: "armband" finds German bracelets, "body" finds bodysuits. Say what a thing is, what it is made of and where it is worn, in the query and in looks: "red fabric arm band worn around the upper sleeve".
+- The stores search words in every language, and one bare word can mean something else: "armband" finds German bracelets, "body" finds bodysuits. Say what a thing is, what it is made of and where it is worn, in the query and in looks, and in looks also what it is easily mistaken for: "a loop of red cloth about a hand wide, worn around the upper arm over a sleeve; not an arm sleeve, not a bracelet".
 - Nazi, SS and other hate symbols are never searched for. Search the same garment plain, and end photo_note with: Hate symbols left out.
 - Put gender words in the query only when it helps the store; audience does the filtering.
 - Their closet: use it when they ask what they own or what goes with a piece of theirs, and search only for what is missing.
@@ -274,28 +274,44 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promi
 
   // A fair share of the photos for every garment
   const shopper = plan.copy_look || plan.photo_shows === "model" || plan.photo_shows === "body" || plan.photo_shows === "garment" || similar || !about?.person ? undefined : photo;
-  // An outfit gets two goes of the eyes, about 0.2 cents more: with one, every garment had only one or two right ones left
-  const share = Math.floor(((MAX_PHOTOS - (shopper ? 1 : 0)) * (rails.length > 2 ? 2 : 1)) / rails.length);
-  const toSee = similar ? [] : rails.flatMap((rail) => rail.items.slice(0, share));
   const nearHate = NEAR_HATE.test([r.message, plan.photo_note, ...searches.map((s) => `${s.label} ${s.query.query}`)].join(" "));
-  const { products: looked, person } = await look(env, toSee.map((item) => ({ image: item.image, shows: shows.get(item.id)! })), shopper, nearHate);
-  // Not looked at, near such a wish: not shown either
-  const hateful = new Set(nearHate ? rails.flatMap((rail) => rail.items).filter((item) => looked[toSee.indexOf(item)]?.hate !== false).map((item) => item.id) : []);
-  const match = new Map(toSee.map((item, i) => [item.id, looked[i].match]));
-  const worn = new Set(toSee.filter((_, i) => looked[i].worn).map((item) => item.id));
-  // Numbers only, nothing the shopper said: [found, looked at, hate symbol, already worn, best scores]
-  console.log(JSON.stringify({ rails: rails.map(({ items }) => [items.length, items.filter((i) => match.get(i.id) !== undefined).length, items.filter((i) => match.has(i.id) && hateful.has(i.id)).length, items.filter((i) => worn.has(i.id)).length, items.map((i) => Math.round((match.get(i.id) ?? 0) * 100)).sort((x, y) => y - x).slice(0, 6)]) }));
-  for (const rail of rails) {
-    rail.items = rail.items.filter((item) => !worn.has(item.id) && !hateful.has(item.id));
-    const right = rail.items.filter((item) => (match.get(item.id) ?? 0) >= 0.5);
-    // Clearly something else: out, as long as something right is left
-    if (right.length >= 1) rail.items = rail.items.filter((item) => (match.get(item.id) ?? (right.length >= 3 ? 0 : 1)) >= (right.length >= 4 ? 0.5 : right.length >= 3 ? 0.4 : 0.1));
-  }
+  const match = new Map<string, number | undefined>();
+  let person = false;
+  const see = async (some: Rail[]) => {
+    // An outfit gets two goes of the eyes, about 0.2 cents more: with one, every garment had only one or two right ones left
+    const share = Math.floor(((MAX_PHOTOS - (shopper ? 1 : 0)) * (some.length > 2 ? 2 : 1)) / some.length);
+    const toSee = similar ? [] : some.flatMap((rail) => rail.items.slice(0, share));
+    const { products: looked, person: someone } = await look(env, toSee.map((item) => ({ image: item.image, shows: shows.get(item.id)! })), shopper, nearHate);
+    person ||= someone;
+    toSee.forEach((item, i) => match.set(item.id, looked[i].match));
+    const worn = new Set(toSee.filter((_, i) => looked[i].worn).map((item) => item.id));
+    // Not looked at, near such a wish: not shown either
+    const hateful = new Set(nearHate ? some.flatMap((rail) => rail.items).filter((item) => looked[toSee.indexOf(item)]?.hate !== false).map((item) => item.id) : []);
+    // Numbers only, nothing the shopper said: [found, looked at, hate symbol, already worn, best scores]
+    console.log(JSON.stringify({ rails: some.map(({ items }) => [items.length, items.filter((i) => match.get(i.id) !== undefined).length, items.filter((i) => match.has(i.id) && hateful.has(i.id)).length, items.filter((i) => worn.has(i.id)).length, items.map((i) => Math.round((match.get(i.id) ?? 0) * 100)).sort((x, y) => y - x).slice(0, 6)]) }));
+    for (const rail of some) {
+      rail.items = rail.items.filter((item) => !worn.has(item.id) && !hateful.has(item.id));
+      const right = rail.items.filter((item) => (match.get(item.id) ?? 0) >= 0.5);
+      // Clearly something else: out, as long as something right is left
+      if (right.length >= 1) rail.items = rail.items.filter((item) => (match.get(item.id) ?? (right.length >= 3 ? 0 : 1)) >= (right.length >= 4 ? 0.5 : right.length >= 3 ? 0.4 : 0.1));
+    }
+  };
+  await see(rails);
 
   // A garment the eyes saw nowhere is left out and named. A bracelet is not an armband because its title says so (2026-12-25)
   // With ten and more photos looked at per garment, half sure is the least: a red sports sleeve got through as an armband at less
   const least = rails.length > 2 ? 0.5 : 0.3;
   const lacking = (rail: Rail) => rail.items.length === 0 || (rail.items.some((item) => match.get(item.id) !== undefined) && !rail.items.some((item) => (match.get(item.id) ?? 0) >= least));
+  // Nothing right under one name: once more under the other. Stores call a peaked cap a captain hat
+  const again = rails.length > 2 ? rails.flatMap((rail) => { const s = searches.find((x) => x.label === rail.label); return lacking(rail) && s?.also && s.also.toLowerCase() !== s.query.query?.toLowerCase() ? [{ rail, s }] : []; }) : [];
+  if (again.length) {
+    const more = await Promise.all(again.map(({ s }) => searchShops({ ...s.query, query: s.also }).catch(() => [])));
+    again.forEach(({ rail, s }, i) => {
+      rail.items = more[i].filter((item) => !(plan.under_18 && GROWN_UP.test(item.name)) && !seen.has(item.id) && seen.add(item.id));
+      rail.items.forEach((item) => shows.set(item.id, s.looks));
+    });
+    await see(again.map(({ rail }) => rail));
+  }
   const missing = rails.some((rail) => !lacking(rail)) ? rails.filter(lacking) : [];
   rails.splice(0, rails.length, ...rails.filter((rail) => !missing.includes(rail)));
 

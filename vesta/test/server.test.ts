@@ -1094,3 +1094,23 @@ test("in an outfit a garment the eyes were unsure of everywhere counts as not fo
   expect(data.rails.map((r: any) => r.label)).not.toContain("Armband");
   expect(String(aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0].input.messages[1].content)).toMatch(/Not found in the stores: Armband/);
 });
+
+test("a piece of an outfit that nobody finds is looked for once more in the other words", async () => {
+  const searches = [{ label: "Dress", query: "black dress", also: "little black dress", looks: "a black dress" }, { label: "Shoes", query: "black shoes", also: "black pumps", looks: "black shoes" }, { label: "Cap", query: "black peaked cap", also: "black captain hat", looks: "a black cap" }];
+  let other = false; // the second wording has been asked for
+  const store = (c: any) => { other ||= /captain hat/.test(c.query); return byQuery(c); };
+  const { browser, storeCalls, aiCalls } = await server({ store, ai: good({ plan: { asks_for: "outfit", searches }, picks: [1, 21, 41], eyes: (q) => (/a black cap/.test(q) ? (other ? 0.9 : 0.1) : /very same garment|under 18|underwear/.test(q) ? 0.02 : 0.95) }) });
+  const { data } = await (await browser()).say("dress me like a captain");
+  expect(data.rails.map((r: any) => r.label)).toContain("Cap");
+  const asked = JSON.stringify(storeCalls);
+  expect(asked).toContain("captain hat");
+  expect(asked, "only what was missing").not.toMatch(/little black dress|black pumps/);
+  expect(aiCalls.filter(isEyes).length).toBeLessThanOrEqual(3);
+});
+test("and when the other words find nothing either, it is said to be missing, once", async () => {
+  const searches = [{ label: "Dress", query: "black dress", also: "little black dress", looks: "a black dress" }, { label: "Shoes", query: "black shoes", also: "black pumps", looks: "black shoes" }, { label: "Cap", query: "black peaked cap", also: "black captain hat", looks: "a black cap" }];
+  const { browser, aiCalls } = await server({ store: byQuery, ai: good({ plan: { asks_for: "outfit", searches }, eyes: (q) => (/a black cap/.test(q) ? 0.1 : /very same garment|under 18|underwear/.test(q) ? 0.02 : 0.95) }) });
+  const { data } = await (await browser()).say("dress me like a captain");
+  expect(data.rails.map((r: any) => r.label)).not.toContain("Cap");
+  expect(String(aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0].input.messages[1].content)).toMatch(/Not found in the stores: Cap\n/);
+});
