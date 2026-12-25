@@ -283,6 +283,8 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promi
   const hateful = new Set(nearHate ? rails.flatMap((rail) => rail.items).filter((item) => looked[toSee.indexOf(item)]?.hate !== false).map((item) => item.id) : []);
   const match = new Map(toSee.map((item, i) => [item.id, looked[i].match]));
   const worn = new Set(toSee.filter((_, i) => looked[i].worn).map((item) => item.id));
+  // Numbers only, nothing the shopper said: [found, looked at, hate symbol, already worn, best scores]
+  console.log(JSON.stringify({ rails: rails.map(({ items }) => [items.length, items.filter((i) => match.get(i.id) !== undefined).length, items.filter((i) => match.has(i.id) && hateful.has(i.id)).length, items.filter((i) => worn.has(i.id)).length, items.map((i) => Math.round((match.get(i.id) ?? 0) * 100)).sort((x, y) => y - x).slice(0, 6)]) }));
   for (const rail of rails) {
     rail.items = rail.items.filter((item) => !worn.has(item.id) && !hateful.has(item.id));
     const right = rail.items.filter((item) => (match.get(item.id) ?? 0) >= 0.5);
