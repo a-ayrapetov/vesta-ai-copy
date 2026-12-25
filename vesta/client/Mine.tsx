@@ -1,0 +1,134 @@
+import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import type { BodyProfileInput } from "../shared/bodyProfile";
+import type { ChatSummary, Item, Turn } from "../shared/types";
+import { api } from "./api";
+import * as store from "./store";
+
+/** What a person has in Vesta: chats, saved things, their closet and their fit. Kept on this phone, there also without a connection. */
+export interface Chat { id: string; title: string; turns: Turn[]; updatedAt: number }
+/** The photo as plain bytes: Safari can't keep a Blob in a private window. */
+interface Piece { id: string; name: string; photo: { bytes: ArrayBuffer; type: string }; at: number }
+const packed = async (photo: Blob): Promise<Piece["photo"]> => ({ bytes: await photo.arrayBuffer(), type: photo.type || "image/jpeg" });
+const unpacked = ({ photo }: Piece) => new Blob([photo.bytes], { type: photo.type });
+interface SavedItem { item: Item; at: number }
+
+interface Mine {
+  ready: boolean;
+  chats: Chat[]; keepChat: (chat: Chat) => void; dropChat: (id: string) => void;
+  saved: Item[]; isSaved: (id: string) => boolean; toggleSaved: (item: Item) => void;
+  closet: Item[]; addPiece: (photo: Blob, name: string) => Promise<string>; renamePiece: (id: string, name: string) => void; dropPiece: (id: string) => void; pieceFile: (id: string) => Blob | undefined;
+  fit: BodyProfileInput | null; keepFit: (fit: BodyProfileInput) => Promise<void>;
+  forget: () => Promise<void>;
+  problem: string;
+}
+const Context = createContext<Mine>(null!);
+export const useMine = () => useContext(Context);
+
+const MAX_CHATS = 100, MAX_CLOSET = 200;
+const newest = <T extends { updatedAt?: number; at?: number }>(list: T[]) => [...list].sort((a, b) => (b.updatedAt ?? b.at ?? 0) - (a.updatedAt ?? a.at ?? 0));
+
+/** Until 2026-12-25 all this was kept on the server. It comes over once, and only when it has all arrived is it deleted there. */
+async function moveIn(): Promise<boolean> {
+  if (await store.get("notes", "moved")) return false;
+  const [chats, saved, closet, fit] = await Promise.all([api<ChatSummary[]>("GET", "chats"), api<Item[]>("GET", "saved"), api<Item[]>("GET", "closet"), api<BodyProfileInput | null>("GET", "fit")]);
+  const now = Date.now();
+  for (const c of chats) await store.put("chats", c.id, { ...c, turns: await api<Turn[]>("GET", `chats/${c.id}`) } satisfies Chat);
+  for (const [i, item] of saved.entries()) await store.put("saved", item.id, { item, at: now - i } satisfies SavedItem);
+  for (const [i, p] of closet.entries()) {
+    const file = await fetch(p.image);
+    if (!file.ok) throw new Error("a closet photo did not arrive");
+    await store.put("closet", p.id, { id: p.id, name: p.name, photo: await packed(await file.blob()), at: now - i } satisfies Piece);
+  }
+  if (fit) {
+    const { audience, shape, heightCm, measurements, verticalProportion, fitPreference } = fit; // the server's answer has more in it than the profile
+    await store.put("notes", "fit", { audience, shape, heightCm, measurements, verticalProportion, fitPreference });
+  }
+  await store.put("notes", "moved", true);
+  await api("DELETE", "me").catch(() => {}); // what is left behind there goes after a year at the latest
+  return chats.length + saved.length + closet.length > 0 || Boolean(fit);
+}
+
+export function MineProvider({ children }: { children: ReactNode }) {
+  const [ready, setReady] = useState(false);
+  const [chats, setChats] = useState<Chat[]>([]);
+  const [saved, setSaved] = useState<SavedItem[]>([]);
+  const [pieces, setPieces] = useState<Piece[]>([]);
+  const [fit, setFit] = useState<BodyProfileInput | null>(null);
+  const [problem, setProblem] = useState("");
+  const addresses = useRef(new Map<string, string>());
+
+  const load = async () => {
+    const [c, s, p, f] = await Promise.all([store.all<Chat>("chats"), store.all<SavedItem>("saved"), store.all<Piece>("closet"), store.get<BodyProfileInput>("notes", "fit")]);
+    setChats(newest(c)); setSaved(newest(s)); setPieces(newest(p)); setFit(f ?? null);
+  };
+  useEffect(() => {
+    load().catch((e: Error) => setProblem(e.message)).finally(() => setReady(true));
+    const move = () => void moveIn().then((came) => (came ? load() : undefined), () => {}); // no connection: the next time
+    move();
+    addEventListener("online", move);
+    return () => removeEventListener("online", move);
+  }, []);
+
+  const keep = (work: Promise<unknown>) => {
+    setProblem("");
+    // Asks the browser not to clear this when the phone runs low on space
+    void navigator.storage?.persist?.().catch(() => {});
+    return work.catch((e: Error) => { setProblem(e.message); void load(); });
+  };
+  const address = (p: Piece) => {
+    if (!addresses.current.has(p.id)) addresses.current.set(p.id, URL.createObjectURL(unpacked(p)));
+    return addresses.current.get(p.id)!;
+  };
+
+  const mine = useMemo<Mine>(() => ({
+    ready, problem, fit,
+    chats,
+    keepChat: (chat) => {
+      const next = newest([chat, ...chats.filter((c) => c.id !== chat.id)]);
+      setChats(next.slice(0, MAX_CHATS));
+      void keep(Promise.all([store.put("chats", chat.id, chat), ...next.slice(MAX_CHATS).map((c) => store.drop("chats", c.id))]));
+    },
+    dropChat: (id) => { setChats((old) => old.filter((c) => c.id !== id)); void keep(store.drop("chats", id)); },
+    saved: saved.map((s) => s.item),
+    isSaved: (id) => saved.some((s) => s.item.id === id),
+    toggleSaved: (item) => {
+      const has = saved.some((s) => s.item.id === item.id), entry = { item, at: Date.now() };
+      setSaved((old) => (has ? old.filter((s) => s.item.id !== item.id) : [entry, ...old]));
+      void keep(has ? store.drop("saved", item.id) : store.put("saved", item.id, entry));
+    },
+    closet: pieces.map((p) => ({ id: p.id, name: p.name, image: address(p), images: [address(p)], sizes: [], about: "", owned: true })),
+    addPiece: async (photo, name) => {
+      if (pieces.length >= MAX_CLOSET) throw new Error(`Your closet holds ${MAX_CLOSET} pieces. Remove one to add another.`);
+      const piece: Piece = { id: `own-${crypto.randomUUID()}`, name, photo: await packed(photo), at: Date.now() };
+      await store.put("closet", piece.id, piece);
+      void navigator.storage?.persist?.().catch(() => {});
+      setPieces((old) => [piece, ...old]);
+      return piece.id;
+    },
+    // From the shelf, not from this render: a name can arrive long after the piece was hung up
+    renamePiece: (id, name) => {
+      setPieces((old) => old.map((p) => (p.id === id ? { ...p, name } : p)));
+      void keep(store.get<Piece>("closet", id).then((p) => p && store.put("closet", id, { ...p, name })));
+    },
+    dropPiece: (id) => { setPieces((old) => old.filter((p) => p.id !== id)); void keep(store.drop("closet", id)); },
+    pieceFile: (id) => { const p = pieces.find((x) => x.id === id); return p && unpacked(p); },
+    keepFit: async (next) => { await store.put("notes", "fit", next); setFit(next); },
+    forget: async () => {
+      await store.empty();
+      await store.put("notes", "moved", true);
+      await api("DELETE", "me").catch(() => {});
+    },
+  }), [ready, problem, chats, saved, pieces, fit]);
+  return <Context.Provider value={mine}>{children}</Context.Provider>;
+}
+
+/** What a question takes along, so the server needs to keep nothing. */
+export function luggage(turns: Turn[], mine: Pick<Mine, "fit" | "closet">) {
+  const price = (i: Item) => (i.priceCents ? `${i.name} $${i.priceCents / 100}` : i.name).slice(0, 250);
+  return {
+    past: turns.slice(-6).map((t) => ({ ask: t.ask.slice(0, 2000), reply: t.reply.slice(0, 1500), ...(t.seen ? { seen: t.seen.slice(0, 800) } : {}), shown: t.rails.flatMap((r) => r.items.map(price)).slice(0, 60) })),
+    used: Array.from(new Set(turns.flatMap((t) => t.rails.flatMap((r) => r.items.filter((i) => !i.owned).map((i) => i.id))))).slice(-1000),
+    fit: mine.fit,
+    closet: mine.closet.map((p) => ({ id: p.id, name: p.name })),
+  };
+}

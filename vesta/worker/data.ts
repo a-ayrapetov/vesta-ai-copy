@@ -1,7 +1,6 @@
 /** Everything stored about a visitor. Every query names the owner: that is the wall between people. */
-import { classifyShape, heightBandFor, HEIGHT_BAND_LABELS, SHAPE_LABELS, SHAPE_SUMMARIES, type BodyProfileInput, type FitContext, type ProfileAudience } from "../shared/bodyProfile";
+import type { BodyProfileInput } from "../shared/bodyProfile";
 import type { ChatSummary, Item, Turn } from "../shared/types";
-import { fitGuidelines } from "./fit";
 
 const MAX_CHATS = 50;
 const MAX_TURNS = 40;
@@ -18,29 +17,7 @@ export const putFit = (db: D1Database, owner: string, profile: BodyProfileInput)
   db.prepare("INSERT INTO fit (owner, profile, updated_at) VALUES (?1, ?2, ?3) ON CONFLICT (owner) DO UPDATE SET profile = ?2, updated_at = ?3").bind(owner, JSON.stringify(profile), Date.now()).run();
 export const dropFit = (db: D1Database, owner: string) => db.prepare("DELETE FROM fit WHERE owner = ?").bind(owner).run();
 
-export function fitContext(p: BodyProfileInput | null): { fit: FitContext | null; audience: ProfileAudience } {
-  if (!p) return { fit: null, audience: "any" };
-  const audience = p.audience ?? "any";
-  return {
-    audience,
-    fit: { audience, shape: p.shape ?? classifyShape(p.measurements ?? {}), heightBand: heightBandFor(p.heightCm, audience), verticalProportion: p.verticalProportion ?? null, fitPreference: p.fitPreference ?? null },
-  };
-}
-
-/** The profile as the My fit page shows it. */
-export function fitView(p: BodyProfileInput | null) {
-  if (!p) return null;
-  const { fit } = fitContext(p);
-  return {
-    ...p,
-    shapeFound: fit!.shape ?? null,
-    shapeLabel: fit!.shape ? SHAPE_LABELS[fit!.shape] : null,
-    shapeSummary: fit!.shape ? SHAPE_SUMMARIES[fit!.shape] : null,
-    heightLabel: fit!.heightBand ? HEIGHT_BAND_LABELS[fit!.heightBand] : null,
-    advice: fitGuidelines(fit!),
-  };
-}
-export type FitView = NonNullable<ReturnType<typeof fitView>>;
+export { fitContext, fitView, type FitView } from "./fit";
 
 // ---------- chats ----------
 
@@ -86,7 +63,7 @@ export const unsaveItem = (db: D1Database, owner: string, id: string) => db.prep
 // ---------- closet ----------
 
 interface Piece { id: string; name: string; photo_key: string }
-const pieceToItem = (p: Piece): Item => ({ id: `own-${p.id}`, name: p.name, image: `/api/photos/${p.id}`, images: [`/api/photos/${p.id}`], sizes: [], about: "", owned: true });
+export const pieceToItem = (p: { id: string; name: string }): Item => ({ id: `own-${p.id}`, name: p.name, image: `/api/photos/${p.id}`, images: [`/api/photos/${p.id}`], sizes: [], about: "", owned: true });
 
 export async function listCloset(db: D1Database, owner: string): Promise<Item[]> {
   const { results } = await db.prepare("SELECT id, name, photo_key FROM wardrobe WHERE owner = ? ORDER BY added_at DESC").bind(owner).all<Piece>();

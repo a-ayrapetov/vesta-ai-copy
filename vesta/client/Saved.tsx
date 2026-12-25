@@ -1,10 +1,11 @@
 import { Link } from "wouter";
 import { money } from "./api";
 import { Card } from "./Rail";
-import { useSaved } from "./Saved.context";
+import { useMine } from "./Mine";
 
 export function Saved() {
-  const { items, problem } = useSaved();
+  const { ready, saved, problem } = useMine();
+  const items = ready ? saved : undefined;
   const total = items?.reduce((sum, i) => sum + (i.priceCents ?? 0), 0) ?? 0;
   return (
     <div className="page">

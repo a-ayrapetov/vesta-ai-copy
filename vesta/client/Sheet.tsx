@@ -1,8 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import type { Item } from "../shared/types";
-import { api, money } from "./api";
+import { api, money, photoAt } from "./api";
 import { Icon } from "./icons";
-import { useSaved } from "./Saved.context";
+import { useMine } from "./Mine";
 import { TryOn } from "./TryOn";
 
 /** A whole look on the shopper's photo, one piece per garment. */
@@ -21,7 +21,7 @@ export function LookSheet({ items, onClose }: { items: Item[]; onClose: () => vo
 
 export function Sheet({ item, onItem, onClose }: { item: Item; onItem: (item: Item) => void; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
-  const saved = useSaved();
+  const mine = useMine();
   const [trying, setTrying] = useState(false);
   const [similar, setSimilar] = useState<Item[] | "loading" | null>(null);
   const [problem, setProblem] = useState("");
@@ -38,7 +38,7 @@ export function Sheet({ item, onItem, onClose }: { item: Item; onItem: (item: It
     setSimilar("loading");
     setProblem("");
     try {
-      setSimilar(await api<Item[]>("POST", "similar", { gid: item.gid }));
+      setSimilar(await api<Item[]>("POST", "similar", { gid: item.gid, fit: mine.fit }));
     } catch (e) {
       setSimilar(null);
       setProblem((e as Error).message);
@@ -54,7 +54,7 @@ export function Sheet({ item, onItem, onClose }: { item: Item; onItem: (item: It
         ) : (
           <>
             <div className="gallery" tabIndex={0} aria-label="Photos">
-              {item.images.map((src, i) => <img key={src} src={src} alt={i === 0 ? item.name : `${item.name}, photo ${i + 1}`} />)}
+              {item.images.map((src, i) => <img key={src} src={photoAt(src, 900)} alt={i === 0 ? item.name : `${item.name}, photo ${i + 1}`} />)}
             </div>
             <div className="sheet-text">
               <h2 id="sheet-name">{item.name}</h2>
@@ -62,7 +62,7 @@ export function Sheet({ item, onItem, onClose }: { item: Item; onItem: (item: It
               {item.fitNote && <p className="fit-note">{item.fitNote}</p>}
               <div className="actions">
                 <a className="button main" href={item.url} target="_blank" rel="noopener noreferrer">Buy at {item.store}</a>
-                <button className="button" aria-pressed={saved.has(item.id)} onClick={() => saved.toggle(item)}>{saved.has(item.id) ? "Saved" : "Save"}</button>
+                <button className="button" aria-pressed={mine.isSaved(item.id)} onClick={() => mine.toggleSaved(item)}>{mine.isSaved(item.id) ? "Saved" : "Save"}</button>
                 <button className="button" onClick={() => setTrying(true)}><Icon name="photo" />Try it on</button>
                 {item.gid && <button className="button" onClick={findSimilar} disabled={similar === "loading"}>{similar === "loading" ? "Looking" : "More like this"}</button>}
               </div>
@@ -78,7 +78,7 @@ export function Sheet({ item, onItem, onClose }: { item: Item; onItem: (item: It
                   {similar.map((s) => (
                     <li key={s.id}>
                       <button onClick={() => onItem(s)}>
-                        <span className="card-photo"><img src={s.image} alt="" loading="lazy" />{s.priceCents !== undefined && <span className="price">{money(s.priceCents)}</span>}</span>
+                        <span className="card-photo"><img src={photoAt(s.image, 400)} alt="" loading="lazy" />{s.priceCents !== undefined && <span className="price">{money(s.priceCents)}</span>}</span>
                         <span className="card-name">{s.name}</span>
                       </button>
                     </li>

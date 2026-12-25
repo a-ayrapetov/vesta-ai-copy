@@ -22,7 +22,7 @@ const SAFETY = {
   "referrer-policy": "no-referrer",
   "permissions-policy": "geolocation=(), microphone=()",
   // Product photos come from the stores' own image servers; everything else is ours
-  "content-security-policy": "default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' data: blob:; worker-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+  "content-security-policy": "default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' data: blob: https://cdn.shopify.com; worker-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
 };
 
 /** JPEG, PNG or WebP by what the bytes are, not by what the upload says. */
@@ -99,6 +99,13 @@ const chatSchema = z.object({
   chatId: z.string().max(64).optional(),
   photo: z.string().max(MAX_BODY).optional(),
   wardrobeId: z.string().max(64).optional(),
+  /** What the phone keeps and Vesta needs for this one question. With it the server reads and writes nothing about the visitor. */
+  mine: z.object({
+    past: z.array(z.object({ ask: z.string().max(2000), reply: z.string().max(1500), seen: z.string().max(800).optional(), shown: z.array(z.string().max(260)).max(60) })).max(8),
+    used: z.array(z.string().regex(/^shop-[\w-]{1,80}$/)).max(1000),
+    fit: bodyProfileInputSchema.nullable(),
+    closet: z.array(z.object({ id: z.string().regex(/^own-[\w-]{1,64}$/), name: z.string().min(1).max(80) })).max(data.MAX_CLOSET),
+  }).optional(),
   /** For tests and other apps: earlier turns sent along instead of a stored chat. */
   history: z.array(z.object({ role: z.enum(["user", "assistant"]), content: z.string().max(20_000) })).max(80).optional(),
 });
@@ -129,12 +136,13 @@ async function chat(request: Request, env: Env, owner: string, ctx: ExecutionCon
   await throttle(request, env, "chat", owner, "That's a lot of messages at once. Give me a minute.");
 
   let photo = input.photo ? readPhoto(input.photo) : undefined;
-  const [turns, profile, closet] = await Promise.all([
+  const { mine } = input;
+  const [turns, profile, closet] = mine ? [null, mine.fit, mine.closet.map((p) => data.pieceToItem({ id: p.id.slice(4), name: p.name }))] : await Promise.all([
     input.chatId ? data.getChat(env.DB, owner, input.chatId) : null,
     data.getFit(env.DB, owner),
     data.listCloset(env.DB, owner),
   ]);
-  if (input.wardrobeId && !photo) {
+  if (input.wardrobeId && !photo && !mine) {
     const piece = await data.getPiece(env.DB, owner, input.wardrobeId);
     const file = piece && (await env.PHOTOS.get(piece.photo_key));
     if (file) photo = { contentType: file.httpMetadata?.contentType || "image/jpeg", base64: toBase64(await file.arrayBuffer()), bytes: new Uint8Array() };
@@ -144,11 +152,11 @@ async function chat(request: Request, env: Env, owner: string, ctx: ExecutionCon
 
   const run = async (onPlan?: (labels: string[]) => void) => {
     const { reply, rails, by, seen, you } = await answer(env, {
-      message: input.message, photo, past: pastFrom(before, input.history), fit, audience, closet, onPlan,
-      used: new Set(before.flatMap((t) => t.rails.flatMap((r) => r.items.filter((i) => !i.owned).map((i) => i.id)))),
+      message: input.message, photo, past: mine ? mine.past : pastFrom(before, input.history), fit, audience, closet, onPlan,
+      used: new Set(mine ? mine.used : before.flatMap((t) => t.rails.flatMap((r) => r.items.filter((i) => !i.owned).map((i) => i.id)))),
     });
     const turn: Turn = { ask: input.message, reply, rails, ...(seen ? { seen } : {}), ...(you ? { you } : {}) };
-    const chatId = input.history ? "" : await data.addTurn(env.DB, owner, turns ? input.chatId : undefined, before, turn);
+    const chatId = input.history || mine ? "" : await data.addTurn(env.DB, owner, turns ? input.chatId : undefined, before, turn);
     return { ...turn, chatId, by };
   };
 
@@ -195,10 +203,11 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, 
       return Response.json(turns);
     }
     case "DELETE chats/:id": await data.dropChat(db, owner, id); return Response.json({ ok: true });
-    case "GET ideas": return Response.json(await getIdeas(db, data.fitContext(await data.getFit(db, owner)).audience, (work) => ctx.waitUntil(work)));
+    case "GET ideas": return Response.json(await getIdeas(db, url.searchParams.has("for") ? (url.searchParams.get("for") === "masculine" ? "masculine" : "feminine") : data.fitContext(await data.getFit(db, owner)).audience, (work) => ctx.waitUntil(work)));
     case "POST similar": {
-      const { gid } = await body(request, z.object({ gid: z.string().startsWith("gid://shopify/").max(120) }));
-      const { fit, audience } = data.fitContext(await data.getFit(db, owner));
+      const input = await body(request, z.object({ gid: z.string().startsWith("gid://shopify/").max(120), fit: bodyProfileInputSchema.nullable().optional() }));
+      const { gid } = input;
+      const { fit, audience } = data.fitContext(input.fit === undefined ? await data.getFit(db, owner) : input.fit);
       const items = await searchShops({ likeId: gid, audience, limit: 20 });
       return Response.json(items.filter((i) => i.gid !== gid).slice(0, 10).map((i) => withFitNote(i, fit)));
     }
@@ -224,6 +233,15 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, 
     case "GET picks": {
       const { fit, audience } = data.fitContext(await data.getFit(db, owner));
       return Response.json(fit ? await railsForFit(fit, audience) : []);
+    }
+    case "POST picks": {
+      const { fit, audience } = data.fitContext((await body(request, z.object({ fit: bodyProfileInputSchema }))).fit);
+      return Response.json(fit ? await railsForFit(fit, audience) : []);
+    }
+    case "POST name": {
+      const { photo } = await body(request, z.object({ photo: z.string().max(MAX_BODY) }));
+      await throttle(request, env, "closet", owner, "That's a lot at once. Give me a minute.");
+      return Response.json({ name: (await nameGarment(env, readPhoto(photo))) ?? "New piece" });
     }
     case "GET saved": return Response.json(await data.listSaved(db, owner));
     case "PUT saved": {

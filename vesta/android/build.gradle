@@ -9,8 +9,8 @@ android {
         applicationId "co.ayrapetov.vesta"
         minSdk 26
         targetSdk 36
-        versionCode 2 // one more for every package that goes out
-        versionName "1.1"
+        versionCode 3 // one more for every package that goes out
+        versionName "1.2"
         // A package handed to somebody directly can open with the site's password in it (VESTA_START="/?key=..."). Never the one
         // that goes into the repository: that is public
         manifestPlaceholders = [start: System.getenv("VESTA_START") ?: "/"]

@@ -8,7 +8,7 @@
  * proportion to height). They are suggestions, never rules about what anyone
  * "should" wear, and the copy says so.
  */
-import type { BodyShape, FitContext, FitPreference, HeightBand, VerticalProportion } from "../shared/bodyProfile";
+import { classifyShape, heightBandFor, HEIGHT_BAND_LABELS, SHAPE_LABELS, SHAPE_SUMMARIES, type BodyProfileInput, type BodyShape, type FitContext, type FitPreference, type HeightBand, type ProfileAudience, type VerticalProportion } from "../shared/bodyProfile";
 
 /** Cut words we can recognise in a product title or description. */
 const FIT_TAG_PATTERNS: Record<string, RegExp> = {
@@ -324,3 +324,29 @@ export function mergeFit(
   return hasFitSignal(merged) ? merged : null;
 }
 
+
+// ---------- a profile, as the stylist and the My fit page see it. No server in it: the phone works it out itself ----------
+
+export function fitContext(p: BodyProfileInput | null): { fit: FitContext | null; audience: ProfileAudience } {
+  if (!p) return { fit: null, audience: "any" };
+  const audience = p.audience ?? "any";
+  return {
+    audience,
+    fit: { audience, shape: p.shape ?? classifyShape(p.measurements ?? {}), heightBand: heightBandFor(p.heightCm, audience), verticalProportion: p.verticalProportion ?? null, fitPreference: p.fitPreference ?? null },
+  };
+}
+
+/** The profile as the My fit page shows it. */
+export function fitView(p: BodyProfileInput | null) {
+  if (!p) return null;
+  const { fit } = fitContext(p);
+  return {
+    ...p,
+    shapeFound: fit!.shape ?? null,
+    shapeLabel: fit!.shape ? SHAPE_LABELS[fit!.shape] : null,
+    shapeSummary: fit!.shape ? SHAPE_SUMMARIES[fit!.shape] : null,
+    heightLabel: fit!.heightBand ? HEIGHT_BAND_LABELS[fit!.heightBand] : null,
+    advice: fitGuidelines(fit!),
+  };
+}
+export type FitView = NonNullable<ReturnType<typeof fitView>>;

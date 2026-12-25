@@ -982,3 +982,43 @@ test("a clear miss is not shown when enough right ones are there", async () => {
   await (await browser()).say("a black leather jacket");
   expect(offered(aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0])).toHaveLength(3);
 });
+
+// ---------- everything a person has stays on their phone, 2026-12-25 ----------
+
+const nothingKept = async (env: any) => {
+  for (const table of ["fit", "chats", "saved", "wardrobe"]) expect((await env.DB.prepare(`SELECT COUNT(*) AS n FROM ${table}`).first())!.n, table).toBe(0);
+  expect((await env.PHOTOS.list()).objects).toEqual([]);
+};
+const FIT = { audience: "masculine", heightCm: 178, measurements: { bust: 105, waist: 92, hips: 101 }, fitPreference: "regular" };
+test("a question carries what Vesta has to know, and nothing of it is kept on the server", async () => {
+  const { browser, aiCalls, env } = await server({ ai: good({ plan: { closet: [1] } }) });
+  const anna = await browser();
+  const first = (await anna.say("a black leather jacket", { mine: { past: [], used: [], fit: null, closet: [] } })).data;
+  const shown = allItems(first).map((i: any) => i.id);
+  const { data } = await anna.say("more", { mine: { past: [{ ask: "a black leather jacket", reply: "Cut close.", seen: "Dark hair.", shown: ["Bomber $137"] }], used: shown, fit: FIT, closet: [{ id: "own-abc", name: "Grey wool trousers" }] } });
+  const asked = JSON.stringify(aiCalls.filter(isPlan)[1].input.messages[1].content);
+  for (const words of ["a black leather jacket", "Dark hair.", "Bomber $137", "Grey wool trousers", "men's clothes"]) expect(asked).toContain(words);
+  expect(allItems(data).filter((i: any) => shown.includes(i.id)), "nothing is shown twice").toEqual([]);
+  expect(data.rails[0]).toMatchObject({ label: "From your closet", items: [{ id: "own-abc", name: "Grey wool trousers", owned: true }] });
+  await nothingKept(env);
+});
+test("what a phone sends along is checked like everything else", async () => {
+  const { browser } = await server({ ai: good() });
+  const anna = await browser();
+  const mine = { past: [], used: [], fit: null, closet: [] };
+  expect((await anna.say("x", { mine: { ...mine, closet: [{ id: "../x", name: "a" }] } })).status).toBe(400);
+  expect((await anna.say("x", { mine: { ...mine, past: Array(30).fill({ ask: "a", reply: "b", shown: [] }) } })).status).toBe(400);
+  expect((await anna.say("x", { mine: { ...mine, fit: { heightCm: 5 } } })).status).toBe(400);
+});
+test("a garment is named from its photo, picks and more like this work from what is sent, and nothing is kept", async () => {
+  const { browser, env, storeCalls } = await server({ ai: () => says({ name: "Black wool coat" }) });
+  const anna = await browser();
+  expect((await anna.send("POST", "/api/name", { photo: PHOTO })).data).toEqual({ name: "Black wool coat" });
+  expect((await anna.send("POST", "/api/picks", { fit: FIT })).data.length).toBeGreaterThan(0);
+  storeCalls.length = 0;
+  expect((await anna.send("POST", "/api/similar", { gid: "gid://shopify/p/abc", fit: FIT })).status).toBe(200);
+  expect(JSON.stringify(storeCalls[0].filters)).toContain("Male");
+  await anna.send("GET", "/api/ideas?for=masculine");
+  expect(storeCalls.some((c) => /merino turtleneck/.test(c.query))).toBe(true);
+  await nothingKept(env);
+});

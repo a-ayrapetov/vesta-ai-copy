@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, Route, Switch, useLocation } from "wouter";
-import type { ChatRequest, ChatSummary, Turn } from "../shared/types";
-import { api, chat, lang } from "./api";
+import type { ChatRequest } from "../shared/types";
+import { chat, lang, Offline } from "./api";
 import { rememberMe } from "./TryOn";
 import { Ask, type Draft, type ShownTurn } from "./Ask";
 import { Closet } from "./Closet";
@@ -9,7 +9,8 @@ import { Fit } from "./Fit";
 import { Icon } from "./icons";
 import { SheetHost } from "./Rail";
 import { Saved } from "./Saved";
-import { SavedProvider } from "./Saved.context";
+import { luggage, MineProvider, useMine } from "./Mine";
+import { OfflineNote } from "./online";
 
 const PAGES = [
   { path: "/", label: "Ask", icon: "ask" },
@@ -23,67 +24,77 @@ const KEPT = "vesta-chat";
 const kept = () => { try { return sessionStorage.getItem(KEPT) ?? undefined; } catch { return undefined; } };
 const keep = (id?: string) => { try { id ? sessionStorage.setItem(KEPT, id) : sessionStorage.removeItem(KEPT); } catch { /* private mode: then it is not kept */ } };
 
-export function App() {
+export const App = () => <MineProvider><Vesta /></MineProvider>;
+
+function Vesta() {
+  const mine = useMine();
+  const { chats } = mine;
   const [path, go] = useLocation();
   const [turns, setTurns] = useState<ShownTurn[]>([]);
   const [chatId, setChatId] = useState(kept);
   const [opening, setOpening] = useState(Boolean(chatId));
   const [draft, setDraft] = useState<Draft | null>(null);
-  const [failed, setFailed] = useState<{ request: ChatRequest; message: string } | null>(null);
-  const [chats, setChats] = useState<ChatSummary[]>([]);
+  const [failed, setFailed] = useState<{ request: ChatRequest; message: string; waiting: boolean } | null>(null);
   const past = useRef<HTMLDialogElement>(null);
   const run = useRef(0);
 
-  const loadChats = useCallback(() => void api<ChatSummary[]>("GET", "chats").then(setChats, () => {}), []);
-  useEffect(loadChats, [loadChats]);
   useEffect(() => keep(chatId), [chatId]);
+  // Once, when what is on the phone has been read: the chat that was open when the page went away
   useEffect(() => {
-    if (!chatId) return;
-    const mine = run.current;
-    api<Turn[]>("GET", `chats/${chatId}`)
-      .then((old) => mine === run.current && setTurns(old), () => mine === run.current && setChatId(undefined))
-      .finally(() => setOpening(false));
-  }, []); // once, when the page comes back
+    if (!mine.ready || !opening) return;
+    const chat = chats.find((c) => c.id === chatId);
+    if (chat) setTurns(chat.turns);
+    else setChatId(undefined);
+    setOpening(false);
+  }, [mine.ready, opening]);
 
   const ask = async (request: ChatRequest) => {
-    const mine = ++run.current;
+    const now = ++run.current;
     go("/");
     setFailed(null);
     setDraft({ ask: request.message, photo: request.photo });
     try {
-      const done = await chat({ ...request, chatId }, (labels) => mine === run.current && setDraft((d) => d && { ...d, labels }));
-      if (mine !== run.current) return; // another chat was opened meanwhile
-      setTurns((old) => [...old, { ...done, photo: request.photo }]);
+      const done = await chat({ ...request, mine: luggage(turns, mine) }, (labels) => now === run.current && setDraft((d) => d && { ...d, labels }));
+      // Kept even when another chat was opened meanwhile; the photo is not part of it
+      const before = turns.map(({ photo: _photo, ...turn }) => turn);
+      const id = (now === run.current && chatId) || (turns.length && chatId) || crypto.randomUUID();
+      const known = chats.find((c) => c.id === id);
+      mine.keepChat({ id, title: known?.title ?? request.message.slice(0, 80), turns: [...before, done].slice(-40), updatedAt: Date.now() });
+      if (now !== run.current) return;
+      setTurns([...turns, { ...done, photo: request.photo }]);
       if (done.you && request.photo) rememberMe(request.photo);
-      setChatId(done.chatId);
-      loadChats();
+      setChatId(id);
     } catch (e) {
-      if (mine === run.current) setFailed({ request, message: (e as Error).message });
+      const waiting = e instanceof Offline;
+      if (now === run.current) setFailed({ request, waiting, message: waiting ? "No connection. I'll send this by itself as soon as you're back." : (e as Error).message });
     }
-    if (mine === run.current) setDraft(null);
+    if (now === run.current) setDraft(null);
   };
+  // A question asked in the tunnel goes out at the next station
+  const again = useRef(ask);
+  again.current = ask;
+  useEffect(() => {
+    if (!failed?.waiting) return;
+    const send = () => void again.current(failed.request);
+    addEventListener("online", send);
+    // The phone can think it is online the whole time; then only trying tells
+    const timer = setInterval(() => navigator.onLine && void fetch("/api/health", { cache: "no-store" }).then((r) => r.ok && send(), () => {}), 8000);
+    return () => { removeEventListener("online", send); clearInterval(timer); };
+  }, [failed]);
 
-  const open = async (id?: string) => {
+  const open = (id?: string) => {
     run.current++;
     past.current?.close();
     go("/");
     setDraft(null);
     setFailed(null);
-    setChatId(id);
     setOpening(false);
-    setTurns([]);
-    if (!id) return;
-    try {
-      setTurns(await api<Turn[]>("GET", `chats/${id}`));
-    } catch {
-      setChatId(undefined);
-      loadChats();
-    }
+    setChatId(id);
+    setTurns(chats.find((c) => c.id === id)?.turns ?? []);
   };
-  const remove = async (id: string) => {
-    setChats((old) => old.filter((c) => c.id !== id));
-    if (id === chatId) void open();
-    await api("DELETE", `chats/${id}`).catch(loadChats);
+  const remove = (id: string) => {
+    if (id === chatId) open();
+    mine.dropChat(id);
   };
 
   const pastChats = (
@@ -99,7 +110,6 @@ export function App() {
   );
 
   return (
-    <SavedProvider>
       <SheetHost>
         <div className="app">
           <header className="side">
@@ -120,6 +130,7 @@ export function App() {
             </div>
           </header>
           <main>
+            <OfflineNote />
             <Switch>
               <Route path="/fit"><Fit /></Route>
               <Route path="/closet"><Closet onAsk={ask} busy={Boolean(draft) || opening} /></Route>
@@ -136,6 +147,5 @@ export function App() {
           </div>
         </dialog>
       </SheetHost>
-    </SavedProvider>
   );
 }

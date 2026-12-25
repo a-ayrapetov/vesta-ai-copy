@@ -1,11 +1,15 @@
 import { useEffect, useState } from "react";
 import type { Item } from "../shared/types";
 import { PhotoButton } from "./PhotoButton";
-import { IPHONE, money, shrink, wear } from "./api";
+import { IPHONE, money, Offline, photoAt, shrink, wear } from "./api";
+import * as store from "./store";
 
-/** The shopper's photo as a data URL, kept until the page closes, so nobody has to choose it twice. */
+/** The shopper's photo as a data URL, kept until the page closes, so nobody has to choose it twice. On the phone for longer only if they say so. */
 let me: string | undefined;
-export const rememberMe = (photo: string) => void (me = photo);
+export const rememberMe = (photo: string) => {
+  me = photo;
+  void store.get("notes", "me").then((old) => old && store.put("notes", "me", photo)).catch(() => {});
+};
 
 export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void }) {
   const [photo, setPhoto] = useState(me);
@@ -14,6 +18,20 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
   const [note, setNote] = useState("");
   const [problem, setProblem] = useState("");
   const [attempt, setAttempt] = useState(0); // choosing the same photo again is a second try
+  const [waiting, setWaiting] = useState(false);
+  const [kept, setKept] = useState(false);
+
+  useEffect(() => void store.get<string>("notes", "me").then((photo) => {
+    if (!photo) return;
+    setKept(true);
+    if (!me) { me = photo; setPhoto(photo); }
+  }, () => {}), []);
+  useEffect(() => {
+    if (!waiting) return;
+    const again = () => setAttempt((n) => n + 1);
+    addEventListener("online", again);
+    return () => removeEventListener("online", again);
+  }, [waiting]);
 
   useEffect(() => {
     if (!photo) return;
@@ -21,6 +39,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     const stop = new AbortController(); // closing the sheet stops the request, so no picture is made for nobody
     setPicture(undefined);
     setProblem("");
+    setWaiting(false);
     wear(photo, items, stop.signal).then(
       (done) => {
         address = done.address;
@@ -29,7 +48,11 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
         setNote(done.note);
         setPicture(address);
       },
-      (e: Error) => !gone && setProblem(e.message),
+      (e: Error) => {
+        if (gone) return;
+        setWaiting(e instanceof Offline);
+        setProblem(e instanceof Offline ? "Pictures need a connection. I'll make this one as soon as you're back." : e.message);
+      },
     );
     return () => { gone = true; stop.abort(); URL.revokeObjectURL(address); };
   }, [photo, attempt, items.map((i) => i.id).join()]);
@@ -58,7 +81,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
       {problem && (
         <ul className="laid-out">
           {items.map((item) => (
-            <li key={item.id}><img src={item.image} alt={item.name} />{item.priceCents !== undefined && <span className="price">{money(item.priceCents)}</span>}</li>
+            <li key={item.id}><img src={photoAt(item.image, 400)} alt={item.name} />{item.priceCents !== undefined && <span className="price">{money(item.priceCents)}</span>}</li>
           ))}
         </ul>
       )}
@@ -72,7 +95,8 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
         <PhotoButton className={photo ? "button" : "button main"} onFiles={([file]) => void choose(file)}>{photo ? "Use another photo" : "Choose a photo of you"}</PhotoButton>
         {onBack && <button className="button" onClick={onBack}>Back to the item</button>}
       </div>
-      <p className="quiet small-print">Your photo is used once to make this picture and isn't kept.</p>
+      {photo && <label className="keep"><input type="checkbox" checked={kept} onChange={(e) => { const yes = e.target.checked; setKept(yes); void (yes ? store.put("notes", "me", photo) : store.drop("notes", "me")).catch(() => setKept(false)); }} />Keep my photo on this phone for next time</label>}
+      <p className="quiet small-print">Your photo goes out once, to make this picture. No server keeps it.</p>
     </div>
   );
 }

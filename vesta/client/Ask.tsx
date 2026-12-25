@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { ChatRequest, Idea, Turn } from "../shared/types";
 import { api, IN_APP, IPHONE, lang, shrink } from "./api";
+import { useMine } from "./Mine";
+import * as store from "./store";
 import { Icon } from "./icons";
 import { PhotoButton } from "./PhotoButton";
 import { EmptyRail, Rail, useWear } from "./Rail";
@@ -76,14 +78,22 @@ function WearLook({ turn }: { turn: Turn }) {
 
 function Welcome({ onAsk, onPhoto }: { onAsk: (r: ChatRequest) => void; onPhoto: (file?: File) => void }) {
   const [ideas, setIdeas] = useState<Idea[] | null>(null);
-  useEffect(() => void api<Idea[]>("GET", "ideas").then(setIdeas, () => setIdeas([])), []);
+  const { ready, fit } = useMine();
+  const who = fit?.audience === "masculine" ? "masculine" : "feminine";
+  // The looks from last time at once, today's when they arrive
+  useEffect(() => {
+    if (!ready) return;
+    let fresh = false;
+    void store.get<Idea[]>("notes", `ideas:${who}`).then((old) => old && !fresh && setIdeas(old), () => {});
+    api<Idea[]>("GET", `ideas?for=${who}`).then((now) => { fresh = true; setIdeas(now); void store.put("notes", `ideas:${who}`, now).catch(() => {}); }, () => setIdeas((old) => old ?? []));
+  }, [ready, who]);
   return (
     <div className="welcome">
       <div className="welcome-top">
         <h1>What are you getting dressed for?</h1>
         <p className="lead">Add a photo of yourself and tell me your style. I'll go through real stores and bring back clothes that suit you.</p>
         <PhotoButton className="button main" onFiles={([file]) => onPhoto(file)}><Icon name="photo" />Add a photo of yourself</PhotoButton>
-        <p className="quiet small-print">Vesta is an AI stylist. It looks at your photo once and doesn't keep it. No photo? Just type what you want.</p>
+        <p className="quiet small-print">Vesta is an AI stylist. It looks at your photo once and doesn't keep it. Your chats, closet and numbers stay on this phone. No photo? Just type what you want.</p>
         {/Android/.test(navigator.userAgent) && !IN_APP && <a className="button" href="/vesta.apk" download="Vesta.apk">Install the Android app</a>}
         {IPHONE && !IN_APP && <p className="quiet small-print"><strong>Make it an app on your iPhone:</strong> in Safari tap Share (it may be behind the three dots), then Add to Home Screen, then Add.</p>}
       </div>

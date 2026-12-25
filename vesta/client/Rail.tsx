@@ -1,8 +1,8 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import type { Item, Rail as RailData } from "../shared/types";
-import { lang, money } from "./api";
+import { lang, money, photoAt } from "./api";
 import { Hook, Icon } from "./icons";
-import { useSaved } from "./Saved.context";
+import { useMine } from "./Mine";
 import { LookSheet, Sheet } from "./Sheet";
 
 const Open = createContext<(item: Item) => void>(() => {});
@@ -27,21 +27,22 @@ export function SheetHost({ children }: { children: ReactNode }) {
 
 export function Card({ item, children }: { item: Item; children?: ReactNode }) {
   const open = useOpenItem();
-  const saved = useSaved();
-  const kept = saved.has(item.id);
+  const mine = useMine();
+  const kept = mine.isSaved(item.id);
+  const own = item.owned && mine.closet.find((p) => p.id === item.id); // its photo is on this phone only
   return (
     <li className="card">
       <Hook />
       <button className="card-open" onClick={() => open(item)} disabled={item.owned}>
         <span className="card-photo">
-          <img src={item.image} alt="" loading="lazy" width="200" height="260" />
+          <img src={own ? own.image : photoAt(item.image, 400)} alt="" loading="lazy" width="200" height="260" />
           {item.priceCents !== undefined && <span className="price">{money(item.priceCents)}</span>}
         </span>
         <span className="card-name">{item.name}</span>
         {item.store && <span className="card-store">{item.store}</span>}
       </button>
       {!item.owned && (
-        <button className="card-save" aria-pressed={kept} aria-label={`${kept ? "Remove from saved" : "Save"}: ${item.name}`} onClick={() => saved.toggle(item)}>
+        <button className="card-save" aria-pressed={kept} aria-label={`${kept ? "Remove from saved" : "Save"}: ${item.name}`} onClick={() => mine.toggleSaved(item)}>
           <Icon name="saved" filled={kept} />
         </button>
       )}

@@ -224,3 +224,7 @@ main { min-width: 0; padding-bottom: calc(var(--tabs) + env(safe-area-inset-bott
 /* Where is the photo? */
 .ways .button { justify-content: flex-start; min-height: 3.6rem; font-size: 1.1rem; }
 button.round { padding: 0; }
+.offline { position: sticky; top: calc(3.6rem + env(safe-area-inset-top)); z-index: 3; margin: 0 var(--gutter); padding: .35rem .7rem; background: var(--tape); border-radius: 4px; font-size: .95rem; line-height: 1.35; }
+html:has(.offline) { scroll-padding-top: 6.6rem; }
+.keep { display: flex; align-items: center; gap: .6rem; min-height: 2.75rem; cursor: pointer; }
+.keep input { width: 1.4rem; height: 1.4rem; accent-color: var(--pink); }

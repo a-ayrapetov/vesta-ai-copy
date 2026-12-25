@@ -1,9 +1,10 @@
-import { useEffect, useRef, useState } from "react";
-import { BODY_SHAPES, SHAPE_LABELS, type BodyProfileInput, type BodyShape, type FitPreference, type ProfileAudience } from "../shared/bodyProfile";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { BODY_SHAPES, bodyProfileInputSchema, SHAPE_LABELS, type BodyProfileInput, type BodyShape, type FitPreference, type ProfileAudience } from "../shared/bodyProfile";
 import { PhotoMeasureError } from "../shared/photoMeasure";
 import type { Rail as RailData } from "../shared/types";
-import type { FitView } from "../worker/data";
-import { api } from "./api";
+import { fitView } from "../worker/fit";
+import { api, Offline } from "./api";
+import { useMine } from "./Mine";
 import { PhotoButton } from "./PhotoButton";
 import { EmptyRail, Rail } from "./Rail";
 
@@ -55,7 +56,8 @@ function Choice<T extends string>({ legend, value, options, onChange }: { legend
 }
 
 export function Fit() {
-  const [saved, setSaved] = useState<FitView | null>(null);
+  const mine = useMine();
+  const saved = useMemo(() => fitView(mine.fit), [mine.fit]);
   const [unit, setUnit] = useState<Unit>(() => (navigator.language === "en-US" ? "in" : "cm"));
   const [audience, setAudience] = useState<ProfileAudience>("any");
   const [numbers, setNumbers] = useState<Numbers>({});
@@ -68,22 +70,16 @@ export function Fit() {
   const [problem, setProblem] = useState("");
   const result = useRef<HTMLElement>(null);
 
-  const show = (view: FitView | null) => {
-    setSaved(view);
-    if (!view) return;
-    setPicks(null);
-    api<RailData[]>("GET", "picks").then(setPicks, (e: Error) => { setPicks([]); setProblem(e.message); });
-  };
   useEffect(() => {
-    api<FitView | null>("GET", "fit").then((view) => {
-      if (!view) return;
-      setAudience(view.audience ?? "any");
-      setNumbers({ height: view.heightCm ?? undefined, ...view.measurements });
-      setPreference(view.fitPreference ?? "regular");
-      setShape(view.shape ?? "");
-      show(view);
-    }, (e: Error) => setProblem(e.message));
-  }, []);
+    if (!mine.fit) return;
+    const { audience, heightCm, measurements, fitPreference, shape } = mine.fit;
+    setAudience(audience ?? "any");
+    setNumbers({ height: heightCm ?? undefined, ...measurements });
+    setPreference(fitPreference ?? "regular");
+    setShape(shape ?? "");
+    setPicks(null);
+    api<RailData[]>("POST", "picks", { fit: mine.fit }).then(setPicks, (e: Error) => { setPicks([]); if (!(e instanceof Offline)) setProblem(e.message); });
+  }, [mine.fit]);
 
   const save = async () => {
     setSaving(true);
@@ -95,7 +91,9 @@ export function Fit() {
       measurements: Object.fromEntries(Object.entries({ bust: round(bust), waist: round(waist), hips: round(hips) }).filter(([, v]) => v !== undefined)),
     };
     try {
-      show(await api<FitView>("PUT", "fit", profile));
+      const checked = bodyProfileInputSchema.safeParse(profile);
+      if (!checked.success) throw new Error("Those numbers don't look right. Check them against the tape.");
+      await mine.keepFit(checked.data);
       setNote("");
       requestAnimationFrame(() => result.current?.scrollIntoView({ block: "start" }));
     } catch (e) {
@@ -123,9 +121,10 @@ export function Fit() {
   };
 
   const forget = async () => {
-    if (!confirm("Delete your fit, closet, saved items and chats? This can't be undone.")) return;
+    if (!confirm("Delete your fit, closet, saved items and chats from this phone? This can't be undone.")) return;
     try {
-      await api("DELETE", "me");
+      await mine.forget();
+      sessionStorage.clear();
       location.assign("/");
     } catch (e) {
       setProblem((e as Error).message);
@@ -171,6 +170,7 @@ export function Fit() {
           {picks?.map((rail) => <Rail key={rail.label} {...rail} />)}
         </section>
       )}
+      <p className="quiet small-print">Your numbers, chats, closet and saved things are kept on this phone and nowhere else. If you clear Chrome's or Safari's data for Vesta, they are gone.</p>
       <p className="forget"><button className="link" onClick={forget}>Delete everything Vesta knows about me</button></p>
     </div>
   );
