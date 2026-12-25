@@ -9,8 +9,9 @@ Usage rule for Duet, his words 2026-12-15: "every single job, period, inside Due
 | What | Where |
 |---|---|
 | Code, the one source | `github.com/a-ayrapetov/vesta-ai-copy`, branch `vesta-cloud`, folder `vesta/` |
-| Commit running live | `c5ce478` (later commits change documents only) |
-| GitHub test job | `.github/workflows/ci.yml`: types, 139 tests and the build of `vesta/` on every push to `vesta-cloud`. Before 2026-12-25 it tested the old app in the top folder and failed on every push; those emails mean nothing |
+| Commit running live | The newest one that changes more than documents; `/api/health` shows when it was built |
+| Android app | `vesta/android/`, package `client/public/vesta.apk`, test `.github/workflows/android.yml` |
+| GitHub test job | `.github/workflows/ci.yml`: types, 155 tests and the build of `vesta/` on every push to `vesta-cloud`. Before 2026-12-25 it tested the old app in the top folder and failed on every push; those emails mean nothing |
 | Every change, decision, test result, incident, open item | `vesta/CHANGES.md` |
 | How it works and how to deploy | `vesta/README.md` |
 | This file | `vesta/HANDOFF.md` |
@@ -57,7 +58,7 @@ A shopper opens a link on a phone, adds a photo of themselves, says what they wa
 | Without AI | When the day's money is used up, chat goes on by plain rules, English only | `worker/rules.ts` |
 | Connector | MCP server at `/mcp`, 3 read-only tools, same password as Bearer | `worker/mcp.ts` |
 | Screens | React, plain CSS | `client/` |
-| Tests | 139, real local database, AI and stores scripted from recorded replies | `test/` |
+| Tests | 155, real local database, AI and stores scripted from recorded replies | `test/` |
 
 One chat message: plan (DeepSeek) and photo check (clef-2) side by side, store searches, clef-2 looks at up to 32 product photos, DeepSeek picks. About 5 seconds, about 0.2 cents.
 One picture: photo checked (one adult, head visible), FLUX makes it, clef-2 compares it with the original (same person, same hair, not slimmer, clothes changed, not undressed). Wrong: made once more. Wrong twice: not shown, the look is laid out instead.
@@ -74,7 +75,7 @@ His words, 2026-12-25: "the Anthropic key we created only last a week. Like, tha
 | How much at most | $5 a day for all visitors together, set by `AI_DOLLARS_PER_DAY` in `wrangler.jsonc`. Pictures stop at 80% of it, 40 pictures a day per internet address. Then chat goes on free, without AI. The day starts at midnight UTC, 19:00 New York | Counter in D1 table `counters`, name `ai_microdollars` |
 | What it really costs | Two friendly testers: cents a day. 2026-12-24, heavy testing by Claude: $4.24. 2026-12-25 until 14:00: $0.07 | |
 | Cloudflare's price | 10,000 neurons a day free; above that $0.011 per 1,000 neurons, which needs the Workers Paid plan | developers.cloudflare.com/workers-ai/platform/pricing, read 2026-12-25 |
-| What does expire | The lock cookie on a phone, 90 days: open the link again. The visitor cookie, 1 year | `worker/visitor.ts` |
+| What does expire | Both cookies after 400 days without a visit; every visit starts them again | `worker/visitor.ts` |
 | What the "week" was | Not known. Claude cannot see his Anthropic Console or Cloudflare dashboard. Whatever it was, the live app does not depend on it | Unverified |
 | The Claude key he pasted into a chat earlier in this work | Used only by the old laptop version, which is switched off. He should delete it in the Anthropic Console | Open item |
 
@@ -108,6 +109,16 @@ Unverified, check on the first build before trusting it:
 - Lesson on file in his knowledge base: "Deploy a Cloudflare Worker with D1 safely", path `09_Cloud_SaaS/Deploy_A_Cloudflare_Worker_With_D1_Without_Breaking_Production.md` in the Shared IT Knowledge container. Read it first.
 
 Never, in any way: rotate `SITE_KEY` or `SESSION_SECRET` (the first kills every link, the second empties every visitor's closet and chats), delete the D1 database or the R2 bucket, touch his other Workers (for example `sharedkb`) or their tokens, touch `AnisaAl/vesta-ai-copy` or branch `main`, raise `AI_DOLLARS_PER_DAY` without his word, make purchases or sign-ups for him.
+
+## The Android app
+
+A new package is needed only when something in `vesta/android/` changes. Then: raise `versionCode`, build, copy, push, deploy.
+```
+cd vesta/android
+VESTA_KEYSTORE=<vesta.p12> VESTA_KEYSTORE_PASSWORD=<its password> gradle assembleRelease     # needs JDK 21, Gradle 8.14, ANDROID_HOME with platform 36
+cp build/outputs/apk/release/vesta-release.apk ../client/public/vesta.apk
+```
+The signing key is on KAUFWAGON, `C:\Users\arkad\Workbench\Projects\Code\Vesta Android`. Never in the repository, it is public. With another key the app on a phone can't be updated, only removed and installed anew, and the fingerprint in `client/public/.well-known/assetlinks.json` has to change with it.
 
 ## How he tests it
 

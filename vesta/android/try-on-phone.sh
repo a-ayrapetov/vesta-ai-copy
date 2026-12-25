@@ -15,7 +15,8 @@ adb shell am start -W -n co.ayrapetov.vesta/com.google.androidbrowserhelper.trus
 sleep 2; shot 1-start
 sleep 20; shot 2-open
 adb shell dumpsys activity activities | grep -E "topResumedActivity|ResumedActivity" | head -3 | tee screens/activity.txt
-adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml screens/ui.xml >/dev/null 2>&1
+# Chrome hands out a page's words only after the first time somebody asks
+adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; sleep 4; adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml screens/ui.xml >/dev/null 2>&1
 adb logcat -d | grep -iE "TWALauncher|OriginVerifier|digital_asset|DigitalAsset|co.ayrapetov.vesta" | tail -80 > screens/log.txt
 # Proof, not absence: Vesta's own words are on the screen, Chrome is showing them for the app, no address bar, no crash
 ok=1

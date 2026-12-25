@@ -136,6 +136,18 @@ The message said "back tomorrow", while the counter starts again at midnight UTC
 
 Checked after it: 40 of the 200 shoppers (49 messages), 92% fully right, 97% of checks, 0 without AI: the same as before. 227 requests, 0 errors. The day's AI cost until then: $0.56.
 
+**An app to install (12-25, evening).** Arkadiy: "a package so I can install it on my phone and actually use it as a proper app".
+| What | How |
+|---|---|
+| `vesta/android/` | A small Android app (Trusted Web Activity) that shows the site full screen, run by the phone's Chrome: own icon, no address bar, camera, photos and saving as in Chrome. Changes to the site reach it by themselves; a new package only when that folder changes |
+| `client/public/vesta.apk` | The finished package, served behind the password at `/vesta.apk`. "Install the Android app" on the first screen, on Android only |
+| No password inside | The repository is public. The app shares Chrome's sign-in: whoever opened the link in Chrome is in. Otherwise: tap the link once more, it opens in the app |
+| Open without the password | `/.well-known/assetlinks.json` (which app belongs to this site), the manifest and the icons. Before, the lock hid them, and "Install" in Chrome would have had no name and no icon |
+| The sign-in no longer runs out | Was 90 days. Every visit starts 400 days again, the longest a browser keeps a cookie |
+| Checked | Google's own service confirms app and site belong together. `.github/workflows/android.yml` installs the package on an emulated phone (Android 15), opens it twice and asks for proof |
+
+*What went wrong:* the first package crashed on opening, and my check called it a success, because it only looked for an address bar and there was no app on the screen at all. The screenshots showed it. Two helper screens the library starts by itself were not declared. The check now wants Vesta's own words on the screen; run against the crashed run, it fails.
+
 **A crash after every first message (12-24).** In new Chrome `scrollIntoView` returns a promise, and React took
 it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 
@@ -143,7 +155,7 @@ it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 
 | Layer | What | Command |
 |---|---|---|
-| Server and rules, 139 | The real server on a real local database: who gets in, walls between visitors, money, budget, photos, body photos, the try-on and its guards, the connector | `npm test` |
+| Server and rules, 155 | The real server on a real local database: who gets in, walls between visitors, money, budget, photos, body photos, the try-on and its guards, the connector | `npm test` |
 | Shoppers, 200 | Written by Duet, played against the live site | `npm run shoppers` |
 | Screens, 30 steps | Every page at phone and computer size, by hand-run script | not in the repo |
 
@@ -151,6 +163,9 @@ it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 
 | What | Matters when |
 |---|---|
+| The Android package on a real Samsung, already signed in, with a photo | Now: Arkadiy is the first. The emulator only saw the password page |
+| Google asks for registered developers for packages outside its store: worldwide in 2027 | Before 2027: register, or put it in the Play Store |
+| iPhone: no package. "Add to Home Screen" in Safari gives an icon; it may ask for the password once | If a tester has an iPhone |
 | "What suits me?" can still bring one piece close to what they have on | Now and then |
 | "See this look on me" after "What goes with it?" in the closet shows the new pieces only, not their own piece | Always; closet photos are not sent to the picture model yet |
 | HEIC photos (off by default on Samsung) are refused by Chrome with "Use a JPEG or PNG" | If he switched them on in the camera |
