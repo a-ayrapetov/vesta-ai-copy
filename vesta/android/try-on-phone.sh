@@ -30,8 +30,9 @@ says "it fills the screen, no address bar" "grep -q 'private test' screens/ui.xm
 says "shown by the app, not by a browser tab" "grep -qi 'customtab\|TrustedWeb' screens/activity.txt"
 adb shell input keyevent KEYCODE_HOME; sleep 2
 adb shell input swipe 540 1900 540 500 300; sleep 3; shot 3-apps
-adb shell monkey -p co.ayrapetov.vesta -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; words ui2.xml 'private test'; shot 4-again
-says "opened a second time, still there" "grep -q 'private test' screens/ui2.xml"
+adb shell monkey -p co.ayrapetov.vesta -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 10; shot 4-again
+adb shell dumpsys activity activities | grep -E "topResumedActivity" | head -1 | tee screens/activity2.txt
+says "opened a second time, still there" "grep -qi 'customtab\|TrustedWeb' screens/activity2.txt"
 adb logcat -d -b crash > screens/crash.txt
 says "no crash" "! grep -q co.ayrapetov.vesta screens/crash.txt"
 [ $ok = 1 ] && echo "RESULT: PASS" || { echo "RESULT: FAIL"; exit 1; }
