@@ -9,8 +9,8 @@ android {
         applicationId "co.ayrapetov.vesta"
         minSdk 26
         targetSdk 36
-        versionCode 1 // one more for every package that goes out
-        versionName "1.0"
+        versionCode 2 // one more for every package that goes out
+        versionName "1.1"
     }
     // The key is not in the repository. Without it the package is built unsigned
     def key = System.getenv("VESTA_KEYSTORE")
@@ -22,7 +22,7 @@ android {
             keyPassword System.getenv("VESTA_KEYSTORE_PASSWORD")
         }
     }
-    buildTypes { release { minifyEnabled true; shrinkResources true; proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"); if (key) signingConfig signingConfigs.vesta } }
+    buildTypes { release { if (key) signingConfig signingConfigs.vesta } }
 }
 
 dependencies { implementation "com.google.androidbrowserhelper:androidbrowserhelper:2.8.0" }

@@ -16,9 +16,18 @@ sleep 2; shot 1-start
 sleep 20; shot 2-open
 adb shell dumpsys activity activities | grep -E "topResumedActivity|ResumedActivity" | head -3 | tee screens/activity.txt
 adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml screens/ui.xml >/dev/null 2>&1
-adb logcat -d | grep -iE "TWALauncher|OriginVerifier|digital_asset|DigitalAsset|co.ayrapetov.vesta" | tail -40 > screens/log.txt
-if grep -q 'com.android.chrome:id/url_bar' screens/ui.xml; then echo "RESULT: address bar visible"; else echo "RESULT: full screen, no address bar"; fi
+adb logcat -d | grep -iE "TWALauncher|OriginVerifier|digital_asset|DigitalAsset|co.ayrapetov.vesta" | tail -80 > screens/log.txt
+# Proof, not absence: Vesta's own words are on the screen, Chrome is showing them for the app, no address bar, no crash
+ok=1
+says() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; ok=0; fi; }
+says "Vesta's page is on the screen" "grep -q 'private test' screens/ui.xml"
+says "it fills the screen, no address bar" "grep -q 'private test' screens/ui.xml && ! grep -qE 'id/(url_bar|title_url_container|toolbar)\"' screens/ui.xml"
+says "shown by the app, not by a browser tab" "grep -qi 'customtab\|TrustedWeb' screens/activity.txt"
 adb shell input keyevent KEYCODE_HOME; sleep 2
 adb shell input swipe 540 1900 540 500 300; sleep 3; shot 3-apps
 adb shell monkey -p co.ayrapetov.vesta -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 6; shot 4-again
-grep -q 'com.android.chrome:id/url_bar' screens/ui.xml && exit 1 || exit 0
+adb shell uiautomator dump /sdcard/ui2.xml >/dev/null 2>&1; adb pull /sdcard/ui2.xml screens/ui2.xml >/dev/null 2>&1
+says "opened a second time, still there" "grep -q 'private test' screens/ui2.xml"
+adb logcat -d -b crash > screens/crash.txt
+says "no crash" "! grep -q co.ayrapetov.vesta screens/crash.txt"
+[ $ok = 1 ] && echo "RESULT: PASS" || { echo "RESULT: FAIL"; exit 1; }

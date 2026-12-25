@@ -1,11 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
+    <!-- For FocusActivity: bring the open app back to the front -->
+    <uses-permission android:name="android.permission.REORDER_TASKS" />
 
     <application
         android:allowBackup="false"
         android:icon="@mipmap/icon"
         android:label="Vesta"
+        android:manageSpaceActivity="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity"
         android:theme="@style/Launch">
 
         <!-- App and site vouch for each other: this, and /.well-known/assetlinks.json on the site. Without both, Chrome shows its address bar -->
@@ -38,6 +41,12 @@
             <!-- Opening the app again goes back to where it was -->
             <meta-data android:name="android.support.customtabs.trusted.LAUNCH_HANDLER_CLIENT_MODE" android:value="focus-existing" />
         </activity>
+
+        <!-- The library starts both by itself and does not declare them. Without the first the app crashed on opening (2026-12-25) -->
+        <activity android:name="com.google.androidbrowserhelper.trusted.ManageDataLauncherActivity" android:exported="false">
+            <meta-data android:name="android.support.customtabs.trusted.MANAGE_SPACE_URL" android:value="https://vesta.aglitch.workers.dev/" />
+        </activity>
+        <activity android:name="com.google.androidbrowserhelper.trusted.FocusActivity" android:exported="true" />
 
         <provider
             android:name="androidx.core.content.FileProvider"
