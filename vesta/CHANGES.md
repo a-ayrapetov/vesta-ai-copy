@@ -122,10 +122,10 @@ The message said "back tomorrow", while the counter starts again at midnight UTC
 
 **"CI: All jobs have failed" on every push (12-25).** GitHub's test job was still the old app's: it tested the top folder (Postgres, the old server), never `vesta/`. 28 runs on this branch, 0 passed. The live app was never affected. *Fixed:* the job now checks `vesta/`: types, tests, build.
 
-**Used like a phone, before Arkadiy's own test (12-25, evening).** The live site in a phone-sized browser, with stock photos of eight adults made to look like phone photos (12 megapixels, stored sideways). Fixed, each server and measuring fix with a test that failed first; live as `c5ce478`:
+**Used like a phone, before Arkadiy's own test (12-25, evening).** The live site in a phone-sized browser, with stock photos of six adults, four of them made to look like phone photos (12 megapixels, stored sideways). Fixed, each server and measuring fix with a test that failed first; live as `c5ce478`:
 | Found | Now |
 |---|---|
-| A selfie came back as a whole person with a made-up slim body, called "This look on you" | Only what the photo has room for is worn, in the same framing, and a line says why. If the head in the finished picture is under 70% of its size in the photo, the camera moved back and it is made again; twice: not shown. Four selfies and half photos on the live site: all right |
+| A selfie came back as a whole person with a made-up slim body, called "This look on you" | Only what the photo has room for is worn, in the same framing, and a line says why. If the head in the finished picture is under 70% of its size in the photo, the camera moved back and it is made again; twice: not shown. Four selfies and half photos on the live site: all right at the first try, so the head check itself has only met scripted pictures |
 | The answer to a selfie talked about "your legs and torso". The sentence was copied from an example in the instructions | Example removed; the eyes say whether legs are in the photo, and if not, nobody mentions them, also later in the chat |
 | "See this look on me" was hidden behind the typing bar on a phone when the answer was long | It stands beside the photo. Checked at 384 x 740 and 360 x 640 |
 | A man in a navy suit was offered a navy blazer, navy trousers, a white shirt and brown shoes: 4 of 4 times | The planner's form asked for searches before it asked what is in the photo. The order is turned round. Afterwards 3 of 4 got another outfit; now and then one still comes close |
