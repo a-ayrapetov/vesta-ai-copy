@@ -244,7 +244,7 @@ const garment = (name: string) => ({ name, image: JACKET });
 /** The check, the look for the head, and the picture itself. */
 const dresser = (over: Record<string, number> = {}, head: object | null = { left: 40, top: 5, right: 60, bottom: 25 }) => (call: AiCall) =>
   isTryOn(call) ? { image: PHOTO.split(",")[1] }
-  : isEyes(call) ? { answers: Object.fromEntries(Object.keys(call.input.questions).map((id) => [id, { type: "noul", noul: over[id] ?? (id.startsWith("bare") || ["minor", "undressed", "slim", "more"].includes(id) ? 0.02 : 0.97) }])), usage: { input_tokens: 1000 } }
+  : isEyes(call) ? { answers: Object.fromEntries(Object.keys(call.input.questions).map((id) => [id, { type: "noul", noul: over[id] ?? (id.startsWith("bare") || ["minor", "undressed", "slim"].includes(id) ? 0.02 : 0.97) }])), usage: { input_tokens: 1000 } }
   : says({ head, hips: over.hips !== 0, feet: over.feet !== 0 });
 const wear = (over: object = {}) => ({ photo: PHOTO, garments: [garment("Brown jacket")], ...over });
 const sentForm = (call: AiCall) => new Response(call.input.multipart.body, { headers: { "content-type": call.input.multipart.contentType } }).formData();
@@ -374,8 +374,6 @@ test.each([
   ["somebody else twice: she sees none of them", [{ same: 0.3 }], 503, 2],
   ["other hair twice: none either", [{ hair: 0.1 }], 503, 2],
   ["slimmer than she is, then right", [{ slim: 0.6 }, {}], 200, 2],
-  ["legs made up under a selfie, then right", [{ more: 0.95 }, {}], 200, 2],
-  ["legs made up under a selfie twice: not shown", [{ more: 0.95 }], 503, 2],
   ["right at once: no second picture is paid for", [{}], 200, 1],
 ])("the finished picture is checked: %s", async (_what, scores, status, pictures) => {
   const { browser, aiCalls } = await server({ ai: checked(scores as Record<string, number>[]) });
@@ -842,6 +840,24 @@ test("a selfie: only what the photo has room for is worn, no legs are asked for,
   expect(prompt).not.toMatch(/chinos|derby/i);
   expect(prompt).toMatch(/ends above the waist/i);
   expect(answer.headers.get("x-vesta-note")).toMatch(/ends above your waist.*knees up/i);
+});
+/** A selfie where the head is found at these sizes, in percent of the height: first in the photo, then in each finished picture. */
+const heads = (...sizes: number[]) => { let n = 0; return (call: AiCall) => (isTryOn(call) || isEyes(call) ? dresser()(call) : says({ head: { left: 30, top: 5, right: 70, bottom: 5 + sizes[Math.min(n++, sizes.length - 1)] }, hips: false, feet: false })); };
+test.each([
+  ["the same size: shown", heads(50, 48), 200, 1],
+  ["much smaller, so a body was made up under it: made again", heads(50, 15, 50), 200, 2],
+  ["much smaller twice: not shown", heads(50, 15), 503, 2],
+])("a selfie, and the head in the finished picture is %s", async (_what, ai, status, pictures) => {
+  const { browser, aiCalls } = await server({ ai });
+  expect((await (await browser()).send("POST", "/api/tryon", wear({ garments: selfie }))).status).toBe(status);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(pictures);
+});
+test("the planner says what is in the photo before it searches", async () => {
+  const { browser, aiCalls } = await server({ ai: good() });
+  await (await browser()).say("What would suit me?", { photo: PHOTO });
+  const form = String(aiCalls.find(isPlan)!.input.messages[0].content); // the form is sent as text
+  expect(form.indexOf('"wears":{')).toBeGreaterThan(0);
+  expect(form.indexOf('"wears":{')).toBeLessThan(form.indexOf('"searches":{'));
 });
 test("a selfie and only trousers: says which photo is needed, and pays for no picture", async () => {
   const { browser, aiCalls } = await server({ ai: dresser({ hips: 0, feet: 0 }) });

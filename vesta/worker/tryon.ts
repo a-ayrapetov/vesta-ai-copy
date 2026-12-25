@@ -168,8 +168,10 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
         prompt += " Important: the old clothes of image 0 must be gone, replaced by the new ones.";
         continue;
       }
-      // A body the photo never showed is somebody else's, however right the face is
-      if (seen.more >= 0.5) {
+      // A selfie that came back as a whole person: the face is right, the body is somebody else's. The head gives it away, it got
+      // smaller. Asking the eyes was too close to call: a good picture scored 0.43 (2026-12-25)
+      const after = body.hips ? null : await readPerson(env, { contentType: photo.contentType, base64: image }, { ...person, width: side(person.width), height: side(person.height) });
+      if (after?.head && (after.head.bottom - after.head.top) / side(person.height) < 0.7 * ((head.bottom - head.top) / person.height)) {
         why = "I couldn't get a picture that really looks like you this time. Try again, or use a photo from the knees up.";
         prompt += " Important: the last try moved the camera back and made up parts of the body that image 0 does not show. Frame it exactly like image 0.";
         continue;

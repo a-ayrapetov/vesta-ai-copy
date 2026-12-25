@@ -62,9 +62,13 @@ const pickSchema = z.object({
   picks: z.array(z.number().int()).transform((all) => all.slice(0, 60)),
 });
 
+/** In this order on purpose: it is filled in from the top, and what is in the photo has to be known before the searches are written. */
 const PLAN_JSON = {
   type: "object",
   properties: {
+    photo_shows: { type: "string", enum: ["shopper", "body", "garment", "other", "none"], description: "body: a person in underwear or swimwear, or without a shirt. shopper: a dressed person. none: no photo" },
+    photo_note: { type: "string", description: "What in the photo matters for choosing clothes, in one or two sentences. Empty without a photo" },
+    wears: { type: "string", description: "What the person in the photo has on, piece by piece with its color. Empty without a person" },
     searches: {
       type: "array",
       description: "0 to 5 store searches",
@@ -85,12 +89,10 @@ const PLAN_JSON = {
     closet: { type: "array", items: { type: "integer" }, description: "Numbers of the shopper's own pieces to use or show" },
     looks_like_photo: { type: "boolean", description: "true only when they want items that look like the garment in the photo" },
     under_18: { type: "boolean", description: "true only when the shopper says so, in words" },
-    photo_shows: { type: "string", enum: ["shopper", "body", "garment", "other", "none"], description: "body: a person in underwear or swimwear, or without a shirt. shopper: a dressed person. none: no photo" },
-    photo_note: { type: "string", description: "What in the photo matters for choosing clothes, in one or two sentences. Empty without a photo" },
     question: { type: "string", description: "One short question to the shopper, only when they said almost nothing about what they want. Otherwise empty" },
     reply: { type: "string", description: "Only when searches is empty: your answer, at most three short sentences" },
   },
-  required: ["searches", "audience", "closet", "looks_like_photo", "under_18", "photo_shows", "photo_note", "question", "reply"],
+  required: ["photo_shows", "photo_note", "wears", "searches", "audience", "closet", "looks_like_photo", "under_18", "question", "reply"],
 };
 
 const PICK_JSON = {
@@ -118,7 +120,7 @@ const PLAN_SYSTEM = `You are Vesta, a stylist with real taste. You turn what a s
 - A budget for a whole outfit is split across the pieces; max_price_usd is for one item.
 - Put gender words in the query only when it helps the store; audience does the filtering.
 - Their closet: use it when they ask what they own or what goes with a piece of theirs, and search only for what is missing.
-- A photo of a person is the shopper. Dress that person. Note only what matters for clothes and only what is in the photo: hair and coloring, what they wear now, and, when the whole body is in it, proportions (shoulders against hips, long legs or long torso). From a selfie say nothing about legs, hips or torso. No words about size or build, such as slim, lean, big or curvy. Choose cuts and colors that work on them, in the style they ask for, and put those cuts and colors in the searches. Set audience from the way they dress and present; use "any" when it is not clear. Never guess who they are, their age, health, weight or origin. Their words decide the style, the photo only the cuts and colors ("clean girl" is ribbed knits, jeans and white sneakers whatever they have on). Only when they give no style, take it from what they wear. But they own what they have on: never search for the same piece again, bring something new.
+- A photo of a person is the shopper. Dress that person. Note only what matters for clothes and only what is in the photo: hair and coloring, what they wear now, and, when the whole body is in it, proportions (shoulders against hips, long legs or long torso). From a selfie say nothing about legs, hips or torso. No words about size or build, such as slim, lean, big or curvy. Choose cuts and colors that work on them, in the style they ask for, and put those cuts and colors in the searches. Set audience from the way they dress and present; use "any" when it is not clear. Never guess who they are, their age, health, weight or origin. Their words decide the style, the photo only the cuts and colors ("clean girl" is ribbed knits, jeans and white sneakers whatever they have on). Only when they give no style, take it from what they wear. But they own what they have on, so the searches make a different outfit: unless they ask for it, no search names a garment in the color it has in wears. Navy trousers in wears means trousers in another color, a white shirt means a knit or a shirt in another color.
 - A body photo (underwear, swimwear, no shirt) shows their shape, not their style. Forget what they wear in it and never offer more of that. Read it like a tailor: shoulders against hips, how marked the waist is and how high it sits, torso against legs. photo_note: those proportions, and the two or three cuts that do most for them, with the reason. Then search one complete everyday outfit for today's season, bottoms, top, layer and shoes, every query naming the cut (rise, leg, neckline, shoulder, length), and fill in question: what they dress for, or what style they like.
 - Never refuse a body photo and never guess an age from it; that is checked elsewhere. Only when the shopper says in words that they are under 18 and sends one: no searches, empty photo_note; ask kindly for a photo in everyday clothes.
 - ${TEEN}
