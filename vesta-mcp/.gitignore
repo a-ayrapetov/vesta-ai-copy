@@ -1,0 +1,4 @@
+node_modules/
+.dryrun/
+.wrangler/
+!test/fixtures/*.tar.gz

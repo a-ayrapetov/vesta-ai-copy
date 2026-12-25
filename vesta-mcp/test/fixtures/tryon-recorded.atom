@@ -1,0 +1,456 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom" xmlns:media="http://search.yahoo.com/mrss/" xml:lang="en-US">
+  <id>tag:github.com,2008:/a-ayrapetov/vesta-ai-copy/commits/duet/try-on</id>
+  <link type="text/html" rel="alternate" href="https://github.com/a-ayrapetov/vesta-ai-copy/commits/duet/try-on"/>
+  <link type="application/atom+xml" rel="self" href="https://github.com/a-ayrapetov/vesta-ai-copy/commits/duet/try-on.atom"/>
+  <title>Recent Commits to vesta-ai-copy:duet/try-on</title>
+  <updated>2026-12-25T19:14:28Z</updated>
+  <entry>
+    <id>tag:github.com,2008:Grit::Commit/80559421de2f6b518bf9cd1f00e5672d73a89b9c</id>
+    <link type="text/html" rel="alternate" href="https://github.com/a-ayrapetov/vesta-ai-copy/commit/80559421de2f6b518bf9cd1f00e5672d73a89b9c"/>
+    <title>
+        CI checks the app in vesta/ on this branch too, like vesta-cloud
+    </title>
+    <updated>2026-12-25T19:14:28Z</updated>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/350472671?s=30&amp;v=4"/>
+    <author>
+      <name>a-ayrapetov</name>
+      <uri>https://github.com/a-ayrapetov</uri>
+    </author>
+    <content type="html">
+      &lt;pre style=&#39;white-space:pre-wrap;width:81ex&#39;&gt;CI checks the app in vesta/ on this branch too, like vesta-cloud
+
+This branch still ran the old top-folder app&amp;#39;s tests, which have failed on
+every push since Dec 24. Takes the vesta/ workflow from vesta-cloud (3cc54a8)
+and also runs it on duet/ branches.
+
+Co-Authored-By: Claude Opus 5.5 &amp;lt;noreply@anthropic.com&amp;gt;&lt;/pre&gt;
+    </content>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Grit::Commit/2a86df9c588d8c3b06782cb36c3252fb62313cc3</id>
+    <link type="text/html" rel="alternate" href="https://github.com/a-ayrapetov/vesta-ai-copy/commit/2a86df9c588d8c3b06782cb36c3252fb62313cc3"/>
+    <title>
+        Add try-on: Cloudflare Workers AI (Pruna) first, FASHN as spare
+    </title>
+    <updated>2026-12-24T06:30:25Z</updated>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/81847?s=30&amp;v=4"/>
+    <author>
+      <name>claude</name>
+      <uri>https://github.com/claude</uri>
+    </author>
+    <content type="html">
+      &lt;pre style=&#39;white-space:pre-wrap;width:81ex&#39;&gt;Add try-on: Cloudflare Workers AI (Pruna) first, FASHN as spare
+
+One function, tryOn(env, person, garment): photo bytes in, picture bytes
+and dollar cost out. No storage, no logging, clear errors for a bad
+photo, no credit, timeout, busy and missing setup. Tests use the
+example replies from the Cloudflare and FASHN docs.
+
+Co-Authored-By: Claude Opus 5.5 &amp;lt;noreply@anthropic.com&amp;gt;&lt;/pre&gt;
+    </content>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Grit::Commit/f90ff63c731a184bf5bbdaa3d2c2f3a00b60c518</id>
+    <link type="text/html" rel="alternate" href="https://github.com/a-ayrapetov/vesta-ai-copy/commit/f90ff63c731a184bf5bbdaa3d2c2f3a00b60c518"/>
+    <title>
+        Vesta 2: new app for Cloudflare Workers (work in progress)
+    </title>
+    <updated>2026-12-24T06:18:26Z</updated>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/350472671?s=30&amp;v=4"/>
+    <author>
+      <name>a-ayrapetov</name>
+      <uri>https://github.com/a-ayrapetov</uri>
+    </author>
+    <content type="html">
+      &lt;pre style=&#39;white-space:pre-wrap;width:81ex&#39;&gt;Vesta 2: new app for Cloudflare Workers (work in progress)&lt;/pre&gt;
+    </content>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Grit::Commit/1dd9a5e183acd81be37ac191af0d1c4eb3c5ea02</id>
+    <link type="text/html" rel="alternate" href="https://github.com/a-ayrapetov/vesta-ai-copy/commit/1dd9a5e183acd81be37ac191af0d1c4eb3c5ea02"/>
+    <title>
+        Read Claude&#39;s text wherever it is in the reply
+    </title>
+    <updated>2026-12-24T05:59:06Z</updated>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/350472671?s=30&amp;v=4"/>
+    <author>
+      <name>a-ayrapetov</name>
+      <uri>https://github.com/a-ayrapetov</uri>
+    </author>
+    <content type="html">
+      &lt;pre style=&#39;white-space:pre-wrap;width:81ex&#39;&gt;Read Claude&amp;#39;s text wherever it is in the reply&lt;/pre&gt;
+    </content>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Grit::Commit/9d29090832efd74f44c43eb088cf5bd77c751f0e</id>
+    <link type="text/html" rel="alternate" href="https://github.com/a-ayrapetov/vesta-ai-copy/commit/9d29090832efd74f44c43eb088cf5bd77c751f0e"/>
+    <title>
+        Cheapest Claude model by default (Haiku 5.5); no temperature, which i…
+    </title>
+    <updated>2026-12-24T05:57:49Z</updated>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/350472671?s=30&amp;v=4"/>
+    <author>
+      <name>a-ayrapetov</name>
+      <uri>https://github.com/a-ayrapetov</uri>
+    </author>
+    <content type="html">
+      &lt;pre style=&#39;white-space:pre-wrap;width:81ex&#39;&gt;Cheapest Claude model by default (Haiku 5.5); no temperature, which it refuses&lt;/pre&gt;
+    </content>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Grit::Commit/7eac513edc4f5527b0ecfee1a62ddddaba3b500a</id>
+    <link type="text/html" rel="alternate" href="https://github.com/a-ayrapetov/vesta-ai-copy/commit/7eac513edc4f5527b0ecfee1a62ddddaba3b500a"/>
+    <title>
+        One-tap link, works without credit, real pictures on Trends, one-past…
+    </title>
+    <updated>2026-12-24T05:51:01Z</updated>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/350472671?s=30&amp;v=4"/>
+    <author>
+      <name>a-ayrapetov</name>
+      <uri>https://github.com/a-ayrapetov</uri>
+    </author>
+    <content type="html">
+      &lt;pre style=&#39;white-space:pre-wrap;width:81ex&#39;&gt;One-tap link, works without credit, real pictures on Trends, one-paste installer
+
+- shared link signs the visitor in by itself; an update keeps the same address
+- no API credit left: chat goes on with live store search, tested
+- Trends used an image service that was shut down; now real store items
+- windows/Install-Vesta.ps1: installs and shares on another PC without admin rights&lt;/pre&gt;
+    </content>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Grit::Commit/cf16edb3f96e1fab10a679596a90ec762e79944f</id>
+    <link type="text/html" rel="alternate" href="https://github.com/a-ayrapetov/vesta-ai-copy/commit/cf16edb3f96e1fab10a679596a90ec762e79944f"/>
+    <title>
+        Share script: check the new address through Cloudflare DNS, not the r…
+    </title>
+    <updated>2026-12-24T05:42:26Z</updated>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/350472671?s=30&amp;v=4"/>
+    <author>
+      <name>a-ayrapetov</name>
+      <uri>https://github.com/a-ayrapetov</uri>
+    </author>
+    <content type="html">
+      &lt;pre style=&#39;white-space:pre-wrap;width:81ex&#39;&gt;Share script: check the new address through Cloudflare DNS, not the router&lt;/pre&gt;
+    </content>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Grit::Commit/768f2186a1f02eec8f097231800259e303067278</id>
+    <link type="text/html" rel="alternate" href="https://github.com/a-ayrapetov/vesta-ai-copy/commit/768f2186a1f02eec8f097231800259e303067278"/>
+    <title>
+        Share a password-locked copy by link; shorter chat replies
+    </title>
+    <updated>2026-12-24T05:40:31Z</updated>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/350472671?s=30&amp;v=4"/>
+    <author>
+      <name>a-ayrapetov</name>
+      <uri>https://github.com/a-ayrapetov</uri>
+    </author>
+    <content type="html">
+      &lt;pre style=&#39;white-space:pre-wrap;width:81ex&#39;&gt;Share a password-locked copy by link; shorter chat replies
+
+- middleware/siteGate.ts: SITE_PASSWORD locks every page and API route, 20 wrong guesses
+  per 10 minutes, chat capped per day for the whole site
+- Share Vesta.cmd / Stop Sharing.cmd: production build behind a Cloudflare quick tunnel;
+  the tunnel opens only after the lock is seen to refuse a visitor
+- replies next to product cards: two short sentences, plain text&lt;/pre&gt;
+    </content>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Grit::Commit/a4c692523707078a1ced6f2dac6f42a794277f9e</id>
+    <link type="text/html" rel="alternate" href="https://github.com/a-ayrapetov/vesta-ai-copy/commit/a4c692523707078a1ced6f2dac6f42a794277f9e"/>
+    <title>
+        Named products get one search, not an outfit; Claude picks the search…
+    </title>
+    <updated>2026-12-24T04:32:03Z</updated>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/350472671?s=30&amp;v=4"/>
+    <author>
+      <name>a-ayrapetov</name>
+      <uri>https://github.com/a-ayrapetov</uri>
+    </author>
+    <content type="html">
+      &lt;pre style=&#39;white-space:pre-wrap;width:81ex&#39;&gt;Named products get one search, not an outfit; Claude picks the searches when a key is set
+
+- &amp;#39;doc&amp;#39;s&amp;#39;, &amp;#39;brown doc martins&amp;#39;, &amp;#39;501s&amp;#39;, &amp;#39;chucks&amp;#39;, &amp;#39;timbs&amp;#39;: one search under the store&amp;#39;s name,
+  the asked color first, and a plain note when the model number was not found
+- a bare garment after a style keeps the style (&amp;#39;heavy metal&amp;#39; then &amp;#39;boots&amp;#39;)
+- searchPlan.ts: with a Claude key, Claude turns the message into store searches
+  (not yet run against the live API; no key here)
+- second page of store results, so 20 candidates instead of 10&lt;/pre&gt;
+    </content>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Grit::Commit/5237374e1058bf8c9fd4de28f3e8bb904357ff03</id>
+    <link type="text/html" rel="alternate" href="https://github.com/a-ayrapetov/vesta-ai-copy/commit/5237374e1058bf8c9fd4de28f3e8bb904357ff03"/>
+    <title>
+        Windows scripts: keep the database next to the app, reinstall after u…
+    </title>
+    <updated>2026-12-24T04:21:39Z</updated>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/350472671?s=30&amp;v=4"/>
+    <author>
+      <name>a-ayrapetov</name>
+      <uri>https://github.com/a-ayrapetov</uri>
+    </author>
+    <content type="html">
+      &lt;pre style=&#39;white-space:pre-wrap;width:81ex&#39;&gt;Windows scripts: keep the database next to the app, reinstall after updates, honest stop check&lt;/pre&gt;
+    </content>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Grit::Commit/f7bc95e2cfddead0328da845ce9ac45bc2889d03</id>
+    <link type="text/html" rel="alternate" href="https://github.com/a-ayrapetov/vesta-ai-copy/commit/f7bc95e2cfddead0328da845ce9ac45bc2889d03"/>
+    <title>
+        Chat finds real clothes; body photo is read on the device; no AI key …
+    </title>
+    <updated>2026-12-24T04:18:29Z</updated>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/350472671?s=30&amp;v=4"/>
+    <author>
+      <name>a-ayrapetov</name>
+      <uri>https://github.com/a-ayrapetov</uri>
+    </author>
+    <content type="html">
+      &lt;pre style=&#39;white-space:pre-wrap;width:81ex&#39;&gt;Chat finds real clothes; body photo is read on the device; no AI key needed for either
+
+Root cause of &amp;#39;same 4 items for every question&amp;#39;: products came from a 12-item demo
+list picked by a keyword router; words it did not know (heavy metal) were dropped,
+and Claude never chose what to search, with or without a key.
+
+- services/shopSearch.ts: live search across Shopify stores through Shop MCP
+  (https://shopify.dev/docs/agents/shop-mcp), no key; real photos, prices, buy links
+- services/stylist.ts: searches the shopper&amp;#39;s own words, one search per garment,
+  keeps the topic across turns, never repeats an item in a chat, reads a price cap,
+  occasions, &amp;#39;what goes with&amp;#39;, garment photos (image search), closet questions;
+  says so when it has nothing or the store search is down
+- My Fit picks come from live stores, only cuts that suit the profile
+- shared/photoMeasure.ts + client/src/lib/bodyPhoto.ts: body photo measured in the
+  browser (MediaPipe pose model, Apache-2.0), never uploaded; width-to-circumference
+  lines fitted on ANSUR II; errors shown on the page instead of hidden
+- with a Claude key: Claude writes the words, the live products are the cards
+- old replies: season follows the calendar; no demo filler when live search is on
+- 29 new tests against a recorded real store reply; SHOP_SEARCH=off keeps tests offline&lt;/pre&gt;
+    </content>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Grit::Commit/c84dffcd3e5932c28a09d3101edc93c46d8974c4</id>
+    <link type="text/html" rel="alternate" href="https://github.com/a-ayrapetov/vesta-ai-copy/commit/c84dffcd3e5932c28a09d3101edc93c46d8974c4"/>
+    <title>
+        Test build: fixed version + My Fit, with one-click start for Windows
+    </title>
+    <updated>2026-12-24T03:58:37Z</updated>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/350472671?s=30&amp;v=4"/>
+    <author>
+      <name>a-ayrapetov</name>
+      <uri>https://github.com/a-ayrapetov</uri>
+    </author>
+    <content type="html">
+      &lt;pre style=&#39;white-space:pre-wrap;width:81ex&#39;&gt;Test build: fixed version + My Fit, with one-click start for Windows&lt;/pre&gt;
+    </content>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Grit::Commit/9d5d88516ff677124b305e3a4cf0cbde1b4f4c3b</id>
+    <link type="text/html" rel="alternate" href="https://github.com/a-ayrapetov/vesta-ai-copy/commit/9d5d88516ff677124b305e3a4cf0cbde1b4f4c3b"/>
+    <title>
+        Fixed version of Vesta AI: review fixes on top of m6 + 2026-11-07 har…
+    </title>
+    <updated>2026-12-24T01:10:08Z</updated>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/350472671?s=30&amp;v=4"/>
+    <author>
+      <name>a-ayrapetov</name>
+      <uri>https://github.com/a-ayrapetov</uri>
+    </author>
+    <content type="html">
+      &lt;pre style=&#39;white-space:pre-wrap;width:81ex&#39;&gt;Fixed version of Vesta AI: review fixes on top of m6 + 2026-11-07 hardening
+
+No new features. Every fix has a test that failed against the old code first.
+Explanation for each: docs/REVIEW_2026-12-23.md
+
+Chat
+- history sent to Claude never opens with the app&amp;#39;s welcome line; text only,
+  last 20 messages, 8000 chars each; browser stops re-uploading earlier photos
+  (4th photo in a chat was a 30 MB request -&amp;gt; 413)
+- a 429 no longer switches Claude off until restart (timed wait instead);
+  no key / placeholder key / rejected key stop calling the API every message
+Privacy and uploads
+- session cookie value no longer in wardrobe image paths or JSON responses
+  (npm run wardrobe:rehome moves older files)
+- wardrobe and try-on decode the bytes: only real JPEG/PNG/GIF/WebP/AVIF;
+  wardrobe item cap; try-on input limits, 400s and per-address throttle
+- Python try-on service: Flask debugger off, no CORS, localhost by default;
+  Compose publishes Postgres and the sidecar to 127.0.0.1 only
+Routing
+- whole-word matching for garment, color and style words (&amp;#39;hat&amp;#39; in &amp;#39;what&amp;#39;,
+  &amp;#39;red&amp;#39; in &amp;#39;tailored&amp;#39;, &amp;#39;chic&amp;#39; in &amp;#39;Chicago&amp;#39;); navy outfit is a style request;
+  &amp;#39;what do I own&amp;#39; shows the closet (I1 now supported)
+Other
+- stable product order, error handler answers once and hides 5xx detail,
+  bounded limit and click source, TRUST_PROXY, six icon buttons named,
+  author&amp;#39;s model first with a spare&lt;/pre&gt;
+    </content>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Grit::Commit/fe41759994988bf8ec7533cab7a6f2f0cf261da2</id>
+    <link type="text/html" rel="alternate" href="https://github.com/a-ayrapetov/vesta-ai-copy/commit/fe41759994988bf8ec7533cab7a6f2f0cf261da2"/>
+    <title>
+        My Fit page, fit notes on chat cards, eval coverage and docs for the …
+    </title>
+    <updated>2026-12-24T00:39:31Z</updated>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/350472671?s=30&amp;v=4"/>
+    <author>
+      <name>a-ayrapetov</name>
+      <uri>https://github.com/a-ayrapetov</uri>
+    </author>
+    <content type="html">
+      &lt;pre style=&#39;white-space:pre-wrap;width:81ex&#39;&gt;My Fit page, fit notes on chat cards, eval coverage and docs for the fit profile
+
+- client: /profile is now My Fit (details form in cm or inches, photo check,
+  guidelines, picks by cut with reasons, category filter, delete)
+- chat cards show why a cut suits the shopper
+- eval:chat: E3 and E5 promoted to supported sims (fit read from chat, card order);
+  E4 and I5 stay pending with the remaining gap stated
+- claudeModels: default claude-sonnet-5-6 (checked against the models overview 2026-12-23)
+- docs: FIT_PROFILE.md, FEATURES.md, SHOPPING_QUESTIONS.md, RISKS_AND_BACKLOG.md&lt;/pre&gt;
+    </content>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Grit::Commit/04df0a7db35935eab4ced7e0372cfe44aa0b71d4</id>
+    <link type="text/html" rel="alternate" href="https://github.com/a-ayrapetov/vesta-ai-copy/commit/04df0a7db35935eab4ced7e0372cfe44aa0b71d4"/>
+    <title>
+        Fit profile: body shape, height and fit preference drive clothing picks
+    </title>
+    <updated>2026-12-24T00:35:43Z</updated>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/350472671?s=30&amp;v=4"/>
+    <author>
+      <name>a-ayrapetov</name>
+      <uri>https://github.com/a-ayrapetov</uri>
+    </author>
+    <content type="html">
+      &lt;pre style=&#39;white-space:pre-wrap;width:81ex&#39;&gt;Fit profile: body shape, height and fit preference drive clothing picks
+
+Server side of &amp;#39;use your body, get clothing options&amp;#39; (SHOPPING_QUESTIONS E3-E5, I5):
+- shared/bodyProfile.ts: profile types, shape from bust/waist/hips (FFIT-derived
+  thresholds), height band (petite/regular/tall)
+- services/fitStyling.ts: cut tags read from product text, per-shape rules,
+  bounded fit score with a shopper-facing reason, mentor prompt section
+- services/bodyPhoto.ts: Claude vision reads a body photo through a forced tool
+  call; the photo is never stored or logged
+- body_profiles table (one per browser session), storage, startup safety net, migration
+- API: GET/PUT/DELETE /api/body-profile, POST /api/body-profile/photo (throttled),
+  GET /api/body-profile/recommendations
+- chat: saved profile and shapes named in chat reorder product cards and brief the mentor
+- fashionIntent: whole-word garment matching (fixes &amp;#39;hat&amp;#39; in &amp;#39;what&amp;#39;)
+- listProducts: stable order for paging
+- 19 demo products with real cut words; 51 new tests&lt;/pre&gt;
+    </content>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Grit::Commit/75b788581d598ac1948c9b06a28199ce5f04c16a</id>
+    <link type="text/html" rel="alternate" href="https://github.com/a-ayrapetov/vesta-ai-copy/commit/75b788581d598ac1948c9b06a28199ce5f04c16a"/>
+    <title>
+        Merge Anisa&#39;s feat/m6-shopping-questions (try-on, wardrobe, shopping …
+    </title>
+    <updated>2026-12-24T00:26:03Z</updated>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/350472671?s=30&amp;v=4"/>
+    <author>
+      <name>a-ayrapetov</name>
+      <uri>https://github.com/a-ayrapetov</uri>
+    </author>
+    <content type="html">
+      &lt;pre style=&#39;white-space:pre-wrap;width:81ex&#39;&gt;Merge Anisa&amp;#39;s feat/m6-shopping-questions (try-on, wardrobe, shopping questions) into the hardening branch
+
+Conflicts resolved in server/index.ts, routes.ts, storage.ts, services/fashionAi.ts:
+both sides kept (session-scoped chats + validation + rate limit, and wardrobe grounding).
+Model list stays in claudeModels.ts. Also fixed two typecheck errors that came with m6:
+top-level await in evalTryOn.ts, and sharp composite &amp;#39;opacity&amp;#39; (not a sharp option; it
+was ignored so the overlay garment was fully opaque).&lt;/pre&gt;
+    </content>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Grit::Commit/96980d0c439d6457842f8e19b8aa72ea9709cc73</id>
+    <link type="text/html" rel="alternate" href="https://github.com/a-ayrapetov/vesta-ai-copy/commit/96980d0c439d6457842f8e19b8aa72ea9709cc73"/>
+    <title>
+        Review: restore Claude chat, scope chat history, harden API, add test…
+    </title>
+    <updated>2026-11-07T07:11:05Z</updated>
+    <media:thumbnail height="30" width="30" url="https://1.gravatar.com/avatar/e8511ea3c86f74c971fd37f8c9d815d5?d=https%3A%2F%2Fgithub.githubassets.com%2Fimages%2Fgravatars%2Fgravatar-user-420.png&amp;r=g&amp;s=30"/>
+    <author>
+      <name></name>
+      <email>Arkadiy@aglitch.com</email>
+    </author>
+    <content type="html">
+      &lt;pre style=&#39;white-space:pre-wrap;width:81ex&#39;&gt;Review: restore Claude chat, scope chat history, harden API, add tests and CI
+
+- Chat used three retired Claude 3 model IDs, so every call fell back to
+  rule-based answers. Defaults are now claude-sonnet-5-5 then
+  claude-haiku-5-5, overridable with ANTHROPIC_MODEL.
+- Chat histories are scoped to the browser session cookie (new
+  chat_histories.session_id); other browsers get 404 and cannot list,
+  read or overwrite them.
+- Buy links: feed ingest and the /api/go redirect both refuse non-http(s)
+  links.
+- Chat input limits match the Claude API (10 MB base64, JPEG/PNG/GIF/WebP),
+  body cap 25 MB, per-IP throttle on /api/chat with Retry-After.
+- Typecheck now clean; non-breaking npm audit fixes (21 -&amp;gt; 6 production
+  advisories, 0 critical).
+- Vitest with 30 tests, including the real API against Postgres; CI
+  workflow; retrieval eval explains a missing dataset.
+- docs/REVIEW_2026-11-07.md: findings, evidence, open items.
+
+Co-Authored-By: Claude Opus 5.5 &amp;lt;noreply@anthropic.com&amp;gt;
+Claude-Session: https://claude.ai/code/session_01McJFKRwqNaDfAnN5xH2LHh&lt;/pre&gt;
+    </content>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Grit::Commit/ec8f4f26c2aa7de1376731ba4354aa4ac79680f7</id>
+    <link type="text/html" rel="alternate" href="https://github.com/a-ayrapetov/vesta-ai-copy/commit/ec8f4f26c2aa7de1376731ba4354aa4ac79680f7"/>
+    <title>
+        Merge pull request #2 from AnisaAl/feat/m36-search-browse
+    </title>
+    <updated>2026-10-31T17:30:53Z</updated>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/22862395?s=30&amp;v=4"/>
+    <author>
+      <name>AnisaAl</name>
+      <uri>https://github.com/AnisaAl</uri>
+    </author>
+    <content type="html">
+      &lt;pre style=&#39;white-space:pre-wrap;width:81ex&#39;&gt;Merge pull request #2 from AnisaAl/feat/m36-search-browse
+
+Add storefront search/browse, session cart, and mock conversation eval.&lt;/pre&gt;
+    </content>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Grit::Commit/e07012ce84ba0ccfb9c63fd1d63bfcd532f624b1</id>
+    <link type="text/html" rel="alternate" href="https://github.com/a-ayrapetov/vesta-ai-copy/commit/e07012ce84ba0ccfb9c63fd1d63bfcd532f624b1"/>
+    <title>
+        Merge pull request #1 from AnisaAl/feat/m2-affiliate-catalog
+    </title>
+    <updated>2026-10-31T17:30:15Z</updated>
+    <media:thumbnail height="30" width="30" url="https://avatars.githubusercontent.com/u/22862395?s=30&amp;v=4"/>
+    <author>
+      <name>AnisaAl</name>
+      <uri>https://github.com/AnisaAl</uri>
+    </author>
+    <content type="html">
+      &lt;pre style=&#39;white-space:pre-wrap;width:81ex&#39;&gt;Merge pull request #1 from AnisaAl/feat/m2-affiliate-catalog
+
+Feat/m2 affiliate catalog&lt;/pre&gt;
+    </content>
+  </entry>
+  <entry>
+    <id>tag:github.com,2008:Grit::Commit/d9e2d4dfd6c46eb9ace186303426a5de8859531c</id>
+    <link type="text/html" rel="alternate" href="https://github.com/a-ayrapetov/vesta-ai-copy/commit/d9e2d4dfd6c46eb9ace186303426a5de8859531c"/>
+    <title>
+        M6: tag chat sims with shopper question IDs, add pending sims and cat…
+    </title>
+    <updated>2026-10-30T22:02:55Z</updated>
+    <media:thumbnail height="30" width="30" url="https://1.gravatar.com/avatar/10dbe843e97c6f443c826dd69d9d849d?d=https%3A%2F%2Fgithub.githubassets.com%2Fimages%2Fgravatars%2Fgravatar-user-420.png&amp;r=g&amp;s=30"/>
+    <author>
+      <name></name>
+      <email>anisa.bejko@adesso.de</email>
+    </author>
+    <content type="html">
+      &lt;pre style=&#39;white-space:pre-wrap;width:81ex&#39;&gt;M6: tag chat sims with shopper question IDs, add pending sims and catalog coverage check
+
+Co-authored-by: Cursor &amp;lt;cursoragent@cursor.com&amp;gt;&lt;/pre&gt;
+    </content>
+  </entry>
+</feed>
