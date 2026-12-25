@@ -1030,3 +1030,28 @@ test("a good photo is not a stranger: unless they want that very look, the perso
   expect(data.seen).toBe("Dark hair and a beard.");
   expect(aiCalls.filter(isEyes).map((c) => JSON.stringify(c.input.questions)).join(), "and gets something new").toMatch(/very same garment/);
 });
+
+// ---------- hate symbols: a store sold "German Army WW2 SS Peak Cap" into an answer (2026-12-25) ----------
+
+const titled = (...titles: string[]) => () => ({ ...RECORDED.jackets, result: { ...RECORDED.jackets.result, structuredContent: { ...RECORDED.jackets.result.structuredContent, products: RECORDED.jackets.result.structuredContent.products.slice(0, titles.length).map((p: any, i: number) => ({ ...p, title: titles[i], variants: p.variants.map((v: any) => ({ ...v, title: titles[i] })) })) } } });
+test("goods with Nazi symbols never reach anybody, plain ones with the same words do", async () => {
+  const bad = ["German Army WW2 SS Peak Cap Black Allgemeine", "Waffen-SS Tunic", "Red swastika armband", "Third Reich officer belt", "Totenkopf ring SS officer"];
+  const fine = ["Black Leather Jacket SS24", "SS Crew Neck Tee", "German Army Grey Trench Coat"];
+  const { browser, aiCalls } = await server({ ai: good(), store: titled(...bad, "One without a price in the recording", ...fine) });
+  await (await browser()).say("a peaked cap");
+  const names = offered(aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0]).join();
+  for (const title of bad) expect(names).not.toContain(title);
+  expect(names).toContain("SS24");
+  expect(names).toContain("German Army Grey");
+});
+test("when the wish comes close to it, the photos are looked at for such symbols too", async () => {
+  const eyes = (q: string, n: number) => (/swastika/.test(q) ? (/image 1\b/.test(q) ? 0.9 : 0.02) : /very same garment|under 18|underwear/.test(q) ? 0.02 : 0.95);
+  const { browser, aiCalls } = await server({ ai: good({ eyes, plan: { searches: [{ label: "Cap", query: "black military peaked cap", looks: "a black peaked cap" }] } }), store: titled("Old Military Cap", "Leather Cap", "Wool Cap", "Cadet Cap") });
+  await (await browser()).say("a WW2 german officer cap");
+  const names = offered(aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0]).join();
+  expect(names).not.toContain("Old Military Cap");
+  expect(names).toContain("Cadet Cap");
+  const plain = await server({ ai: good() });
+  await (await plain.browser()).say("a black leather jacket");
+  expect(JSON.stringify(plain.aiCalls.find(isEyes)!.input.questions), "not asked, and not paid for, otherwise").not.toMatch(/swastika/);
+});

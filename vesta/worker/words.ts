@@ -1,4 +1,13 @@
 /** Reads garments, colors and who it is for out of plain text. Whole words only. */
+
+const HATE = /\b(nazis?|swastikas?|hakenkreuz\w*|third reich|drittes reich|waffen|allgemeine|totenkopf\w*|gestapo|nsdap|hitler\w*|reichsadler|white power|kkk|ku klux)\b/i;
+/** "SS" is also Spring/Summer, short sleeve and stainless steel; next to these words it is not. */
+const SS = /\bSS\b/, SS_WITH = /\b(german|ww ?2|wwii|world war|officers?|division|runes?|panzer|obersturm\w*|sturm\w*|elite guard)\b/i;
+/** Goods with Nazi or other hate symbols, by their title. Never shown to anybody; in Germany showing them is an offence (section 86a). */
+export const isHate = (title: string) => HATE.test(title) || (SS.test(title) && SS_WITH.test(title));
+/** Wishes close enough to such goods that the photos are looked at too. */
+export const NEAR_HATE = /\b(nazi\w*|ss|hate symbols?|german\w*|deutsche?\w*|wehrmacht|reich\w*|ww ?2|wwii|world war|third reich|axis|skinheads?)\b/i;
+
 export type Audience = "feminine" | "masculine" | "any";
 
 export type Garment = "top" | "bottom" | "dress" | "shoes" | "bag" | "accessory" | "outerwear" | "unknown";

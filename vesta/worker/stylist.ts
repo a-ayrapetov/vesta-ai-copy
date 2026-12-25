@@ -14,6 +14,7 @@ import { look, MAX_PHOTOS, mayRead } from "./eyes";
 import { deriveFitTags, fitGuidelines, hasFitSignal, scoreFit } from "./fit";
 import { answerByRules, NOTHING } from "./rules";
 import { searchShops, ShopError, type ShopQuery } from "./shop";
+import { NEAR_HATE } from "./words";
 
 export interface Past { ask: string; reply: string; shown: string[]; seen?: string }
 export interface Request {
@@ -271,11 +272,14 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promi
   const shopper = plan.copy_look || plan.photo_shows === "model" || plan.photo_shows === "body" || plan.photo_shows === "garment" || similar || !about?.person ? undefined : photo;
   const share = Math.floor((MAX_PHOTOS - (shopper ? 1 : 0)) / rails.length);
   const toSee = similar ? [] : rails.flatMap((rail) => rail.items.slice(0, share));
-  const { products: looked, person } = await look(env, toSee.map((item) => ({ image: item.image, shows: shows.get(item.id)! })), shopper);
+  const nearHate = NEAR_HATE.test([r.message, plan.photo_note, ...searches.map((s) => `${s.label} ${s.query.query}`)].join(" "));
+  const { products: looked, person } = await look(env, toSee.map((item) => ({ image: item.image, shows: shows.get(item.id)! })), shopper, nearHate);
+  // Not looked at, near such a wish: not shown either
+  const hateful = new Set(nearHate ? rails.flatMap((rail) => rail.items).filter((item) => looked[toSee.indexOf(item)]?.hate !== false).map((item) => item.id) : []);
   const match = new Map(toSee.map((item, i) => [item.id, looked[i].match]));
   const worn = new Set(toSee.filter((_, i) => looked[i].worn).map((item) => item.id));
   for (const rail of rails) {
-    rail.items = rail.items.filter((item) => !worn.has(item.id));
+    rail.items = rail.items.filter((item) => !worn.has(item.id) && !hateful.has(item.id));
     const right = rail.items.filter((item) => (match.get(item.id) ?? 0) >= 0.5);
     // Clearly something else: out, as long as something right is left
     if (right.length >= 1) rail.items = rail.items.filter((item) => (match.get(item.id) ?? (right.length >= 3 ? 0 : 1)) >= (right.length >= 3 ? 0.4 : 0.1));

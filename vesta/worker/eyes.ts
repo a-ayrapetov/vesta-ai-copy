@@ -64,7 +64,7 @@ async function judge(env: Env, state: string, images: Picture[], questions: Reco
   }
 }
 
-export interface Seen { match?: number; worn: boolean }
+export interface Seen { match?: number; worn: boolean; hate?: boolean }
 
 /**
  * How surely each photo shows what it should, 0 to 1; no match where nobody could look.
@@ -72,7 +72,7 @@ export interface Seen { match?: number; worn: boolean }
  * a woman's own dress scored 0.97, other dresses up to 0.24, jeans much like hers up to 0.70.
  * And is there a person in it at all? The planner overlooked that for 2 of 14 people.
  */
-export async function look(env: Env, looks: Look[], shopper?: Picture): Promise<{ products: Seen[]; person: boolean }> {
+export async function look(env: Env, looks: Look[], shopper?: Picture, nearHate = false): Promise<{ products: Seen[]; person: boolean }> {
   const blind = { products: looks.map((): Seen => ({ worn: false })), person: false };
   if (!env.AI || looks.length === 0 || (await spentToday(env.DB)) >= (Number(env.AI_DOLLARS_PER_DAY) || 0)) return blind;
   const loaded = await Promise.all(looks.slice(0, MAX_PHOTOS - (shopper ? 1 : 0)).map((l) => loadPhoto(l.image, PHOTO_WIDTH)));
@@ -83,10 +83,11 @@ export async function look(env: Env, looks: Look[], shopper?: Picture): Promise<
     [...seen.map((s) => s.photo), ...(shopper ? [shopper] : [])],
     Object.fromEntries([...(shopper ? [["person", `Look only at image ${last}. Is it a photo of a person, with at least the upper body visible?`]] : []), ...seen.flatMap((s, i) => [
       [`i${i + 1}`, `Look only at image ${i + 1}. Is the item for sale ${looks[s.at].shows}?`],
+      ...(nearHate ? [[`h${i + 1}`, `Look only at image ${i + 1}. Is there a swastika, SS runes, a Nazi eagle, a skull of the SS or another hate symbol in it?`]] : []),
       ...(shopper ? [[`w${i + 1}`, `Is the item for sale in image ${i + 1} the very same garment that the person in image ${last} is wearing: same color, same cut, same details?`]] : []),
     ])]));
   const products = [...blind.products];
-  seen.forEach((s, i) => (products[s.at] = { match: answers?.[`i${i + 1}`], worn: (answers?.[`w${i + 1}`] ?? 0) >= 0.85 }));
+  seen.forEach((s, i) => (products[s.at] = { match: answers?.[`i${i + 1}`], worn: (answers?.[`w${i + 1}`] ?? 0) >= 0.85, ...(nearHate ? { hate: (answers?.[`h${i + 1}`] ?? 1) >= 0.4 } : {}) }));
   return { products, person: (answers?.person ?? 0) >= 0.5 };
 }
 
