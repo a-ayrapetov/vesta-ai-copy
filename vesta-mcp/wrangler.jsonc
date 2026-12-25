@@ -1,5 +1,6 @@
 // vesta-mcp: read-only knowledge server for the Vesta AI repo. Separate from Worker "vesta" (the app).
-// D1 and R2 have no ids on purpose: the first `npx wrangler deploy` creates them in this account.
+// Storage is one Durable Object with its own SQLite. Nothing to create by hand: the deploy makes it,
+// so Cloudflare Workers Builds can deploy this from GitHub with no extra rights.
 {
   "name": "vesta-mcp",
   "main": "src/index.ts",
@@ -7,6 +8,6 @@
   "compatibility_flags": ["global_fetch_strictly_public"],
   // The key travels in ?key=, so logs keep the path but drop the query string.
   "observability": { "enabled": true, "redact_query_string": true, "logs": { "enabled": true, "invocation_logs": true } },
-  "d1_databases": [{ "binding": "DB", "database_name": "vesta-mcp" }],
-  "r2_buckets": [{ "binding": "CACHE", "bucket_name": "vesta-mcp-cache" }]
+  "durable_objects": { "bindings": [{ "name": "STORE", "class_name": "VestaStore" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["VestaStore"] }]
 }

@@ -99,10 +99,10 @@ test('vesta_search: finds lines with numbers, honours path_prefix and regex', as
   assert.ok(bad.isError);
 });
 
-test('tarballs are fetched once per commit, then served from the R2 cache', async () => {
+test('tarballs are fetched once per commit, then served from the store cache', async () => {
   const { e, ff } = fresh();
   await call(worker, e, 'vesta_read', { path: 'vesta/HANDOFF.md' });
-  setFetch(fakeFetch().f as typeof fetch); // new isolate memory is irrelevant: cache is R2
+  setFetch(fakeFetch().f as typeof fetch); // new isolate: memory is empty, the store still has the commit
   const ff2 = fakeFetch(); setFetch(ff2.f as typeof fetch);
   const { clearMemory } = await import('../src/index.ts'); clearMemory();
   await call(worker, e, 'vesta_search', { query: 'color' });
@@ -182,4 +182,12 @@ test('unknown tool and unknown method get JSON-RPC errors', async () => {
   const { e } = fresh();
   assert.equal((await rpc(worker, e, 'tools/call', { name: 'nope', arguments: {} })).body.error.code, -32602);
   assert.equal((await rpc(worker, e, 'resources/list')).body.error.code, -32601);
+});
+
+test('everything lives in one store object, so every chat sees the same record', async () => {
+  const { e } = fresh();
+  await call(worker, e, 'vesta_note', { op: 'add', text: 'one place' });
+  const { clearMemory } = await import('../src/index.ts'); clearMemory();
+  assert.match((await call(worker, e, 'vesta_note', { op: 'list' })).text, /one place/);
+  assert.deepEqual([...new Set((e.STORE as any).ids)], ['vesta']);
 });

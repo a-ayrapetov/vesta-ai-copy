@@ -5,8 +5,8 @@ Like a library card: one key gets you in, and the card never expires.
 
 - Worker `vesta-mcp`, separate from the app Worker `vesta`. Same Cloudflare account (aglitch).
 - Reads GitHub's public pages for `a-ayrapetov/vesta-ai-copy`. No GitHub token, nothing that expires.
-- Code is read-only. It writes only its own status record and notes, in its own D1 database `vesta-mcp`.
-- Each commit is unpacked once and cached in R2 bucket `vesta-mcp-cache`.
+- Code is read-only. It writes only its own status record and notes.
+- Storage is one Durable Object (`VestaStore`, its own SQLite): the record, the notes, and each unpacked commit. The deploy creates it; nothing to make by hand.
 - One secret, `MCP_KEY`. It never expires. Without it the server answers 503 to everything.
 
 ## Tools
@@ -23,18 +23,21 @@ Like a library card: one key gets you in, and the card never expires.
 | `vesta_status` | The status record: read, write (version pinned), history |
 | `vesta_note` | Short dated notes: add, list |
 
-## Deploy (laptop, PowerShell, inside this folder)
+## Deploy from the phone (Cloudflare Workers Builds)
+
+1. Cloudflare dashboard, Workers & Pages, Create, Import a repository: `a-ayrapetov/vesta-ai-copy`.
+2. Project name `vesta-mcp`. Root directory (Path) `vesta-mcp`. Deploy command `npx wrangler deploy`. No build command.
+3. After it is created: Settings, Build, Branch control, production branch `duet/vesta-mcp`. The next push to that branch deploys.
+4. Make a key (1Password generator, 32+ characters, letters and digits). Worker Settings, Variables and Secrets, add Secret `MCP_KEY`.
+5. Check: `https://vesta-mcp.aglitch.workers.dev/` shows `vesta-mcp ok`.
+
+## Deploy from a laptop
 
 ```powershell
 npm install
 npx wrangler deploy
-```
-The first deploy creates the D1 database and the R2 bucket. Then make the key and keep it in 1Password:
-```powershell
-node -e "console.log(require('crypto').randomBytes(24).toString('base64url'))"
 npx wrangler secret put MCP_KEY
 ```
-Paste the key at the prompt. Check: `https://vesta-mcp.aglitch.workers.dev/` shows `vesta-mcp ok`.
 
 ## Connect in Claude
 
@@ -48,6 +51,6 @@ The query form is better: Cloudflare logs drop the query string, they keep the p
 ## Test
 
 ```
-npm test        # 25 tests, no network
+npm test        # 26 tests, no network
 npm run check   # types + tests + deploy dry run
 ```

@@ -1,6 +1,6 @@
 // vesta-mcp: MCP server (stateless Streamable HTTP, JSON replies) for the Vesta AI repo.
 // Reads a-ayrapetov/vesta-ai-copy from public GitHub pages with no token; keeps a status record
-// and notes in D1; caches unpacked commits in R2. Auth: one key that never expires (MCP_KEY secret).
+// and notes in a Durable Object (its own SQLite), which also caches unpacked commits. Auth: one key that never expires (MCP_KEY secret).
 import { unpackTarGz, type Pack } from './tar.ts';
 import { OWNER, REPO, parseRefs, parseAtom, refsUrl, tarUrl, atomUrl, guardUrl } from './github.ts';
 import { RULES, SEED_STATUS } from './seed.ts';
@@ -9,13 +9,14 @@ export const VERSION = '1.0.0';
 const PROTOCOLS = ['2025-11-25', '2025-06-18', '2025-03-26', '2024-11-05'];
 const MAX_TEXT = 256 * 1024, MAX_REPLY = 60000, BASE = 'vesta-cloud';
 
-export type Env = { DB: D1Database; CACHE: R2Bucket; MCP_KEY?: string };
+export { VestaStore } from './store.ts';
+export type Env = { STORE: DurableObjectNamespace; MCP_KEY?: string };
 type Args = Record<string, unknown>;
 
 let fetcher: typeof fetch = (i, o) => fetch(i, o);
 export function setFetch(f: typeof fetch) { fetcher = f; }
-// Isolate memory, keyed by binding so each R2 bucket and D1 database keeps its own.
-let packMemo = new WeakMap<object, Map<string, Pack>>(); let headsMemo: { at: number; heads: Record<string, string> } | null = null; const dbReady = new WeakSet<object>();
+// Isolate memory, keyed by the store binding so each store keeps its own.
+let packMemo = new WeakMap<object, Map<string, Pack>>(); let headsMemo: { at: number; heads: Record<string, string> } | null = null;
 export function clearMemory() { packMemo = new WeakMap(); headsMemo = null; }
 
 const get = async (url: string) => {
@@ -39,16 +40,13 @@ async function resolve(ref: unknown): Promise<{ name: string; sha: string }> {
   return { name, sha: h[name] };
 }
 async function pack(env: Env, sha: string): Promise<Pack> {
-  let packs = packMemo.get(env.CACHE); if (!packs) { packs = new Map(); packMemo.set(env.CACHE, packs); }
+  let packs = packMemo.get(env.STORE); if (!packs) { packs = new Map(); packMemo.set(env.STORE, packs); }
   const mem = packs.get(sha); if (mem) return mem;
-  const key = `pack/v1/${sha}.json`;
-  const hit = await env.CACHE.get(key);
-  let p: Pack;
-  if (hit) p = JSON.parse(await hit.text());
-  else {
+  let p = await store<Pack | null>(env, 'packGet', { sha });
+  if (!p) {
     p = await unpackTarGz((await get(tarUrl(sha))).body!, MAX_TEXT);
     if (p.sha && p.sha !== sha) throw new Error(`tarball is for ${p.sha}, asked for ${sha}`);
-    p.sha = sha; await env.CACHE.put(key, JSON.stringify(p));
+    p.sha = sha; await store(env, 'packPut', { pack: p });
   }
   packs.set(sha, p); while (packs.size > 3) packs.delete(packs.keys().next().value!);
   return p;
@@ -64,29 +62,16 @@ const at = (name: string, sha: string) => `${REPO}@${name} ${sha.slice(0, 7)}`;
 const raw = (sha: string, p: string) => `https://raw.githubusercontent.com/${OWNER}/${REPO}/${sha}/${p}`;
 const cap = (s: string) => s.length <= MAX_REPLY ? s : `${s.slice(0, MAX_REPLY)}\n[CUT at ${MAX_REPLY} of ${s.length} chars: narrow the request]`;
 
-// ---------- D1 record ----------
-async function db(env: Env) {
-  if (dbReady.has(env.DB)) return env.DB;
-  for (const sql of [
-    'CREATE TABLE IF NOT EXISTS status (id INTEGER PRIMARY KEY CHECK (id = 1), version INTEGER NOT NULL, text TEXT NOT NULL, by TEXT NOT NULL, at TEXT NOT NULL)',
-    'CREATE TABLE IF NOT EXISTS status_history (version INTEGER PRIMARY KEY, text TEXT NOT NULL, by TEXT NOT NULL, at TEXT NOT NULL)',
-    'CREATE TABLE IF NOT EXISTS notes (id INTEGER PRIMARY KEY AUTOINCREMENT, text TEXT NOT NULL, by TEXT NOT NULL, at TEXT NOT NULL)',
-  ]) await env.DB.prepare(sql).run();
-  const now = new Date().toISOString();
-  await env.DB.batch([
-    env.DB.prepare('INSERT OR IGNORE INTO status (id, version, text, by, at) VALUES (1, 1, ?, ?, ?)').bind(SEED_STATUS, 'seed', now),
-    env.DB.prepare('INSERT OR IGNORE INTO status_history (version, text, by, at) VALUES (1, ?, ?, ?)').bind(SEED_STATUS, 'seed', now),
-  ]);
-  dbReady.add(env.DB); return env.DB;
-}
+// ---------- the store (Durable Object) ----------
 type Row = { version: number; text: string; by: string; at: string };
-async function statusRow(env: Env, version?: number) {
-  const d = await db(env);
-  const r = version ? await d.prepare('SELECT version, text, by, at FROM status_history WHERE version = ?').bind(version).first<Row>()
-    : await d.prepare('SELECT version, text, by, at FROM status WHERE id = 1').first<Row>();
-  if (!r) throw new Error(version ? `no status version ${version}` : 'status record missing');
-  return r;
+async function store<T = unknown>(env: Env, op: string, args: Record<string, unknown> = {}): Promise<T> {
+  const stub = env.STORE.get(env.STORE.idFromName('vesta'));
+  const r = await stub.fetch('https://store/op', { method: 'POST', body: JSON.stringify({ op, args }) });
+  const j = await r.json() as { ok?: boolean; result?: T; error?: string };
+  if (j.error) throw new Error(j.error);
+  return j.result as T;
 }
+const statusRow = (env: Env, version?: number) => store<Row>(env, 'status', version ? { version } : {});
 const who = (v: unknown) => String(v ?? '').trim().slice(0, 80) || 'unnamed chat';
 
 // ---------- tools ----------
@@ -206,32 +191,27 @@ async function statusTool(env: Env, a: Args) {
   const op = String(a.op ?? 'read');
   if (op === 'read') { const r = await statusRow(env, a.version ? int(a.version, 0, 1, 1e9) : undefined); return `Status version ${r.version} by ${r.by} at ${r.at}\n\n${r.text}`; }
   if (op === 'history') {
-    const r = await (await db(env)).prepare('SELECT version, by, at, length(text) AS n FROM status_history ORDER BY version DESC LIMIT 30').all<Row & { n: number }>();
-    return r.results.map((x) => `v${x.version} ${x.at} ${x.by} (${x.n} chars)`).join('\n');
+    const r = await store<(Row & { n: number })[]>(env, 'history');
+    return r.map((x) => `v${x.version} ${x.at} ${x.by} (${x.n} chars)`).join('\n');
   }
   if (op !== 'write') throw new Error('op must be read, write or history');
   const text = String(a.text ?? ''); if (!text.trim()) throw new Error('text is empty: write the whole status');
   if (text.length > 100_000) throw new Error('status text over 100,000 characters: move detail into vesta/CHANGES.md');
   if (a.if_version === undefined) throw new Error('if_version is required: vesta_status op read first');
-  const pin = int(a.if_version, -1, -1, 1e9); const now = new Date().toISOString(); const by = who(a.by); const d = await db(env);
-  const [u] = await d.batch([
-    d.prepare('UPDATE status SET version = version + 1, text = ?, by = ?, at = ? WHERE id = 1 AND version = ?').bind(text, by, now, pin),
-    // History row only if this write landed (same version, text, author and time on the live row).
-    d.prepare('INSERT OR IGNORE INTO status_history (version, text, by, at) SELECT ?, ?, ?, ? WHERE EXISTS (SELECT 1 FROM status WHERE id = 1 AND version = ? AND text = ? AND by = ? AND at = ?)').bind(pin + 1, text, by, now, pin + 1, text, by, now),
-  ]);
-  if (!u.meta.changes) { const cur = await statusRow(env); throw new Error(`nothing written: the record is at version ${cur.version} (by ${cur.by} at ${cur.at}), you pinned ${pin}. Read it again and merge.`); }
+  const pin = int(a.if_version, -1, -1, 1e9); const by = who(a.by);
+  const w = await store<{ ok: boolean; cur?: Row; at?: string }>(env, 'write', { text, pin, by });
+  if (!w.ok) { const cur = w.cur!; throw new Error(`nothing written: the record is at version ${cur.version} (by ${cur.by} at ${cur.at}), you pinned ${pin}. Read it again and merge.`); }
+  const now = w.at;
   return `saved version ${pin + 1} by ${by} at ${now}`;
 }
 async function noteTool(env: Env, a: Args) {
-  const d = await db(env);
   if (a.op === 'add') {
     const t = String(a.text ?? '').trim(); if (!t || t.length > 4000) throw new Error('note must be 1-4000 characters');
-    const now = new Date().toISOString(); await d.prepare('INSERT INTO notes (text, by, at) VALUES (?, ?, ?)').bind(t, who(a.by), now).run();
-    return `note saved at ${now}`;
+    return `note saved at ${await store<string>(env, 'noteAdd', { text: t, by: who(a.by) })}`;
   }
   if (a.op !== 'list') throw new Error('op must be add or list');
-  const r = await d.prepare('SELECT id, text, by, at FROM notes ORDER BY id DESC LIMIT ?').bind(int(a.limit, 10, 1, 50)).all<{ id: number; text: string; by: string; at: string }>();
-  return r.results.length ? r.results.map((n) => `${n.at} ${n.by}: ${n.text}`).join('\n') : 'no notes yet';
+  const r = await store<{ text: string; by: string; at: string }[]>(env, 'notes', { limit: int(a.limit, 10, 1, 50) });
+  return r.length ? r.map((n) => `${n.at} ${n.by}: ${n.text}`).join('\n') : 'no notes yet';
 }
 async function startTool(env: Env) {
   const st = await statusRow(env); const { sha } = await resolve(BASE); const { files } = await pack(env, sha);
