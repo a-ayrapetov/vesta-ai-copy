@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { ChatRequest, Idea, Turn } from "../shared/types";
-import { api, lang, shrink } from "./api";
+import { api, IN_APP, IPHONE, lang, shrink } from "./api";
 import { Icon } from "./icons";
 import { EmptyRail, Rail, useWear } from "./Rail";
 
@@ -73,9 +73,6 @@ function WearLook({ turn }: { turn: Turn }) {
   return look.length < 2 ? null : <button className="button main" onClick={() => wear(look)}><Icon name="photo" />See this look on me</button>;
 }
 
-/** On an Android phone, and not already in the app. */
-const CAN_INSTALL = /Android/.test(navigator.userAgent) && !matchMedia("(display-mode: standalone)").matches;
-
 function PhotoInput({ onPhoto }: { onPhoto: (file?: File) => void }) {
   return <input type="file" accept="image/*" className="unseen" onChange={(e) => { onPhoto(e.target.files?.[0]); e.target.value = ""; }} />;
 }
@@ -90,7 +87,8 @@ function Welcome({ onAsk, onPhoto }: { onAsk: (r: ChatRequest) => void; onPhoto:
         <p className="lead">Add a photo of yourself and tell me your style. I'll go through real stores and bring back clothes that suit you.</p>
         <label className="button main"><Icon name="photo" />Add a photo of yourself<PhotoInput onPhoto={onPhoto} /></label>
         <p className="quiet small-print">Vesta is an AI stylist. It looks at your photo once and doesn't keep it. No photo? Just type what you want.</p>
-        {CAN_INSTALL && <a className="button" href="/vesta.apk" download="Vesta.apk">Install the Android app</a>}
+        {/Android/.test(navigator.userAgent) && !IN_APP && <a className="button" href="/vesta.apk" download="Vesta.apk">Install the Android app</a>}
+        {IPHONE && !IN_APP && <p className="quiet small-print"><strong>Make it an app on your iPhone:</strong> in Safari tap Share (it may be behind the three dots), then Add to Home Screen, then Add.</p>}
       </div>
       {ideas === null && <EmptyRail />}
       {ideas?.map((idea) => (

@@ -14,9 +14,9 @@ import { compare, inspect, loadPhoto, isGrown } from "./eyes";
 import { cover, open, save, sideBySide, within, type Box, type Picture } from "./pictures";
 import { detectAnchorCategory } from "./words";
 
-const MODEL = "@cf/black-forest-labs/flux-2-klein-9b";
+const BIG = { id: "@cf/black-forest-labs/flux-2-klein-9b", dollars: 0.018 };
+const SMALL_MODEL = { id: "@cf/black-forest-labs/flux-2-klein-4b", dollars: 0.0025 };
 /** $0.015 for the picture and $0.002 for the four that go in: https://developers.cloudflare.com/workers-ai/platform/pricing/ */
-const DOLLARS = 0.018;
 const TIMEOUT_MS = 45_000;
 const SMALL = 510;
 const PICTURES = 4;
@@ -69,7 +69,8 @@ export function arrange(person: Picture, head: Box, garments: { name: string; pi
   };
 }
 
-export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garments: Garment[]): Promise<Response> {
+export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garments: Garment[], small = false): Promise<Response> {
+  const { id: MODEL, dollars: DOLLARS } = small ? SMALL_MODEL : BIG;
   if (!env.AI || (await spentToday(env.DB)) >= (Number(env.AI_DOLLARS_PER_DAY) || 0) * SHARE_OF_LIMIT) {
     // The day of the counter ends at midnight UTC, which is early evening in New York
     const hours = Math.ceil(24 - (Date.now() / 3_600_000) % 24);
@@ -153,7 +154,7 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
       made++;
       const bytes = Uint8Array.from(atob(image), (c) => c.charCodeAt(0));
       const seen = await compare(env, { content_type: photo.contentType, base64: photo.base64 }, { content_type: bytes[0] === 0x89 ? "image/png" : "image/jpeg", base64: image });
-      console.log(JSON.stringify({ tryon: tries, ...seen, ms: Date.now() - started }));
+      console.log(JSON.stringify({ tryon: tries, small, ...seen, ms: Date.now() - started }));
       if (!seen) {
         why = "Trying on isn't working right now. Try again in a minute.";
         break;
@@ -203,5 +204,5 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
     }
   }
   if (!best) throw new HttpError(503, why);
-  return new Response(best.bytes, { headers: { "content-type": best.bytes[0] === 0x89 ? "image/png" : "image/jpeg", "cache-control": "no-store", ...(note ? { "x-vesta-note": note } : {}) } });
+  return new Response(best.bytes, { headers: { "content-type": best.bytes[0] === 0x89 ? "image/png" : "image/jpeg", "cache-control": "no-store", ...(note ? { "x-vesta-note": note } : {}), "x-vesta-tries": `${made}` } });
 }

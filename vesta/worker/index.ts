@@ -212,7 +212,7 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, 
       if ((await data.countToday(db, `pictures:${await address(request, env)}`)) > (Number(env.PICTURES_PER_ADDRESS) || 40)) {
         throw new HttpError(429, "That's all the pictures for today from here. Here's your look, laid out meanwhile.");
       }
-      return tryOn(env, readPhoto(input.photo), input.garments);
+      return tryOn(env, readPhoto(input.photo), input.garments, request.headers.get("x-vesta-picture") === "4b");
     }
     case "GET fit": return Response.json(data.fitView(await data.getFit(db, owner)));
     case "PUT fit": {
