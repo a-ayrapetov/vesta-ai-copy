@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import type { ChatRequest, Item } from "../shared/types";
 import { api, lang, shrink } from "./api";
+import { PhotoButton } from "./PhotoButton";
 import { Card } from "./Rail";
 
 export function Closet({ onAsk, busy }: { onAsk: (r: ChatRequest) => void; busy: boolean }) {
@@ -33,10 +34,7 @@ export function Closet({ onAsk, busy }: { onAsk: (r: ChatRequest) => void; busy:
   };
 
   const button = (
-    <label className="button main" aria-disabled={adding > 0}>
-      {adding > 0 ? `Hanging up ${adding}` : "Add photos of your clothes"}
-      <input type="file" accept="image/*" multiple className="unseen" disabled={adding > 0} onChange={(e) => { void add(Array.from(e.target.files ?? [])); e.target.value = ""; }} />
-    </label>
+    <PhotoButton className="button main" multiple disabled={adding > 0} privacy="Photos of your clothes stay in your closet until you remove them." onFiles={(files) => void add(files)}>{adding > 0 ? `Hanging up ${adding}` : "Add photos of your clothes"}</PhotoButton>
   );
   return (
     <div className="page">

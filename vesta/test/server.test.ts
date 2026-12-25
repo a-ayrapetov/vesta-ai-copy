@@ -664,7 +664,7 @@ test("when the finished picture can't be checked, it says trying on is down, aft
   expect(answer.status).toBe(503);
   expect(answer.data.message).toMatch(/isn't working right now/);
   expect(aiCalls.filter(isTryOn)).toHaveLength(1);
-  expect((await env.DB.prepare("SELECT n FROM counters WHERE name = 'ai_microdollars'").first<{ n: number }>())!.n).toBeGreaterThanOrEqual(18000);
+  expect((await env.DB.prepare("SELECT n FROM counters WHERE name = 'ai_microdollars'").first<{ n: number }>())!.n).toBeGreaterThanOrEqual(2000);
 });
 
 test("pictures are limited by address too, and a day has an end for each address", async () => {
@@ -754,7 +754,7 @@ test("when the picture model fails, it says trying on is down, not that the phot
   const answer = await (await browser()).send("POST", "/api/tryon", wear());
   expect(answer.status).toBe(503);
   expect(answer.data.message).toMatch(/isn't working right now/);
-  expect((await env.DB.prepare("SELECT n FROM counters WHERE name = 'ai_microdollars'").first<{ n: number }>())!.n).toBeGreaterThanOrEqual(18000);
+  expect((await env.DB.prepare("SELECT n FROM counters WHERE name = 'ai_microdollars'").first<{ n: number }>())!.n).toBeGreaterThanOrEqual(2000);
 });
 
 test("a finished picture that is half undressed is not shown either", async () => {
@@ -920,4 +920,45 @@ test("a visit does not renew a place that was made up", async () => {
   anna.jar.set("vesta_id", "abc.def");
   const cookies = (await anna.send("GET", "/", undefined, { accept: "text/html" })).headers.getSetCookie();
   expect(cookies.some((c) => c.startsWith("vesta_id=abc.def"))).toBe(false);
+});
+
+test("pictures: the cheap model first, the dear one only when the check turns its picture down; both on the bill", async () => {
+  const models = async (scores: Record<string, number>[]) => {
+    const { browser, aiCalls, env } = await server({ ai: checked(scores) });
+    await (await browser()).send("POST", "/api/tryon", wear());
+    return { used: aiCalls.filter(isTryOn).map((c) => c.model.slice(-2)), spent: (await env.DB.prepare("SELECT n FROM counters WHERE name = 'ai_microdollars'").first<{ n: number }>())!.n };
+  };
+  const good = await models([{}]), bad = await models([{ same: 0.3 }, {}]);
+  expect(good.used).toEqual(["4b"]);
+  expect(bad.used).toEqual(["4b", "9b"]);
+  expect(good.spent).toBeLessThan(6000);
+  expect(bad.spent - good.spent).toBeGreaterThan(17_000);
+});
+
+// ---------- "find me this outfit, including the armband" (Arkadiy, 2026-12-25): a photo of a look, not of the shopper ----------
+
+const lookPlan = { copy_look: true, photo_shows: "shopper", photo_note: "Black button-front shirt dress, white gloves, red arm band.", searches: [{ label: "Dress", query: "black button front shirt dress short sleeve", looks: "a black shirt dress" }, { label: "Arm band", query: "red fabric arm band upper sleeve", looks: "a fabric band worn around the upper sleeve" }] };
+test("a photo of a look: the pieces in it are wanted, not kept away, and nobody takes the model for the shopper", async () => {
+  const { browser, aiCalls } = await server({ ai: good({ plan: lookPlan }) });
+  const { data } = await (await browser()).say("find me this outfit including the armband", { photo: PHOTO });
+  expect(data.you, "her photo must not be used to try clothes on").toBeUndefined();
+  const eyes = aiCalls.filter(isEyes).map((c) => JSON.stringify(c.input.questions)).join();
+  expect(eyes).not.toMatch(/very same garment/);
+  const pick = String(aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0].input.messages[1].content);
+  expect(pick).toMatch(/look they want/i);
+});
+test("later in that chat the model is still not the shopper", async () => {
+  const { browser, aiCalls } = await server({ ai: good({ plan: lookPlan }) });
+  const anna = await browser();
+  const { data } = await anna.say("find me this outfit", { photo: PHOTO });
+  await anna.say("cheaper", { chatId: data.chatId });
+  expect(JSON.stringify(aiCalls.filter(isPlan)[1].input.messages[1].content)).toMatch(/not the shopper/i);
+});
+test("a garment the stores don't have is not filled up with something else, and that is said", async () => {
+  const eyes = (q: string) => (/upper sleeve/.test(q) ? 0.2 : /very same garment|under 18|underwear/.test(q) ? 0.02 : 0.95);
+  let n = 0;
+  const { browser, aiCalls } = await server({ ai: good({ plan: lookPlan, eyes }), store: () => ({ ...RECORDED.jackets, result: { ...RECORDED.jackets.result, structuredContent: { ...RECORDED.jackets.result.structuredContent, products: RECORDED.jackets.result.structuredContent.products.slice(n, (n += 3)) } } }) });
+  const { data } = await (await browser()).say("find me this outfit including the armband", { photo: PHOTO });
+  expect(data.rails.map((r: any) => r.label)).toEqual(["Dress"]);
+  expect(String(aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0].input.messages[1].content)).toMatch(/Not found in the stores: Arm band/);
 });

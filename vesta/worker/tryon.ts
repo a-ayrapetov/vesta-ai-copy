@@ -1,6 +1,6 @@
 /**
  * Try it on: the shopper's photo, wearing store clothes, in about five seconds.
- * FLUX.2 klein 9B on Workers AI, on the normal Cloudflare bill. It takes four pictures, each under
+ * FLUX.2 klein on Workers AI, on the normal Cloudflare bill. It takes four pictures, each under
  * 512 pixels, so a face in a full-length photo reaches it tiny and comes back as somebody else's.
  * That is why the face goes along as a close-up of its own, and clothes share pictures.
  * https://developers.cloudflare.com/changelog/post/2026-01-28-flux-2-klein-9b-workers-ai/
@@ -14,8 +14,14 @@ import { compare, inspect, loadPhoto, isGrown } from "./eyes";
 import { cover, open, save, sideBySide, within, type Box, type Picture } from "./pictures";
 import { detectAnchorCategory } from "./words";
 
-const BIG = { id: "@cf/black-forest-labs/flux-2-klein-9b", dollars: 0.018 };
-const SMALL_MODEL = { id: "@cf/black-forest-labs/flux-2-klein-4b", dollars: 0.0025 };
+/**
+ * The small model first, the big one when the check turns its picture down. On 2026-12-25 five people were dressed by both:
+ * with a whole or half body in the photo the small one was as good, at an eighth of the price; the selfie it got wrong twice.
+ */
+const MODELS = [
+  { id: "@cf/black-forest-labs/flux-2-klein-4b", dollars: 0.002 },
+  { id: "@cf/black-forest-labs/flux-2-klein-9b", dollars: 0.018 },
+];
 /** $0.015 for the picture and $0.002 for the four that go in: https://developers.cloudflare.com/workers-ai/platform/pricing/ */
 const TIMEOUT_MS = 45_000;
 const SMALL = 510;
@@ -69,8 +75,7 @@ export function arrange(person: Picture, head: Box, garments: { name: string; pi
   };
 }
 
-export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garments: Garment[], small = false): Promise<Response> {
-  const { id: MODEL, dollars: DOLLARS } = small ? SMALL_MODEL : BIG;
+export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garments: Garment[]): Promise<Response> {
   if (!env.AI || (await spentToday(env.DB)) >= (Number(env.AI_DOLLARS_PER_DAY) || 0) * SHARE_OF_LIMIT) {
     // The day of the counter ends at midnight UTC, which is early evening in New York
     const hours = Math.ceil(24 - (Date.now() / 3_600_000) % 24);
@@ -125,7 +130,7 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
   const k = Math.sqrt(1_000_000 / (person.width * person.height));
   const side = (n: number) => Math.min(1920, Math.max(256, Math.floor((n * k) / 16) * 16));
   const started = Date.now();
-  const make = async (): Promise<string> => {
+  const make = async ({ id, dollars }: (typeof MODELS)[number]): Promise<string> => {
     const form = new FormData();
     pictures.forEach((p, i) => form.append(`input_image_${i}`, new Blob([save(p)], { type: "image/jpeg" }), `${i}.jpg`));
     form.append("prompt", prompt);
@@ -133,9 +138,9 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
     form.append("height", String(side(person.height)));
     const packed = new Response(form);
     // Counted before it runs: a picture that fails or comes too late may still be on the bill
-    await addSpend(env.DB, DOLLARS);
+    await addSpend(env.DB, dollars);
     const result: any = await Promise.race([
-      env.AI!.run(MODEL as any, { multipart: { body: packed.body, contentType: packed.headers.get("content-type") } } as any),
+      env.AI!.run(id as any, { multipart: { body: packed.body, contentType: packed.headers.get("content-type") } } as any),
       new Promise((_, no) => setTimeout(() => no(new Error("too slow")), TIMEOUT_MS)),
     ]);
     if (!result?.image) throw new Error("no picture in the reply");
@@ -149,12 +154,13 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
   let best: { bytes: Uint8Array<ArrayBuffer>; slim: number } | undefined;
   let tries = 0, made = 0;
   while (tries++ < 3 && made < 2) {
+    const model = MODELS[Math.min(tries - 1, MODELS.length - 1)];
     try {
-      const image = await make();
+      const image = await make(model);
       made++;
       const bytes = Uint8Array.from(atob(image), (c) => c.charCodeAt(0));
       const seen = await compare(env, { content_type: photo.contentType, base64: photo.base64 }, { content_type: bytes[0] === 0x89 ? "image/png" : "image/jpeg", base64: image });
-      console.log(JSON.stringify({ tryon: tries, small, ...seen, ms: Date.now() - started }));
+      console.log(JSON.stringify({ tryon: tries, by: model.id.slice(-2), ...seen, ms: Date.now() - started }));
       if (!seen) {
         why = "Trying on isn't working right now. Try again in a minute.";
         break;
@@ -194,7 +200,7 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
       prompt += " Important: keep the full width of the waist, belly, hips, arms and thighs of image 0. The clothes are cut in exactly that size; a slimmer body is wrong.";
     } catch (error) {
       const message = (error instanceof Error ? error.message : String(error)).slice(0, 300);
-      console.error(`${MODEL} failed after ${Date.now() - started} ms: ${message}`);
+      console.error(`${model.id} failed after ${Date.now() - started} ms: ${message}`);
       // Their filter now and then flags a harmless picture (3030). Every try comes out different, so trying again is fair
       if (!/\b3030\b/.test(message)) {
         why = "Trying on isn't working right now. Try again in a minute.";
@@ -204,5 +210,5 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
     }
   }
   if (!best) throw new HttpError(503, why);
-  return new Response(best.bytes, { headers: { "content-type": best.bytes[0] === 0x89 ? "image/png" : "image/jpeg", "cache-control": "no-store", ...(note ? { "x-vesta-note": note } : {}), "x-vesta-tries": `${made}` } });
+  return new Response(best.bytes, { headers: { "content-type": best.bytes[0] === 0x89 ? "image/png" : "image/jpeg", "cache-control": "no-store", ...(note ? { "x-vesta-note": note } : {}) } });
 }

@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Item } from "../shared/types";
+import { PhotoButton } from "./PhotoButton";
 import { IPHONE, money, shrink, wear } from "./api";
 
 /** The shopper's photo as a data URL, kept until the page closes, so nobody has to choose it twice. */
@@ -68,7 +69,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
         {picture && made && (IPHONE && navigator.canShare?.({ files: [made] })
           ? <button className="button main" onClick={() => void navigator.share({ files: [made] }).catch(() => {})}>Save or share the picture</button>
           : <a className="button main" href={picture} download={made.name}>Save the picture</a>)}
-        <label className={photo ? "button" : "button main"}>{photo ? "Use another photo" : "Choose a photo of you"}<input type="file" accept="image/*" className="unseen" onChange={(e) => { void choose(e.target.files?.[0]); e.target.value = ""; }} /></label>
+        <PhotoButton className={photo ? "button" : "button main"} onFiles={([file]) => void choose(file)}>{photo ? "Use another photo" : "Choose a photo of you"}</PhotoButton>
         {onBack && <button className="button" onClick={onBack}>Back to the item</button>}
       </div>
       <p className="quiet small-print">Your photo is used once to make this picture and isn't kept.</p>

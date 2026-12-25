@@ -43,6 +43,7 @@ const planSchema = z.object({
   under_18: z.boolean().catch(false),
   photo_shows: z.enum(["shopper", "body", "garment", "other", "none"]).catch("none"),
   photo_note: text(500).catch(""),
+  copy_look: z.boolean().catch(false),
   question: text(200).catch(""),
   // A weak model sometimes copies the form instead of filling it in
   reply: text(600).catch("").transform((s) => (s === "string" ? "" : s)),
@@ -68,6 +69,7 @@ const PLAN_JSON = {
   properties: {
     photo_shows: { type: "string", enum: ["shopper", "body", "garment", "other", "none"], description: "body: a person in underwear or swimwear, or without a shirt. shopper: a dressed person. none: no photo" },
     photo_note: { type: "string", description: "What in the photo matters for choosing clothes, in one or two sentences. Empty without a photo" },
+    copy_look: { type: "boolean", description: "true when they want the outfit that is in the photo itself: find this look, this outfit, dress me like this, with the belt. Then the person in it is a model, not the shopper" },
     wears: { type: "string", description: "What the person in the photo has on, piece by piece with its color. Empty without a person" },
     searches: {
       type: "array",
@@ -92,7 +94,7 @@ const PLAN_JSON = {
     question: { type: "string", description: "One short question to the shopper, only when they said almost nothing about what they want. Otherwise empty" },
     reply: { type: "string", description: "Only when searches is empty: your answer, at most three short sentences" },
   },
-  required: ["photo_shows", "photo_note", "wears", "searches", "audience", "closet", "looks_like_photo", "under_18", "question", "reply"],
+  required: ["photo_shows", "photo_note", "copy_look", "wears", "searches", "audience", "closet", "looks_like_photo", "under_18", "question", "reply"],
 };
 
 const PICK_JSON = {
@@ -118,9 +120,12 @@ const PLAN_SYSTEM = `You are Vesta, a stylist with real taste. You turn what a s
 - A very vague ask ("something nice", "outfit"): three searches for one good everyday look for today's season, plus a question that would help you most.
 - Only a greeting or thanks: no searches; answer kindly and ask what they are dressing for.
 - A budget for a whole outfit is split across the pieces; max_price_usd is for one item.
+- The stores search words in every language, and one bare word can mean something else: "armband" finds German bracelets, "body" finds bodysuits. Say what a thing is, what it is made of and where it is worn, in the query and in looks: "red fabric arm band worn around the upper sleeve".
+- Nazi, SS and other hate symbols are never searched for. Search the same garment plain, and end photo_note with: Hate symbols left out.
 - Put gender words in the query only when it helps the store; audience does the filtering.
 - Their closet: use it when they ask what they own or what goes with a piece of theirs, and search only for what is missing.
-- A photo of a person is the shopper. Dress that person. Note only what matters for clothes and only what is in the photo: hair and coloring, what they wear now, and, when the whole body is in it, proportions (shoulders against hips, long legs or long torso). From a selfie say nothing about legs, hips or torso. No words about size or build, such as slim, lean, big or curvy. Choose cuts and colors that work on them, in the style they ask for, and put those cuts and colors in the searches. Set audience from the way they dress and present; use "any" when it is not clear. Never guess who they are, their age, health, weight or origin. Their words decide the style, the photo only the cuts and colors ("clean girl" is ribbed knits, jeans and white sneakers whatever they have on). Only when they give no style, take it from what they wear. But they own what they have on, so the searches make a different outfit: unless they ask for it, no search names a garment in the color it has in wears. Navy trousers in wears means trousers in another color, a white shirt means a knit or a shirt in another color.
+- They want the look in the photo (copy_look): a film still, a costume, a stranger's outfit, "find me this outfit, with the belt". The person in it is not the shopper: photo_note describes the clothes only, never the person. One search for each piece that can be seen, up to five, first the ones they name, then the ones that make the look. Each query says what the piece is, color, material, cut, sleeves, length and how it closes, as seen. What the model wears is exactly what they want.
+- Any other photo of a person is the shopper. Dress that person. Note only what matters for clothes and only what is in the photo: hair and coloring, what they wear now, and, when the whole body is in it, proportions (shoulders against hips, long legs or long torso). From a selfie say nothing about legs, hips or torso. No words about size or build, such as slim, lean, big or curvy. Choose cuts and colors that work on them, in the style they ask for, and put those cuts and colors in the searches. Set audience from the way they dress and present; use "any" when it is not clear. Never guess who they are, their age, health, weight or origin. Their words decide the style, the photo only the cuts and colors ("clean girl" is ribbed knits, jeans and white sneakers whatever they have on). Only when they give no style, take it from what they wear. But they own what they have on, so the searches make a different outfit: unless they ask for it, no search names a garment in the color it has in wears. Navy trousers in wears means trousers in another color, a white shirt means a knit or a shirt in another color.
 - A body photo (underwear, swimwear, no shirt) shows their shape, not their style. Forget what they wear in it and never offer more of that. Read it like a tailor: shoulders against hips, how marked the waist is and how high it sits, torso against legs. photo_note: those proportions, and the two or three cuts that do most for them, with the reason. Then search one complete everyday outfit for today's season, bottoms, top, layer and shoes, every query naming the cut (rise, leg, neckline, shoulder, length), and fill in question: what they dress for, or what style they like.
 - Never refuse a body photo and never guess an age from it; that is checked elsewhere. Only when the shopper says in words that they are under 18 and sends one: no searches, empty photo_note; ask kindly for a photo in everyday clothes.
 - ${TEEN}
@@ -136,6 +141,8 @@ const PICK_SYSTEM = `You are Vesta, a stylist with real taste. Stores returned t
 - Best first within each group. The same thing from two stores: keep the better priced one. Aim for variety, not eight versions of one item.
 - "match" says how surely the product photo shows the right garment and color. Under 20% it does not belong, whatever the title says; from 20% to 50%, weigh it against the title. No number means nobody could look.
 - One group: up to 8 items. More groups: 3 or 4 in each, so there is a choice; fewer only when the rest are wrong, and none if all are.
+- "Not found in the stores": when they asked for that piece themselves, say in half a sentence that the stores don't have it. Never offer something else as if it were that.
+- After a look they want: say how close these pieces come to it and what makes it work. The person in that photo is not the shopper: nothing about anybody's body, coloring or proportions. When the note says hate symbols were left out, say in a few words that you only look for the plain clothes.
 - When sizes are listed and they named theirs, items that list it come first, and items that list others but not theirs stay out. If none lists it, say so plainly.
 - Reply: at most two short sentences, 35 words together. Say what ties the look together, or what matters when choosing. If something they named in their own words is not there (a model number, a color, a budget with a number), say so plainly; never mention anything else that is missing or weak. Never say "returns", "results", "options", "groups" or "categories". Do not list the items; they are on the screen. Do not tell them what they are wearing in the photo; they know. Never talk about titles, photos, matches, listings, searching, or what you left out. Ask no questions.
 ${VOICE}
@@ -180,8 +187,9 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
       const byRules = await answerByRules(about && !about.person ? r : { ...r, photo: undefined });
       return { ...byRules, by: "rules" };
     }
-    const seen = r.photo && plan.photo_note ? plan.photo_note : undefined;
-    return { ...(r.photo && SHOWS_PERSON.has(plan.photo_shows) ? { you: true } : {}), ...(seen ? { seen } : {}), ...(await shop(env, r, plan, checking)) };
+    if (plan.copy_look && !r.photo) plan.copy_look = false;
+    const seen = r.photo && plan.photo_note ? (plan.copy_look ? `a look they want, on a model who is not the shopper: ${plan.photo_note}` : plan.photo_note) : undefined;
+    return { ...(r.photo && !plan.copy_look && SHOWS_PERSON.has(plan.photo_shows) ? { you: true } : {}), ...(seen ? { seen } : {}), ...(await shop(env, r, plan, checking)) };
   } catch (error) {
     if (!(error instanceof ShopError)) throw error;
     return { reply: "The stores are not answering right now, so I have nothing real to show you. Try again in a minute.", rails: [], by: "rules" };
@@ -196,7 +204,7 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promi
   const wantsSimilar = plan.looks_like_photo && !SHOWS_PERSON.has(plan.photo_shows) && r.photo;
   const photo = r.photo ? { content_type: r.photo.contentType, base64: r.photo.base64 } : undefined;
   const refused = (a: Awaited<Checking>) => a?.allowed === false || (a === null && plan.photo_shows === "body");
-  const noLegs = (a: Awaited<Checking>) => Boolean(a?.person && !a.legs && SHOWS_PERSON.has(plan.photo_shows));
+  const noLegs = (a: Awaited<Checking>) => Boolean(!plan.copy_look && a?.person && !a.legs && SHOWS_PERSON.has(plan.photo_shows));
   const NO_PHOTO: Answer = { reply: DRESSED_PLEASE, rails: [], by: "ai", seen: undefined, you: undefined };
   // Nobody could look: then nothing is said or kept about the person in it
   const unseen = (a: Awaited<Checking>) => (a === null ? { seen: undefined, you: undefined } : a && noLegs(a) && plan.photo_note ? { seen: `${plan.photo_note} ${NO_LEGS}` } : {});
@@ -251,7 +259,7 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promi
   });
 
   // A fair share of the photos for every garment
-  const shopper = plan.photo_shows === "body" || plan.photo_shows === "garment" || similar || !about?.person ? undefined : photo;
+  const shopper = plan.copy_look || plan.photo_shows === "body" || plan.photo_shows === "garment" || similar || !about?.person ? undefined : photo;
   const share = Math.floor((MAX_PHOTOS - (shopper ? 1 : 0)) / rails.length);
   const toSee = similar ? [] : rails.flatMap((rail) => rail.items.slice(0, share));
   const { products: looked, person } = await look(env, toSee.map((item) => ({ image: item.image, shows: shows.get(item.id)! })), shopper);
@@ -260,9 +268,14 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promi
   for (const rail of rails) {
     rail.items = rail.items.filter((item) => !worn.has(item.id));
     const right = rail.items.filter((item) => (match.get(item.id) ?? 0) >= 0.5);
-    // Clearly something else: out, as long as enough good ones are left
-    if (right.length >= 3) rail.items = rail.items.filter((item) => (match.get(item.id) ?? 1) >= 0.1);
+    // Clearly something else: out, as long as something right is left
+    if (right.length >= 1) rail.items = rail.items.filter((item) => (match.get(item.id) ?? 1) >= 0.1);
   }
+
+  // A garment the eyes saw nowhere is left out and named. A bracelet is not an armband because its title says so (2026-12-25)
+  const lacking = (rail: Rail) => rail.items.length === 0 || (rail.items.some((item) => match.get(item.id) !== undefined) && !rail.items.some((item) => (match.get(item.id) ?? 0) >= 0.3));
+  const missing = rails.some((rail) => !lacking(rail)) ? rails.filter(lacking) : [];
+  rails.splice(0, rails.length, ...rails.filter((rail) => !missing.includes(rail)));
 
   const numbered = rails.flatMap((rail, i) => rail.items.map((item) => ({ rail: i, item })));
   if (numbered.length === 0) return { reply: NOTHING, rails: closetRail, by: "ai", ...unseen(about) };
@@ -272,7 +285,7 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promi
 
   const picked = await ask(env, {
     system: PICK_SYSTEM,
-    text: `${situation(r)}\n\n${conversation(r)}${r.photo && note ? ` [${plan.photo_shows === "body" ? "body photo" : "photo"}: ${note}]` : ""}\n\nItems found:\n${list}\n\nWrite the reply in the language of these words: ${JSON.stringify(r.message.slice(0, 300))}`,
+    text: `${situation(r)}\n\n${conversation(r)}${r.photo && note ? ` [${plan.copy_look ? "photo of a look they want, on a model" : plan.photo_shows === "body" ? "body photo" : "photo"}: ${note}]` : ""}\n\nItems found:\n${list}${missing.length ? `\n\nNot found in the stores: ${missing.map((rail) => rail.label).join(", ")}` : ""}\n\nWrite the reply in the language of these words: ${JSON.stringify(r.message.slice(0, 300))}`,
     schema: PICK_JSON,
     parse: (raw) => pickSchema.safeParse(raw).data ?? null,
     maxTokens: 900,
@@ -293,7 +306,7 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promi
   }
   const full = chosen.filter((rail) => rail.items.length > 0).map((rail) => ({ ...rail, items: rail.items.map((item) => withFitNote(item, r.fit)) }));
   return {
-    ...(r.photo && (person || SHOWS_PERSON.has(plan.photo_shows)) ? { you: true } : {}),
+    ...(r.photo && !plan.copy_look && (person || SHOWS_PERSON.has(plan.photo_shows)) ? { you: true } : {}),
     reply: [picked?.reply ?? (full.length ? "Here's what the stores have." : NOTHING), plan.question].filter(Boolean).join(" "),
     rails: [...closetRail, ...full],
     by: "ai",

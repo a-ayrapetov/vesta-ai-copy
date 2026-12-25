@@ -4,6 +4,7 @@ import { PhotoMeasureError } from "../shared/photoMeasure";
 import type { Rail as RailData } from "../shared/types";
 import type { FitView } from "../worker/data";
 import { api } from "./api";
+import { PhotoButton } from "./PhotoButton";
 import { EmptyRail, Rail } from "./Rail";
 
 type Unit = "cm" | "in";
@@ -144,10 +145,7 @@ export function Fit() {
         <div className="from-photo">
           <h2>No tape measure? Use a photo</h2>
           <p>One person, head to feet, facing the camera, fitted clothes, arms a little away from your sides, nothing in your hands. The photo is read on this device and is never uploaded.</p>
-          <label className="button" aria-disabled={!enoughForPhoto || reading}>
-            {reading ? "Reading your photo" : "Read my photo"}
-            <input type="file" accept="image/*" className="unseen" disabled={!enoughForPhoto || reading} onChange={(e) => { void readPhoto(e.target.files?.[0]); e.target.value = ""; }} />
-          </label>
+          <PhotoButton className="button" disabled={!enoughForPhoto || reading} privacy="This photo is read on your phone. It never leaves it." onFiles={([file]) => void readPhoto(file)}>{reading ? "Reading your photo" : "Read my photo"}</PhotoButton>
           {!enoughForPhoto && <p className="quiet">Set your height first. The photo is measured against it.</p>}
         </div>
         {note && <p role="status" className="note">{note}</p>}

@@ -220,3 +220,7 @@ main { min-width: 0; padding-bottom: calc(var(--tabs) + env(safe-area-inset-bott
 .laid-out li { position: relative; background: var(--chalk); border-radius: 2px; }
 .laid-out img { width: 100%; aspect-ratio: 3 / 4; object-fit: contain; mix-blend-mode: multiply; }
 .laid-out .price { position: absolute; left: -.3rem; bottom: .6rem; }
+
+/* Where is the photo? */
+.ways .button { justify-content: flex-start; min-height: 3.6rem; font-size: 1.1rem; }
+button.round { padding: 0; }

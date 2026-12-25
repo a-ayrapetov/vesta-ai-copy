@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import type { ChatRequest, Idea, Turn } from "../shared/types";
 import { api, IN_APP, IPHONE, lang, shrink } from "./api";
 import { Icon } from "./icons";
+import { PhotoButton } from "./PhotoButton";
 import { EmptyRail, Rail, useWear } from "./Rail";
 
 export interface Draft { ask: string; photo?: string; labels?: string[] }
@@ -73,10 +74,6 @@ function WearLook({ turn }: { turn: Turn }) {
   return look.length < 2 ? null : <button className="button main" onClick={() => wear(look)}><Icon name="photo" />See this look on me</button>;
 }
 
-function PhotoInput({ onPhoto }: { onPhoto: (file?: File) => void }) {
-  return <input type="file" accept="image/*" className="unseen" onChange={(e) => { onPhoto(e.target.files?.[0]); e.target.value = ""; }} />;
-}
-
 function Welcome({ onAsk, onPhoto }: { onAsk: (r: ChatRequest) => void; onPhoto: (file?: File) => void }) {
   const [ideas, setIdeas] = useState<Idea[] | null>(null);
   useEffect(() => void api<Idea[]>("GET", "ideas").then(setIdeas, () => setIdeas([])), []);
@@ -85,7 +82,7 @@ function Welcome({ onAsk, onPhoto }: { onAsk: (r: ChatRequest) => void; onPhoto:
       <div className="welcome-top">
         <h1>What are you getting dressed for?</h1>
         <p className="lead">Add a photo of yourself and tell me your style. I'll go through real stores and bring back clothes that suit you.</p>
-        <label className="button main"><Icon name="photo" />Add a photo of yourself<PhotoInput onPhoto={onPhoto} /></label>
+        <PhotoButton className="button main" onFiles={([file]) => onPhoto(file)}><Icon name="photo" />Add a photo of yourself</PhotoButton>
         <p className="quiet small-print">Vesta is an AI stylist. It looks at your photo once and doesn't keep it. No photo? Just type what you want.</p>
         {/Android/.test(navigator.userAgent) && !IN_APP && <a className="button" href="/vesta.apk" download="Vesta.apk">Install the Android app</a>}
         {IPHONE && !IN_APP && <p className="quiet small-print"><strong>Make it an app on your iPhone:</strong> in Safari tap Share (it may be behind the three dots), then Add to Home Screen, then Add.</p>}
@@ -133,7 +130,7 @@ function Composer({ busy, first, onAsk, box, photo, problem, onPhoto, onDrop }: 
         </div>
       )}
       <div className="composer-row">
-        <label className="round" title="Add a photo of yourself or of a garment"><Icon name="photo" /><span className="unseen">Add a photo of yourself or of a garment</span><PhotoInput onPhoto={onPhoto} /></label>
+        <PhotoButton className="round" title="Add a photo of yourself or of a garment" onFiles={([file]) => onPhoto(file)}><Icon name="photo" /><span className="unseen">Add a photo of yourself or of a garment</span></PhotoButton>
         <textarea
           ref={box} rows={1} value={text} lang={lang(text)} maxLength={2000} aria-label="What are you looking for?"
           placeholder={photo ? "70s rock, jeans, nothing pink" : first ? "Brown Docs under $200" : "More, in black, cheaper"}
