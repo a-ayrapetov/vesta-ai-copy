@@ -45,6 +45,7 @@ const planSchema = z.object({
   photo_shows: z.enum(["shopper", "body", "model", "garment", "other", "none"]).catch("none"),
   photo_note: text(500).catch(""),
   copy_look: z.boolean().catch(false),
+  asks_for: z.enum(["one garment", "a few garments", "outfit", "advice"]).catch("outfit"),
   question: text(200).catch(""),
   // A weak model sometimes copies the form instead of filling it in
   reply: text(600).catch("").transform((s) => (s === "string" ? "" : s)),
@@ -72,9 +73,10 @@ const PLAN_JSON = {
     photo_note: { type: "string", description: "What in the photo matters for choosing clothes, in one or two sentences. Empty without a photo" },
     copy_look: { type: "boolean", description: "true when they want the outfit in the photo, or one like it: find this look, a similar outfit, dress me like this, with the belt. Also when the person in it is the shopper" },
     wears: { type: "string", description: "What the person in the photo has on, piece by piece with its color. Empty without a person" },
+    asks_for: { type: "string", enum: ["one garment", "a few garments", "outfit", "advice"], description: "one garment: they named a single thing to buy, with or without details: red dress, brown combat boots 20 hoops, 70s jeans, a coat for a wedding. a few garments: they named two or more. outfit: a style, an occasion, an era, a person, or a look in a photo. advice: nothing to buy" },
     searches: {
       type: "array",
-      description: "0 to 5 store searches",
+      description: "0 to 5 store searches; exactly one when asks_for is one garment",
       items: {
         type: "object",
         properties: {
@@ -96,7 +98,7 @@ const PLAN_JSON = {
     question: { type: "string", description: "One short question to the shopper, only when they said almost nothing about what they want. Otherwise empty" },
     reply: { type: "string", description: "Only when searches is empty: your answer, at most three short sentences" },
   },
-  required: ["photo_shows", "photo_note", "copy_look", "wears", "searches", "audience", "closet", "looks_like_photo", "under_18", "question", "reply"],
+  required: ["photo_shows", "photo_note", "copy_look", "wears", "asks_for", "searches", "audience", "closet", "looks_like_photo", "under_18", "question", "reply"],
 };
 
 const PICK_JSON = {
@@ -192,6 +194,8 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
       return { ...byRules, by: "rules" };
     }
     if (plan.copy_look && !r.photo) plan.copy_look = false;
+    // "Red dress" once came back with heels and a bag. Several searches for the same garment may stay
+    if (plan.asks_for === "one garment" && !plan.copy_look) plan.searches = plan.searches.filter((s) => s.label.toLowerCase() === plan.searches[0].label.toLowerCase());
     // Left to itself the planner takes anyone in a good photo for a model; then nobody could try the clothes on (2026-12-25)
     if (plan.photo_shows === "model" && !plan.copy_look) plan.photo_shows = "shopper";
     const seen = r.photo && plan.photo_note ? (plan.photo_shows === "model" ? `a look they want, on a model who is not the shopper: ${plan.photo_note}` : plan.copy_look ? `the look they want: ${plan.photo_note}` : plan.photo_note) : undefined;
@@ -283,11 +287,13 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promi
     rail.items = rail.items.filter((item) => !worn.has(item.id) && !hateful.has(item.id));
     const right = rail.items.filter((item) => (match.get(item.id) ?? 0) >= 0.5);
     // Clearly something else: out, as long as something right is left
-    if (right.length >= 1) rail.items = rail.items.filter((item) => (match.get(item.id) ?? (right.length >= 3 ? 0 : 1)) >= (right.length >= 3 ? 0.4 : 0.1));
+    if (right.length >= 1) rail.items = rail.items.filter((item) => (match.get(item.id) ?? (right.length >= 3 ? 0 : 1)) >= (right.length >= 4 ? 0.5 : right.length >= 3 ? 0.4 : 0.1));
   }
 
   // A garment the eyes saw nowhere is left out and named. A bracelet is not an armband because its title says so (2026-12-25)
-  const lacking = (rail: Rail) => rail.items.length === 0 || (rail.items.some((item) => match.get(item.id) !== undefined) && !rail.items.some((item) => (match.get(item.id) ?? 0) >= 0.3));
+  // With ten and more photos looked at per garment, half sure is the least: a red sports sleeve got through as an armband at less
+  const least = rails.length > 2 ? 0.5 : 0.3;
+  const lacking = (rail: Rail) => rail.items.length === 0 || (rail.items.some((item) => match.get(item.id) !== undefined) && !rail.items.some((item) => (match.get(item.id) ?? 0) >= least));
   const missing = rails.some((rail) => !lacking(rail)) ? rails.filter(lacking) : [];
   rails.splice(0, rails.length, ...rails.filter((rail) => !missing.includes(rail)));
 

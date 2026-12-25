@@ -1033,6 +1033,8 @@ test("a good photo is not a stranger: unless they want that very look, the perso
 
 // ---------- hate symbols: a store sold "German Army WW2 SS Peak Cap" into an answer (2026-12-25) ----------
 
+/** Every search finds its own items. */
+const byQuery = (c: any) => ({ ...RECORDED.jackets, result: { ...RECORDED.jackets.result, structuredContent: { ...RECORDED.jackets.result.structuredContent, products: RECORDED.jackets.result.structuredContent.products.map((p: any, i: number) => ({ ...p, id: `${p.id}${String(c.query).replace(/\W/g, "")}${i}` })) } } });
 const titled = (...titles: string[]) => () => ({ ...RECORDED.jackets, result: { ...RECORDED.jackets.result, structuredContent: { ...RECORDED.jackets.result.structuredContent, products: RECORDED.jackets.result.structuredContent.products.slice(0, titles.length).map((p: any, i: number) => ({ ...p, title: titles[i], variants: p.variants.map((v: any) => ({ ...v, title: titles[i] })) })) } } });
 test("goods with Nazi symbols never reach anybody, plain ones with the same words do", async () => {
   const bad = ["German Army WW2 SS Peak Cap Black Allgemeine", "Waffen-SS Tunic", "Red swastika armband", "Third Reich officer belt", "Totenkopf ring SS officer"];
@@ -1075,4 +1077,20 @@ test("German uniform goods of the war are left out as well", async () => {
   const names = offered(aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0]).join();
   expect(names).not.toMatch(/LUFTWAFFE|M32/);
   for (const fine of ["US Army", "Bundeswehr", "Black Peaked"]) expect(names).toContain(fine);
+});
+
+test("one garment asked for is one garment, whatever else the planner adds", async () => {
+  const outfit = [{ label: "Red dress", query: "red dress", looks: "a red dress" }, { label: "Heels", query: "black heels", looks: "black heels" }, { label: "Bag", query: "black bag", looks: "a black bag" }];
+  const labels = async (extra: object) => (await (await (await server({ ai: good({ plan: { ...extra, searches: outfit } }), store: byQuery })).browser()).say("red dress")).data.rails.map((r: any) => r.label);
+  expect(await labels({ asks_for: "one garment" })).toEqual(["Red dress"]);
+  expect((await labels({ asks_for: "outfit" })).length).toBe(3);
+  expect((await labels({})).length).toBe(3);
+});
+test("in an outfit a garment the eyes were unsure of everywhere counts as not found", async () => {
+  // A red sports sleeve scored about 0.4 as an armband, 2026-12-25
+  const searches = [{ label: "Dress", query: "black dress", looks: "a black dress" }, { label: "Cap", query: "black cap", looks: "a black cap" }, { label: "Armband", query: "red arm band", looks: "a red arm band" }];
+  const { browser, aiCalls } = await server({ ai: good({ plan: { copy_look: true, photo_shows: "model", photo_note: "Black dress, cap, red arm band.", searches }, eyes: (q) => (/red arm band/.test(q) ? 0.42 : /very same garment|under 18|underwear/.test(q) ? 0.02 : 0.95) }), store: byQuery });
+  const { data } = await (await browser()).say("a similar outfit including the armband", { photo: PHOTO });
+  expect(data.rails.map((r: any) => r.label)).not.toContain("Armband");
+  expect(String(aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0].input.messages[1].content)).toMatch(/Not found in the stores: Armband/);
 });
