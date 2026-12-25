@@ -7,7 +7,7 @@
   "workers_dev": true,
   // The Worker runs first so the password covers every page and file
   "assets": { "directory": "./dist", "binding": "ASSETS", "not_found_handling": "single-page-application", "run_worker_first": true },
-  "d1_databases": [{ "binding": "DB", "database_name": "vesta", "migrations_dir": "migrations" }],
+  "d1_databases": [{ "binding": "DB", "database_name": "vesta", "database_id": "a5e7aab7-50de-4453-8341-e4b9ac4666bc", "migrations_dir": "migrations" }],
   "r2_buckets": [{ "binding": "PHOTOS", "bucket_name": "vesta-photos" }],
   "ai": { "binding": "AI" },
   "ratelimits": [{ "name": "LIMITER", "namespace_id": "4107", "simple": { "limit": 20, "period": 60 } }],

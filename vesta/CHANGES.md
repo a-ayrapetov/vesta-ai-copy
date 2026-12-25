@@ -105,6 +105,21 @@ The message said "back tomorrow", while the counter starts again at midnight UTC
 | A request could hide how large it was | Counted while it is read |
 | Closing the picture sheet did not stop the picture being made; a closet question could forget your photo | Both fixed |
 
+**Second code review, two fresh reviewers (12-25).** One checked the fixes above, one read every file nobody had reviewed. No critical bug. Fixed, each with a test that failed first:
+| Found | Now |
+|---|---|
+| 4 of the 11 fixes above held only partly: a photo the planner called "a garment" skipped every check; with the planner down any photo went to the stores' picture search | Every photo is measured before anything else. A photo with a person in it never goes to the stores, dressed or not, with or without AI; one nobody could look at neither |
+| My own fix broke trying on only shoes, a bag or a bracelet: "the clothes didn't take" after two paid pictures | Shoes, bags and jewelry by 60 more words leave the clothes as they are |
+| A failed picture model said "use another photo"; its tries were not counted as money | It says trying on is down; every try is counted before it runs |
+| The bar for an undressed finished picture was 0.8, every other such bar 0.5 | 0.5 |
+| An address was kept as a plain hash, which gives it back | Signed with the site's secret |
+| **Deploying from any other computer made a new password and killed every link sent** | A password that is set stays; the database number is in the code, so any copy of the code deploys the same site |
+| Without AI: "air max 90" was read as $90, "$1,200" as $1, "under 5 feet" as $5, "€80" not at all | Read right, nine cases tested |
+| Without AI: "outdated" was a date night, Russian got "tell me a garment" | Whole words only; another language is told so |
+| My fit with "Both" gave women's advice and men's searches; a man's saved fit lost "man" in chat | One meaning everywhere |
+| Height typed as 5'7 was read as 5 inches | Feet and inches are read |
+| A page's first requests each got their own visitor; adding closet photos had no limit | The link gives the visitor their place at once; limited like chat |
+
 **A crash after every first message (12-24).** In new Chrome `scrollIntoView` returns a promise, and React took
 it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 
@@ -112,7 +127,7 @@ it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 
 | Layer | What | Command |
 |---|---|---|
-| Server, 98 | The real server on a real local database: who gets in, walls between visitors, money, budget, photos, body photos, the try-on and its guards, the connector | `npm test` |
+| Server and rules, 128 | The real server on a real local database: who gets in, walls between visitors, money, budget, photos, body photos, the try-on and its guards, the connector | `npm test` |
 | Shoppers, 200 | Written by Duet, played against the live site | `npm run shoppers` |
 | Screens, 30 steps | Every page at phone and computer size, by hand-run script | not in the repo |
 
@@ -120,8 +135,10 @@ it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 
 | What | Matters when |
 |---|---|
-| The check for an undressed finished picture has not been measured on real pictures yet (bar 0.8); it could refuse a good one | First evening of real use: look in the log for `"bare"` |
-| Without AI (daily limit reached) a photo sent to "find things like this" goes to the stores' picture search unchecked | Before a public launch |
+| A visitor is one browser: the same link on a second phone, or in an app's built-in browser, is a new empty closet | Tell testers; a "move my things" code before a public launch |
+| The password is in the link, so it is in the Cloudflare log and in browser history | Before a public launch |
+| The yearly clean-up goes by last chat, not last visit; someone who only uses the closet loses pieces older than a year | Before a public launch |
+| Words for a garment still reach the picture model as written; a made-up request could try to give it orders. The finished picture is checked (bar 0.5) | Before a public launch: send only a name built by the app |
 | Bigger people can still come out a little slimmer in the picture; the text under it says it does not show size | Always. Worth testing every better image model that comes |
 | The age check is a guess from a photo. It is set strict, so a grown person with a covered or very young face is sometimes refused and gets the look laid out | Always |
 | Test photos came from store listings. No photo from a real phone of a real friend yet | Now: Arkadiy and Anisa are the first |

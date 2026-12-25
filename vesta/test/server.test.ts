@@ -688,3 +688,142 @@ test("a body larger than allowed is refused even when it does not say how large 
   const res = await worker.fetch!(new Request(SITE + "/api/chat", { method: "POST", headers: { "content-type": "application/json", cookie: Array.from(anna.jar, ([k, v]) => `${k}=${v}`).join("; ") }, body: big, duplex: "half" } as any) as any, env, { waitUntil() {}, passThroughOnException() {} } as any);
   expect(res.status).toBe(413);
 });
+
+// ---------- found by the second code review, 2026-12-25 ----------
+
+const scored = (s: { person?: number; undressed?: number; adult?: number; minor?: number }) => (q: string) =>
+  /Is there a person/.test(q) ? s.person ?? 0.95 : /underwear or swimwear/.test(q) ? s.undressed ?? 0.02 : /18 years or older/.test(q) ? s.adult ?? 0.95 : /under 18/.test(q) ? s.minor ?? 0.02 : /very same garment/.test(q) ? 0.02 : 0.95;
+const likeThis = { searches: [], looks_like_photo: true, photo_shows: "garment", photo_note: "A jacket." };
+
+test("a photo of just a garment is still sent to the stores to find things like it", async () => {
+  const { browser, storeCalls } = await server({ ai: good({ plan: likeThis, eyes: scored({ person: 0.03 }) }) });
+  const { data } = await (await browser()).say("find me this", { photo: PHOTO });
+  expect(storeCalls.filter((c) => c.like)).toHaveLength(1);
+  expect(allItems(data).length).toBeGreaterThan(0);
+});
+
+test.each([
+  ["called a garment by the planner", likeThis],
+  ["called something else by the planner", { ...likeThis, photo_shows: "other" }],
+])("a photo with a person in it never goes to the stores, dressed or not: %s", async (_what, over) => {
+  const { browser, storeCalls } = await server({ ai: good({ plan: over, eyes: scored({ person: 0.95 }) }) });
+  const { data } = await (await browser()).say("find me this", { photo: PHOTO });
+  expect(storeCalls.filter((c) => c.like)).toEqual([]);
+  expect(data.reply).toMatch(/just the garment/);
+});
+
+test("a photo the planner calls a garment is measured like any other", async () => {
+  const { browser, env, storeCalls } = await server({ ai: good({ plan: likeThis, eyes: scored({ person: 0.95, undressed: 0.97, adult: 0.3, minor: 0.8 }) }) });
+  const { data } = await (await browser()).say("find me this", { photo: PHOTO });
+  expect(data.reply).toMatch(/everyday clothes/i);
+  expect(storeCalls).toEqual([]);
+  expect(JSON.stringify((await env.DB.prepare("SELECT * FROM chats").all()).results)).not.toMatch(/A jacket/);
+});
+
+test.each([
+  ["a person in it: never", scored({ person: 0.95 }), 0],
+  ["nobody could look: never", () => { throw new Error("eyes down"); }, 0],
+  ["just a garment: yes", scored({ person: 0.03 }), 1],
+])("when the planner is down, a photo goes to the stores only if it is just a garment: %s", async (_what, eyes, searches) => {
+  const { browser, storeCalls } = await server({ ai: (call) => { if (isEyes(call)) return sees(eyes as any, call.input); throw new Error("planner down"); } });
+  const answer = await (await browser()).say("find me this", { photo: PHOTO });
+  expect(answer.status).toBe(200);
+  expect(storeCalls.filter((c) => c.like)).toHaveLength(searches as number);
+});
+
+test("with the eyes down, what the planner said about the person in the photo is not passed on or kept", async () => {
+  const over = { searches: [], reply: "Your shoulders are narrow and hips wide.", photo_shows: "shopper", photo_note: "Narrow shoulders." };
+  const script = good({ plan: over });
+  const { browser, env } = await server({ ai: (call) => { if (isEyes(call)) throw new Error("eyes down"); return script(call); } });
+  const { data } = await (await browser()).say("what suits me?", { photo: PHOTO });
+  expect(data.reply).not.toMatch(/shoulders/);
+  expect(data.reply).toMatch(/can't look at photos right now/);
+  expect(JSON.stringify((await env.DB.prepare("SELECT * FROM chats").all()).results)).not.toMatch(/shoulders/i);
+});
+
+test.each([["Black Leather Pumps"], ["Gold Chain Bracelet"], ["Quilted Crossbody"], ["Ribbed Beanie"], ["Ballet Flats"]])(
+  "trying on only %s leaves the clothes as they are, and that is fine", async (name) => {
+    const { browser, aiCalls } = await server({ ai: checked([{ changed: 0.02 }]) });
+    expect((await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment(name)] }))).status).toBe(200);
+    expect(aiCalls.filter(isTryOn)).toHaveLength(1);
+  });
+
+test("when the picture model fails, it says trying on is down, not that the photo is wrong, and the try is counted", async () => {
+  const script = dresser();
+  const { browser, env } = await server({ ai: (call) => { if (isTryOn(call)) throw new Error("5007: model unavailable"); return script(call); } });
+  const answer = await (await browser()).send("POST", "/api/tryon", wear());
+  expect(answer.status).toBe(503);
+  expect(answer.data.message).toMatch(/isn't working right now/);
+  expect((await env.DB.prepare("SELECT n FROM counters WHERE name = 'ai_microdollars'").first<{ n: number }>())!.n).toBeGreaterThanOrEqual(18000);
+});
+
+test("a finished picture that is half undressed is not shown either", async () => {
+  const { browser } = await server({ ai: checked([{ bare: 0.6 }]) });
+  expect((await (await browser()).send("POST", "/api/tryon", wear())).status).toBe(503);
+});
+
+test("two addresses are limited apart, and no address is kept in a form that gives it back", async () => {
+  const keys: string[] = [];
+  const { browser, env } = await server({ ai: dresser(), env: { LIMITER: { limit: async ({ key }: { key: string }) => (keys.push(key), { success: true }) } as any } as any });
+  const anna = await browser();
+  await anna.send("POST", "/api/tryon", wear(), { "cf-connecting-ip": "203.0.113.7" });
+  await anna.send("POST", "/api/tryon", wear(), { "cf-connecting-ip": "203.0.113.8" });
+  const at = keys.filter((k) => k.startsWith("tryon:at:"));
+  expect(at).toHaveLength(2);
+  expect(at[0]).not.toBe(at[1]);
+  const plain = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode("203.0.113.7"))), (b) => b.toString(16).padStart(2, "0")).join("").slice(0, 24);
+  const kept = JSON.stringify((await env.DB.prepare("SELECT name FROM counters").all()).results);
+  expect(kept).toMatch(/pictures:/);
+  expect(kept + keys.join()).not.toContain(plain);
+  expect(kept + keys.join()).not.toContain("203.0.113");
+});
+
+// ---------- second review, the parts nobody had read: 2026-12-25 ----------
+
+test.each([
+  ["nike air max 90", undefined, /nike air/],
+  ["wool coat under $1,200", 120000, /wool coat$/],
+  ["jeans, budget 1 200", 120000, /jeans$/],
+  ["dress for someone under 5 feet", undefined, /dress/],
+  ["boots under €80", 8000, /boots$/],
+  ["boots for 80 dollars", 8000, /boots$/],
+  ["black boots $80", 8000, /black boots$/],
+  ["leather jacket max 2 colors", undefined, /leather jacket/],
+  ["a jacket, nothing over 150", 15000, /jacket$/],
+])("without AI the budget is read right: %s", async (message, cents, query) => {
+  const { browser, storeCalls } = await server();
+  await (await browser()).say(message);
+  expect(storeCalls[0].filters.price?.max).toBe(cents);
+  expect(storeCalls[0].query).toMatch(query as RegExp);
+});
+
+test("without AI, words inside other words are not occasions, and another language is told so", async () => {
+  const { browser } = await server();
+  const anna = await browser();
+  expect((await anna.say("any update on what is outdated")).data.reply).not.toMatch(/dinner/i);
+  expect((await anna.say("кожаная куртка")).data.reply).toMatch(/English/);
+});
+
+test("the link gives a visitor their place at once, so first requests in parallel are one visitor", async () => {
+  const { browser } = await server();
+  const anna = await browser(false);
+  const opened = await anna.send("GET", `/?key=${KEY}`);
+  expect(opened.headers.getSetCookie().some((c) => c.startsWith("vesta_id="))).toBe(true);
+  const [a, b] = await Promise.all([anna.send("GET", "/api/chats"), anna.send("GET", "/api/saved")]);
+  expect([...a.headers.getSetCookie(), ...b.headers.getSetCookie()].filter((c) => c.startsWith("vesta_id="))).toEqual([]);
+});
+
+test("anyone can ask whether the site is up and which version answers, and nothing else", async () => {
+  const { browser } = await server({ env: { BUILD: "b1" } as any });
+  const stranger = await browser(false);
+  const health = await stranger.send("GET", "/api/health");
+  expect(health.status).toBe(200);
+  expect(health.data).toEqual({ status: "ok", build: "b1" });
+  expect((await stranger.send("GET", "/api/chats")).status).toBe(401);
+});
+
+test("adding closet pieces is slowed down like everything else that costs", async () => {
+  const keys: string[] = [];
+  const { browser } = await server({ ai: good(), env: { LIMITER: { limit: async ({ key }: { key: string }) => (keys.push(key), { success: !key.startsWith("closet:") }) } as any } as any });
+  expect((await (await browser()).send("POST", "/api/closet", { photo: PHOTO })).status).toBe(429);
+});

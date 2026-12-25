@@ -39,30 +39,47 @@ function topicWords(text: string): string[] {
   const words: string[] = text
     .toLowerCase()
     .replace(IDIOMS, " ")
-    .replace(/\$\s*\d+(\.\d+)?|\b\d+\s*(dollars|bucks|usd)\b|\b(under|below|over|max)\s*\d+/g, " ")
+    .replace(MONEY_WORDS, " ")
     .replace(/’/g, "'")
     .match(/[a-z0-9][a-z0-9'&-]*/g) ?? ([] as string[]);
   return words.filter((w, i) => !FILLER.has(w) && w.length > 1 && words.indexOf(w) === i);
 }
 
+// "1,200", "1 200" and "80"; with a money sign or word it is a price wherever it stands ("boots $80", "for 80 dollars").
+// A bare number is a price only after words that can mean nothing else, and never before a unit ("under 5 feet").
+// "max" alone is not such a word: Air Max 90 is a shoe.
+const AMOUNT = String.raw`(\d{1,3}(?:[, ]\d{3})+|\d{1,5})`;
+const COIN = String.raw`(?:dollars?|bucks|usd|euros?|eur|pounds?|gbp)`;
+const LIMIT = String.raw`(?:under|below|less than|(?:nothing|not|no more|don'?t go) (?:over|above|than)|at most|up to|budget(?: of| is)?)`;
+const NOT_MONEY = String.raw`(?!\s*(?:feet|foot|ft|inch(?:es)?|in\b|cm|colou?rs?|years?|yrs?|lbs?|kg|pieces?|items?|sizes?|%|'|"))`;
+const PRICES = [
+  new RegExp(String.raw`[$€£]\s*${AMOUNT}\b`, "i"),
+  new RegExp(String.raw`\b${AMOUNT}\s*(?:${COIN}\b|[$€£])`, "i"),
+  new RegExp(String.raw`\b${LIMIT}\s*${AMOUNT}\b${NOT_MONEY}`, "i"),
+];
+const MONEY_WORDS = new RegExp(String.raw`[$€£]\s*\d[\d,]*(?: \d{3})*(?:\.\d+)?|\b\d[\d,]*(?: \d{3})*\s*(?:${COIN}\b|[$€£])|\b(?:under|below|over|less than|up to|at most|budget(?: of| is)?)\s*\d[\d,]*(?: \d{3})*\b${NOT_MONEY}`, "gi");
+
 function maxPrice(text: string): number | undefined {
-  const m = text.match(/\b(?:under|below|less than|(?:nothing|not|no more|don\'t go) (?:over|above|than)|at most|max(?:imum)?|up to|budget(?: of| is)?)\s*\$?\s*(\d{1,5})\b/i) ?? text.match(/\$\s*(\d{1,5})\s*(?:or less|max|budget)/i);
-  return m ? Number(m[1]) * 100 : undefined;
+  for (const price of PRICES) {
+    const m = text.match(price);
+    if (m) return Number(m[1].replace(/[, ]/g, "")) * 100;
+  }
+  return undefined;
 }
 
 interface Occasion { test: RegExp; name: string; style: string; advice: string }
 const OCCASIONS: Occasion[] = [
-  { test: /\bfuneral|memorial\b/i, name: "a funeral", style: "black formal", advice: "Dark, plain and covered. No logos, no bright colors." },
+  { test: /\b(?:funeral|memorial)\b/i, name: "a funeral", style: "black formal", advice: "Dark, plain and covered. No logos, no bright colors." },
   { test: /\bwedding\b/i, name: "a wedding", style: "formal wedding guest", advice: "Dress up unless the invitation says otherwise. Skip white, jeans and sneakers." },
-  { test: /\bblack tie|gala\b/i, name: "black tie", style: "black tie formal", advice: "Tuxedo or dark suit, or a long gown." },
+  { test: /\b(?:black tie|gala)\b/i, name: "black tie", style: "black tie formal", advice: "Tuxedo or dark suit, or a long gown." },
   { test: /\binterview\b/i, name: "an interview", style: "business professional", advice: "One step dressier than the office you are walking into. Plain colors, clean shoes." },
-  { test: /\boffice|business|meeting|professional\b/i, name: "work", style: "business casual", advice: "Tailored pieces in plain colors." },
+  { test: /\b(?:office|business|meeting|professional)\b/i, name: "work", style: "business casual", advice: "Tailored pieces in plain colors." },
   { test: /\bsmart casual\b/i, name: "smart casual", style: "smart casual", advice: "Between a suit and jeans: a proper shirt or knit, dark trousers or clean dark jeans, real shoes." },
-  { test: /\bdinner|date|restaurant|cocktail\b/i, name: "dinner", style: "smart casual", advice: "Smart casual works almost everywhere: dark colors, one good jacket, real shoes." },
-  { test: /\bclub|nightclub|party\b/i, name: "a party", style: "party going out", advice: "One statement piece, keep the rest simple." },
-  { test: /\bconcert|gig|festival\b/i, name: "a show", style: "concert", advice: "Comfortable boots, layers you can tie around your waist." },
-  { test: /\bgym|workout|running|training\b/i, name: "training", style: "athletic workout", advice: "Fabric that dries fast, shoes for the actual sport." },
-  { test: /\bbeach|pool|resort\b/i, name: "the beach", style: "summer beach", advice: "Linen or cotton, light colors, something to cover up with." },
+  { test: /\b(?:dinner|date|restaurant|cocktail)\b/i, name: "dinner", style: "smart casual", advice: "Smart casual works almost everywhere: dark colors, one good jacket, real shoes." },
+  { test: /\b(?:club|nightclub|party)\b/i, name: "a party", style: "party going out", advice: "One statement piece, keep the rest simple." },
+  { test: /\b(?:concert|gig|festival)\b/i, name: "a show", style: "concert", advice: "Comfortable boots, layers you can tie around your waist." },
+  { test: /\b(?:gym|workout|running|training)\b/i, name: "training", style: "athletic workout", advice: "Fabric that dries fast, shoes for the actual sport." },
+  { test: /\b(?:beach|pool|resort)\b/i, name: "the beach", style: "summer beach", advice: "Linen or cotton, light colors, something to cover up with." },
 ];
 
 const NOUNS: Record<"masculine" | "feminine" | "any", [Garment, string][]> = {
@@ -245,6 +262,10 @@ export async function answerByRules(r: Pick<Request, "message" | "photo" | "past
     const style = readNamedProduct(earlier[0], false);
     if (!style.named && detectAnchorCategory(earlier[0]) === "unknown") topic = [...topicWords(style.text).filter((w) => !topic.includes(w)), ...topic];
   }
+  // This path reads English words only; saying so beats "tell me a garment" to someone who just did, in Russian
+  if (topic.length === 0 && /\p{L}/u.test(message) && !/[a-z]{2}/i.test(message)) {
+    return { reply: "Right now I can only read English. Try again in English, or come back a little later.", rails: [] };
+  }
   if (topic.length === 0 || (OPEN_QUESTION.test(message) && garment === "unknown" && !rejected)) {
     return { reply: "Tell me a garment, a brand, a style or where you are going, and I'll search the stores.", rails: [] };
   }
@@ -291,7 +312,7 @@ const CUTS: Record<"masculine" | "feminine", Partial<Record<Garment, Record<stri
 /** Rails of store pieces whose own words name a cut that suits the profile. */
 export async function railsForFit(fit: FitContext, audience: ProfileAudience): Promise<Rail[]> {
   if (!hasFitSignal(fit)) return [];
-  const sets = CUTS[audience === "feminine" ? "feminine" : "masculine"];
+  const sets = CUTS[audience === "masculine" ? "masculine" : "feminine"]; // "both" reads as women's everywhere: fit.ts and ideas.ts do the same
   const searches = (Object.entries(sets) as [Garment, Record<string, string>][]).flatMap(([category, cuts]) =>
     Object.entries(cuts)
       .map(([tag, query]) => ({ category, query, score: scoreFit([tag], fit).score }))

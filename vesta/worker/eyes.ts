@@ -48,6 +48,8 @@ export async function loadPhoto(address: string, width: number, height?: number)
 async function judge(env: Env, state: string, images: Picture[], questions: Record<string, string>): Promise<Record<string, number> | null> {
   const started = Date.now();
   try {
+    // Past the day's limit nobody looks; every caller treats that as "could not look"
+    if (!env.AI || (await spentToday(env.DB)) >= (Number(env.AI_DOLLARS_PER_DAY) || 0)) return null;
     const result: any = await Promise.race([
       env.AI!.run(MODEL as any, { model: "clef-2", state, images, questions: Object.fromEntries(Object.entries(questions).map(([id, instructions]) => [id, { type: "noul", instructions }])) } as any),
       new Promise((_, no) => setTimeout(() => no(new Error("too slow")), LOOK_MS)),
@@ -100,11 +102,11 @@ export const isGrown = (a: { adult: number; minor: number }) => a.adult >= 0.9 &
  * May clothes be picked from this photo's body? Not when it is undressed and not clearly a grown person.
  * Null when nobody could look.
  */
-export async function mayRead(env: Env, photo: Picture): Promise<{ allowed: boolean; undressed: boolean } | null> {
-  const a = await judge(env, "Image 1 is a photo a shopper uploaded.", [photo], ABOUT_THEM);
-  if (!a || a.adult === undefined || a.minor === undefined || a.undressed === undefined) return null;
-  const undressed = a.undressed >= 0.5;
-  return { undressed, allowed: !undressed || isGrown({ adult: a.adult, minor: a.minor }) };
+export async function mayRead(env: Env, photo: Picture): Promise<{ allowed: boolean; undressed: boolean; person: boolean } | null> {
+  const a = await judge(env, "Image 1 is a photo a shopper uploaded.", [photo], { ...ABOUT_THEM, person: "Look only at image 1. Is there a person in it: a face, or a body wearing the clothes?" });
+  if (!a || a.adult === undefined || a.minor === undefined || a.undressed === undefined || a.person === undefined) return null;
+  const person = a.person >= 0.5, undressed = person && a.undressed >= 0.5;
+  return { person, undressed, allowed: !undressed || isGrown({ adult: a.adult, minor: a.minor }) };
 }
 
 /** Checks a photo and garments before anyone is dressed. Null when the check could not run: then nobody is. */

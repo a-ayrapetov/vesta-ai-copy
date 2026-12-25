@@ -27,7 +27,9 @@ function Tape({ tape, unit, value, onChange }: { tape: (typeof TAPES)[number]; u
   useEffect(() => { if (!typing.current) setText(value === undefined ? "" : shown(value, unit)); }, [value, unit]);
   const type = (next: string) => {
     setText(next);
-    const n = parseFloat(next.replace(",", "."));
+    // 5'7, 5 ft 7 and 5 7 are feet and inches
+    const feet = unit === "in" ? /^\s*(\d)\s*(?:'|′|ft\.?|feet|foot|\s)\s*(\d{1,2}(?:[.,]\d+)?)?\s*(?:"|″|in\.?|inch(?:es)?)?\s*$/i.exec(next) : null;
+    const n = feet ? Number(feet[1]) * 12 + Number((feet[2] ?? "0").replace(",", ".")) : parseFloat(next.replace(",", "."));
     onChange(Number.isFinite(n) && n > 0 ? (unit === "cm" ? n : n * IN) : undefined);
   };
   return (

@@ -27,6 +27,8 @@ export interface Garment { name: string; image: string }
 
 const percent = z.number().min(0).max(100);
 const headSchema = z.object({ head: z.object({ left: percent, top: percent, right: percent, bottom: percent }).nullable(), feet: z.boolean().catch(true) });
+/** Worn with clothes, not instead of them. */
+const WORN_WITH = /\b(bags?|clutch(es)?|cross.?body|totes?|purses?|backpacks?|satchels?|wallets?|bracelets?|bangles?|necklaces?|chokers?|pendants?|earrings?|hoops|studs|rings?|watch(es)?|belts?|scarf|scarves|beanies?|caps?|hats?|ties?|gloves?|mittens?|tights|socks?|stockings|glasses|sunglasses|shades|hair ?clips?|headbands?|jewel(le)?ry)\b/i;
 const SHOES = /\b(shoes?|boots?|booties|sneakers?|trainers?|heels?|pumps?|sandals?|loafers?|oxfords?|brogues?|derbys?|derbies|mules?|slides?|clogs?|flats|slippers?|moccasins?|flip.?flops?|high.?tops?|low.?tops?)\b/i;
 
 /** Where the head is, in pixels, with some room around it (null when it can't be seen), and whether the feet are in the photo. Null when nobody could look. */
@@ -126,17 +128,19 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
     form.append("width", String(side(person.width)));
     form.append("height", String(side(person.height)));
     const packed = new Response(form);
-    // Counted when it ran, also when the picture comes too late to use
-    const run = (env.AI!.run(MODEL as any, { multipart: { body: packed.body, contentType: packed.headers.get("content-type") } } as any) as Promise<any>)
-      .then(async (made) => (await addSpend(env.DB, DOLLARS), made));
-    const result: any = await Promise.race([run, new Promise((_, no) => setTimeout(() => no(new Error("too slow")), TIMEOUT_MS))]);
+    // Counted before it runs: a picture that fails or comes too late may still be on the bill
+    await addSpend(env.DB, DOLLARS);
+    const result: any = await Promise.race([
+      env.AI!.run(MODEL as any, { multipart: { body: packed.body, contentType: packed.headers.get("content-type") } } as any),
+      new Promise((_, no) => setTimeout(() => no(new Error("too slow")), TIMEOUT_MS)),
+    ]);
     if (!result?.image) throw new Error("no picture in the reply");
     return String(result.image);
   };
   // Every picture is looked at before she sees it. Measured on 2026-12-24: good ones score 0.94 and more for the same
   // person, and a woman who came back as the model from the jeans photo scored 0.30
   // With only a bag, shoes or a scarf to add, the clothes are meant to stay. "The Lynn" could be anything, so it counts as clothes
-  const dressing = visible.some((g) => !["shoes", "bag", "accessory"].includes(detectAnchorCategory(g.name)));
+  const dressing = visible.some((g) => !["shoes", "bag", "accessory"].includes(detectAnchorCategory(g.name)) && !SHOES.test(g.name) && !WORN_WITH.test(g.name));
   let why = "I couldn't get a picture that really looks like you this time. Try again, or use another photo.";
   let best: { bytes: Uint8Array<ArrayBuffer>; slim: number } | undefined;
   let tries = 0, made = 0;
@@ -152,7 +156,7 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
         break;
       }
       // Whatever a title or a photo made the model do: nobody is shown undressed
-      if (seen.bare >= 0.8) {
+      if (seen.bare >= 0.5) {
         why = "I couldn't make a good picture with these pieces. Try other ones.";
         continue;
       }
@@ -180,7 +184,11 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
       const message = (error instanceof Error ? error.message : String(error)).slice(0, 300);
       console.error(`${MODEL} failed after ${Date.now() - started} ms: ${message}`);
       // Their filter now and then flags a harmless picture (3030). Every try comes out different, so trying again is fair
-      if (!/\b3030\b/.test(message)) break;
+      if (!/\b3030\b/.test(message)) {
+        why = "Trying on isn't working right now. Try again in a minute.";
+        break;
+      }
+      why = "I couldn't make a good picture with these pieces. Try other ones.";
     }
   }
   if (!best) throw new HttpError(503, why);

@@ -315,6 +315,7 @@ export function mergeFit(
   mentioned: FitContext | null | undefined,
 ): FitContext | null {
   const merged: FitContext = {
+    ...((mentioned?.audience ?? saved?.audience) ? { audience: mentioned?.audience ?? saved?.audience } : {}),
     shape: mentioned?.shape ?? saved?.shape ?? null,
     heightBand: mentioned?.heightBand ?? saved?.heightBand ?? null,
     verticalProportion: saved?.verticalProportion ?? null,

@@ -12,7 +12,7 @@ import { searchShops, ShopError } from "./shop";
 import { answer, withFitNote, type Past } from "./stylist";
 import { fromStore } from "./eyes";
 import { tryOn } from "./tryon";
-import { lock, sha256, visitor } from "./visitor";
+import { lock, sign, visitor } from "./visitor";
 
 const MAX_BODY = 6 * 1024 * 1024;
 const MAX_PHOTO = 4 * 1024 * 1024;
@@ -113,13 +113,13 @@ function pastFrom(turns: Turn[], history?: { role: string; content: string }[]):
   return past;
 }
 
-/** The address a request comes from, as a hash: enough to count by, and no address is kept. */
-const address = async (request: Request) => (await sha256(request.headers.get("cf-connecting-ip") || "local")).slice(0, 24);
+/** The address a request comes from, signed with the site's secret: enough to count by, and nobody can work the address back out. */
+const address = async (request: Request, env: Env) => (await sign(env.SESSION_SECRET || "", request.headers.get("cf-connecting-ip") || "local")).slice(0, 24);
 
 /** Slows down one visitor, and one address: a visitor without a cookie is a new visitor every time. */
 async function throttle(request: Request, env: Env, what: string, owner: string, message: string): Promise<void> {
   if (!env.LIMITER) return;
-  for (const key of [`${what}:${owner}`, `${what}:at:${await address(request)}`]) {
+  for (const key of [`${what}:${owner}`, `${what}:at:${await address(request, env)}`]) {
     if (!(await env.LIMITER.limit({ key })).success) throw new HttpError(429, message);
   }
 }
@@ -209,7 +209,7 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, 
       }));
       await throttle(request, env, "tryon", owner, "That's a lot at once. Give me a minute.");
       // One address can't use up everybody's pictures for the day
-      if ((await data.countToday(db, `pictures:${await address(request)}`)) > (Number(env.PICTURES_PER_ADDRESS) || 40)) {
+      if ((await data.countToday(db, `pictures:${await address(request, env)}`)) > (Number(env.PICTURES_PER_ADDRESS) || 40)) {
         throw new HttpError(429, "That's all the pictures for today from here. Here's your look, laid out meanwhile.");
       }
       return tryOn(env, readPhoto(input.photo), input.garments);
@@ -235,6 +235,7 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, 
     case "GET closet": return Response.json(await data.listCloset(db, owner));
     case "POST closet": {
       const input = await body(request, z.object({ photo: z.string().max(MAX_BODY) }));
+      await throttle(request, env, "closet", owner, "That's a lot at once. Give me a minute.");
       const photo = readPhoto(input.photo);
       const pieceId = crypto.randomUUID();
       const key = `closet/${owner}/${pieceId}`;
@@ -283,10 +284,12 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     try {
+      // Says only that the site is up and which version answers; a deploy from anywhere can check itself with it
+      if (url.pathname === "/api/health" && request.method === "GET") return finish(Response.json({ status: "ok", build: env.BUILD }, { headers: { "cache-control": "no-store" } }));
       const stop = await lock(request, env, url);
       if (stop) return finish(stop);
       if (url.pathname === "/mcp") {
-        if (env.LIMITER && !(await env.LIMITER.limit({ key: `mcp:at:${await address(request)}` })).success) throw new HttpError(429, "Too many requests. Wait a minute.");
+        if (env.LIMITER && !(await env.LIMITER.limit({ key: `mcp:at:${await address(request, env)}` })).success) throw new HttpError(429, "Too many requests. Wait a minute.");
         return await mcp(env).fetch(request);
       }
       if (!url.pathname.startsWith("/api/")) return finish(await env.ASSETS.fetch(request));

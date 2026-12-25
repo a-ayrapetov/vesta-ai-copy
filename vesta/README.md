@@ -9,13 +9,13 @@ Built from Anisa's Vesta AI. What changed and why: [CHANGES.md](CHANGES.md).
 
 | To do | Command |
 |---|---|
-| Try it on this computer, without AI | `npm install`, then `npm run dev` |
+| Try it on this computer | `npm install`, put `SITE_KEY=test` and `SESSION_SECRET=test` in a file `.dev.vars`, then `npm run dev` and open `http://localhost:8787/?key=test` |
 | Put it online, or update it | `npx wrangler login` once, then `npm run deploy` |
 | Check the code | `npm run check` and `npm test` |
 | Play 200 shoppers against the live site | `npm run shoppers` (about $1 of AI; `-- --ids=` or `-- --only=` for a few) |
 
 `npm run deploy` makes the database and photo storage, sets the password, uploads the app, and checks that
-strangers are refused. The link with the password in it is then in `Link.txt`. Neither file goes to git.
+strangers are refused. The link with the password in it is then in `Link.txt`, the password alone in `.site-key`. Neither file goes to git. A deploy from anywhere else (another computer, Cloudflare's build service) leaves the password as it is.
 
 ## How an answer is made
 
@@ -32,7 +32,7 @@ is shown, clef-2 compares it with the original: same person, same hair, not slim
 
 | Setting | Meaning |
 |---|---|
-| `AI_DOLLARS_PER_DAY` | The most AI may cost in a day, all visitors together. After that, chat goes on without AI, for free. Try-on stops at 80% so chat has the rest. The day starts at midnight UTC, 7 in the evening in New York (8 in summer). $5 is about 150 pictures |
+| `AI_DOLLARS_PER_DAY` | The most AI may cost in a day, all visitors together. After that, chat goes on without AI, for free. Try-on stops at 80% so chat has the rest. The day starts at midnight UTC, 7 in the evening in New York (8 in summer). $5 is about 150 pictures, counting the ones made twice |
 | `PICTURES_PER_ADDRESS` | Pictures one internet address may ask for in a day. 40 when not set |
 | `AI_MODELS` | Models, best first. The next one answers when one fails or is over its limit. Prices are in `worker/ai.ts` |
 
@@ -45,4 +45,4 @@ Tools: `vesta_search_clothes`, `vesta_style_me`, `vesta_clothes_for_body`. They 
 
 Chats, saved items, closet photos and fit numbers, tied to a random cookie. No name, no email. A photo sent in
 chat or used for trying on is not kept; one or two sentences about what suits the person stay with that chat.
-Everything of a visitor who has not come back for a year is deleted.
+Chats, closet pieces, saved items and fit numbers older than a year are deleted for a visitor who has not chatted in that year.

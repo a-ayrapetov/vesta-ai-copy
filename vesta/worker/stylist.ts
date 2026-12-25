@@ -157,6 +157,8 @@ function conversation(r: Request): string {
 }
 
 export async function answer(env: Env, r: Request): Promise<Answer> {
+  // Every photo is measured, whatever the planner makes of it and whatever the answer is
+  const checking: Checking = r.photo ? mayRead(env, { content_type: r.photo.contentType, base64: r.photo.base64 }) : Promise.resolve(undefined);
   try {
     const plan = await ask<Plan>(env, {
       system: PLAN_SYSTEM,
@@ -167,37 +169,41 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
       maxTokens: 1200,
     });
     if (!plan) {
-      const byRules = await answerByRules(r);
+      // Without the planner a photo can only go to the stores' picture search: never one with a person in it, or one nobody looked at
+      const about = await checking;
+      const byRules = await answerByRules(about && !about.person ? r : { ...r, photo: undefined });
       return { ...byRules, by: "rules" };
     }
     const seen = r.photo && plan.photo_note ? plan.photo_note : undefined;
-    return { ...(r.photo && SHOWS_PERSON.has(plan.photo_shows) ? { you: true } : {}), ...(seen ? { seen } : {}), ...(await shop(env, r, plan)) };
+    return { ...(r.photo && SHOWS_PERSON.has(plan.photo_shows) ? { you: true } : {}), ...(seen ? { seen } : {}), ...(await shop(env, r, plan, checking)) };
   } catch (error) {
     if (!(error instanceof ShopError)) throw error;
     return { reply: "The stores are not answering right now, so I have nothing real to show you. Try again in a minute.", rails: [], by: "rules" };
   }
 }
 
-async function shop(env: Env, r: Request, plan: Plan): Promise<Answer> {
+type Checking = Promise<Awaited<ReturnType<typeof mayRead>> | undefined>;
+
+async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promise<Answer> {
   const own = plan.closet.map((n) => r.closet[n - 1]).filter(Boolean);
   const closetRail: Rail[] = own.length ? [{ label: "From your closet", items: own }] : [];
-  const similar = plan.looks_like_photo && !SHOWS_PERSON.has(plan.photo_shows) && r.photo;
-  // Every photo that may show a person is measured, whatever the planner made of it and whatever the answer is
-  const photo = r.photo && plan.photo_shows !== "garment" ? { content_type: r.photo.contentType, base64: r.photo.base64 } : undefined;
-  const checking = photo ? mayRead(env, photo) : Promise.resolve(undefined);
-  const refused = (a: Awaited<typeof checking>) => a?.allowed === false || (a === null && plan.photo_shows === "body");
+  const wantsSimilar = plan.looks_like_photo && !SHOWS_PERSON.has(plan.photo_shows) && r.photo;
+  const photo = r.photo ? { content_type: r.photo.contentType, base64: r.photo.base64 } : undefined;
+  const refused = (a: Awaited<Checking>) => a?.allowed === false || (a === null && plan.photo_shows === "body");
   const NO_PHOTO: Answer = { reply: DRESSED_PLEASE, rails: [], by: "ai", seen: undefined, you: undefined };
   // Nobody could look: then nothing is said or kept about the person in it
-  const unseen = (a: Awaited<typeof checking>) => (a === null ? { seen: undefined, you: undefined } : {});
+  const unseen = (a: Awaited<Checking>) => (a === null ? { seen: undefined, you: undefined } : {});
+  // The photo itself goes to the stores' search only when it is just a garment: no person in it, and somebody looked
+  const mayLeave = wantsSimilar ? await checking : undefined;
+  if (refused(mayLeave)) return NO_PHOTO;
+  const similar = wantsSimilar && mayLeave && !mayLeave.person ? r.photo : undefined;
   if (plan.searches.length === 0 && !similar) {
     const a = await checking;
     if (refused(a)) return NO_PHOTO;
-    return { reply: plan.reply || "Tell me what you want to wear, or where you are going.", rails: closetRail, by: "ai", ...unseen(a) };
-  }
-  if (similar && photo) {
-    // The photo itself goes to the stores' search. Not one of a person undressed, and not one nobody could look at
-    const a = await checking;
-    if (!a || a.undressed) return { ...NO_PHOTO, reply: "I can't search the stores with this photo. Send one of just the garment, or tell me what you are looking for." };
+    if (wantsSimilar) return { reply: "I can only search the stores with a photo of just the garment, laid flat or hanging. Send one like that, or tell me what you are looking for.", rails: closetRail, by: "ai", seen: undefined, you: undefined };
+    // What the planner wrote may describe the person; without the check it is not passed on
+    if (a === null) return { reply: "I can't look at photos right now. Tell me what you want to wear, or where you are going.", rails: closetRail, by: "ai", ...unseen(a) };
+    return { reply: plan.reply || "Tell me what you want to wear, or where you are going.", rails: closetRail, by: "ai" };
   }
 
   const base: ShopQuery = {
@@ -238,7 +244,7 @@ async function shop(env: Env, r: Request, plan: Plan): Promise<Answer> {
   });
 
   // A fair share of the photos for every garment
-  const shopper = plan.photo_shows === "body" || similar || about === null ? undefined : photo;
+  const shopper = plan.photo_shows === "body" || plan.photo_shows === "garment" || similar || !about?.person ? undefined : photo;
   const share = Math.floor((MAX_PHOTOS - (shopper ? 1 : 0)) / rails.length);
   const toSee = similar ? [] : rails.flatMap((rail) => rail.items.slice(0, share));
   const { products: looked, person } = await look(env, toSee.map((item) => ({ image: item.image, shows: shows.get(item.id)! })), shopper);

@@ -61,6 +61,9 @@ export async function lock(request: Request, env: Env, url: URL): Promise<Respon
       if (url.pathname === "/mcp") return undefined; // apps send the key on every call
       const headers = new Headers({ location: `/${url.pathname.replace(/^[/\\]+/, "")}`, "cache-control": "no-store", "referrer-policy": "no-referrer" });
       headers.append("set-cookie", cookie("vesta_gate", pass, DAYS_90, url));
+      // Their place is given here, not on the first request: a page's first requests go out side by side, and each would get its own
+      const who = await visitor(request, env, url);
+      if (who.setCookie) headers.append("set-cookie", who.setCookie);
       return new Response(null, { status: 302, headers });
     }
     if (env.LIMITER && !(await env.LIMITER.limit({ key: `key:${ip}` })).success) return page(loginPage("Too many tries. Wait a minute."), 429);
