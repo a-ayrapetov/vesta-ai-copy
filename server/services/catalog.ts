@@ -127,19 +127,26 @@ export async function searchAffiliateCatalogDetailed(
     // plan already allows. The boost is only added to products that passed the
     // plan (score > 0), so it can never pull in a wrong category or audience.
     const fitNotes = new Map<number, string>();
-    const rank = (p: FashionQueryPlan) =>
-      pool
+    // CHANGED: once at least one allowed product suits the profile, only suiting cuts are
+    // shown, the same rule as /api/body-profile/recommendations. A cut that works against
+    // the profile, or one whose cut is unknown, appears only when nothing suits.
+    const rank = (p: FashionQueryPlan) => {
+      const scored = pool
         .map((product) => {
           const base = scoreProduct(product, p);
-          if (base <= 0 || !hasFitSignal(plan.fit)) return { product, score: base };
+          if (base <= 0 || !hasFitSignal(plan.fit)) return { product, score: base, suits: false };
           const fit = scoreFit(productFitTags(product), plan.fit);
-          if (fit.score > 0 && fit.reasons[0]) fitNotes.set(product.id, fit.reasons[0]);
-          return { product, score: Math.max(base + fit.score, 0.5) };
+          const suits = fit.score > 0 && Boolean(fit.reasons[0]);
+          if (suits) fitNotes.set(product.id, fit.reasons[0]);
+          return { product, score: Math.max(base + fit.score, 0.5), suits };
         })
-        .filter((x) => x.score > 0)
+        .filter((x) => x.score > 0);
+      const suiting = scored.filter((x) => x.suits);
+      return (suiting.length > 0 ? suiting : scored)
         .sort((a, b) => b.score - a.score)
         .slice(0, limit)
         .map((x) => x.product);
+    };
 
     let picks = rank(plan);
     let match: MatchQuality = picks.length > 0 ? "strict" : "empty";
@@ -205,7 +212,10 @@ export async function resolveOutfitSuggestions(
   if (plan.intent === "browse") {
     const outfits: FashionOutfit[] = [...affiliate.outfits];
     const seen = new Set(outfits.map((o) => o.id));
-    for (const item of deep.outfits) {
+    // CHANGED: fit-ranked catalog picks are not padded with DeepFashion photos, which carry
+    // no cut tags and so no fit reason.
+    const fitRanked = hasFitSignal(plan.fit) && affiliate.outfits.some((o) => o.fitNote);
+    for (const item of fitRanked ? [] : deep.outfits) {
       if (outfits.length >= limit) break;
       if (!seen.has(item.id)) {
         outfits.push(item);
