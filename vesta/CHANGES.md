@@ -120,6 +120,8 @@ The message said "back tomorrow", while the counter starts again at midnight UTC
 | Height typed as 5'7 was read as 5 inches | Feet and inches are read |
 | A page's first requests each got their own visitor; adding closet photos had no limit | The link gives the visitor their place at once; limited like chat |
 
+**"CI: All jobs have failed" on every push (12-25).** GitHub's test job was still the old app's: it tested the top folder (Postgres, the old server), never `vesta/`. 28 runs on this branch, 0 passed. The live app was never affected. *Fixed:* the job now checks `vesta/`: types, tests, build.
+
 **A crash after every first message (12-24).** In new Chrome `scrollIntoView` returns a promise, and React took
 it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 

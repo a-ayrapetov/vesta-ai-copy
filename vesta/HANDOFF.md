@@ -9,7 +9,8 @@ Usage rule for Duet, his words 2026-12-15: "every single job, period, inside Due
 | What | Where |
 |---|---|
 | Code, the one source | `github.com/a-ayrapetov/vesta-ai-copy`, branch `vesta-cloud`, folder `vesta/` |
-| Commit running live | `6f53ec0` (later commits change documents only) |
+| Commit running live | `6f53ec0` (later commits change documents and the GitHub test job only) |
+| GitHub test job | `.github/workflows/ci.yml`: types, 128 tests and the build of `vesta/` on every push to `vesta-cloud`. Before 2026-12-25 it tested the old app in the top folder and failed on every push; those emails mean nothing |
 | Every change, decision, test result, incident, open item | `vesta/CHANGES.md` |
 | How it works and how to deploy | `vesta/README.md` |
 | This file | `vesta/HANDOFF.md` |
