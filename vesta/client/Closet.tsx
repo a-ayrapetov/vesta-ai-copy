@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { ChatRequest, Item } from "../shared/types";
-import { api, shrink } from "./api";
+import { api, lang, shrink } from "./api";
 import { Card } from "./Rail";
 
 export function Closet({ onAsk, busy }: { onAsk: (r: ChatRequest) => void; busy: boolean }) {
@@ -49,7 +49,7 @@ export function Closet({ onAsk, busy }: { onAsk: (r: ChatRequest) => void; busy:
         <ul className="wall closet">
           {pieces.map((piece) => (
             <Card key={piece.id} item={piece}>
-              <input className="piece-name" aria-label="Name of this piece" defaultValue={piece.name} maxLength={80} onBlur={(e) => rename(piece, e.target.value)} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+              <input className="piece-name" aria-label="Name of this piece" defaultValue={piece.name} lang={lang(piece.name)} maxLength={80} onBlur={(e) => rename(piece, e.target.value)} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
               <button className="button small" disabled={busy} onClick={() => onAsk({ message: `What goes with my ${piece.name.toLowerCase()}?`, wardrobeId: piece.id.slice(4) })}>What goes with it?</button>
               <button className="link" onClick={() => drop(piece)}>Remove<span className="unseen"> {piece.name}</span></button>
             </Card>

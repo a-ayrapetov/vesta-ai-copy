@@ -57,6 +57,8 @@ const LINES: Record<"feminine" | "masculine", { bust: Line; waist: Line; hips: L
 const L = { nose: 0, shoulders: [11, 12], elbows: [13, 14], wrists: [15, 16], hips: [23, 24], ankles: [27, 28] } as const;
 /** Half the thickness of an arm as a share of height, used to cut a touching arm off the outline. */
 const ARM_HALF = 0.024;
+/** Length of a hand as a share of height. */
+const HAND = 0.11;
 
 const mean = (a: number, b: number) => (a + b) / 2;
 const median = (v: number[]) => [...v].sort((a, b) => a - b)[Math.floor(v.length / 2)];
@@ -99,7 +101,8 @@ export function measureWidths({ mask, width, height, landmarks }: BodyOutline): 
       const [a, b] = [joints[i], joints[i + 1]];
       if (y >= Math.min(a.y, b.y) && y <= Math.max(a.y, b.y) && a.y !== b.y) return a.x + ((b.x - a.x) * (y - a.y)) / (b.y - a.y);
     }
-    return null;
+    // The hand hangs below the wrist, right where the hips are measured
+    return y > joints[2].y && joints[2].y > joints[1].y && y < joints[2].y + HAND * tall ? joints[2].x : null;
   };
 
   let armsTouching = false;

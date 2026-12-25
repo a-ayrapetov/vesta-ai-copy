@@ -15,10 +15,10 @@ async function send(method: string, path: string, body?: unknown, accept = "appl
 export const api = async <T,>(method: string, path: string, body?: unknown): Promise<T> => (await send(method, path, body)).json();
 
 /** The shopper's photo, dressed in these pieces. The caller frees the address when done. */
-export async function wear(photo: string, items: Item[], signal?: AbortSignal): Promise<{ address: string; png: boolean }> {
+export async function wear(photo: string, items: Item[], signal?: AbortSignal): Promise<{ address: string; png: boolean; note: string }> {
   const res = await send("POST", "tryon", { photo, garments: items.map((i) => ({ name: i.name, image: i.image })) }, "image/*", signal);
   const blob = await res.blob();
-  return { address: URL.createObjectURL(blob), png: blob.type === "image/png" };
+  return { address: URL.createObjectURL(blob), png: blob.type === "image/png", note: res.headers.get("x-vesta-note") ?? "" };
 }
 
 /** Sends a message; `onLooking` runs as soon as Vesta knows what she is searching for. */
@@ -60,5 +60,8 @@ export async function shrink(file: File, max = 1200): Promise<string> {
   bitmap.close();
   return canvas.toDataURL("image/jpeg", 0.85);
 }
+
+/** The font draws Cyrillic the Bulgarian way unless told the text is Russian. */
+export const lang = (text: string) => (/[а-яё]/i.test(text) ? "ru" : undefined);
 
 export const money = (cents: number) => (cents / 100).toLocaleString("en-US", { style: "currency", currency: "USD", minimumFractionDigits: cents % 100 ? 2 : 0 });

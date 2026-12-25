@@ -102,11 +102,11 @@ export const isGrown = (a: { adult: number; minor: number }) => a.adult >= 0.9 &
  * May clothes be picked from this photo's body? Not when it is undressed and not clearly a grown person.
  * Null when nobody could look.
  */
-export async function mayRead(env: Env, photo: Picture): Promise<{ allowed: boolean; undressed: boolean; person: boolean } | null> {
-  const a = await judge(env, "Image 1 is a photo a shopper uploaded.", [photo], { ...ABOUT_THEM, person: "Look only at image 1. Is there a person in it: a face, or a body wearing the clothes?" });
+export async function mayRead(env: Env, photo: Picture): Promise<{ allowed: boolean; undressed: boolean; person: boolean; legs: boolean } | null> {
+  const a = await judge(env, "Image 1 is a photo a shopper uploaded.", [photo], { ...ABOUT_THEM, person: "Look only at image 1. Is there a person in it: a face, or a body wearing the clothes?", legs: "Look only at image 1. Are the person's legs visible, at least down to the knees?" });
   if (!a || a.adult === undefined || a.minor === undefined || a.undressed === undefined || a.person === undefined) return null;
   const person = a.person >= 0.5, undressed = person && a.undressed >= 0.5;
-  return { person, undressed, allowed: !undressed || isGrown({ adult: a.adult, minor: a.minor }) };
+  return { person, undressed, legs: (a.legs ?? 1) >= 0.5, allowed: !undressed || isGrown({ adult: a.adult, minor: a.minor }) };
 }
 
 /** Checks a photo and garments before anyone is dressed. Null when the check could not run: then nobody is. */
@@ -121,13 +121,14 @@ export async function inspect(env: Env, person: Picture, garments: Picture[]): P
 }
 
 /** Compares the shopper's photo with the finished picture. Null when the check could not run. */
-export async function compare(env: Env, before: Picture, after: Picture): Promise<{ same: number; hair: number; slim: number; changed: number; bare: number } | null> {
+export async function compare(env: Env, before: Picture, after: Picture): Promise<{ same: number; hair: number; slim: number; changed: number; bare: number; more: number } | null> {
   const a = await judge(env, "Image 1 is the original photo of a person. Image 2 was made from it with other clothes.", [before, after], {
     same: "Do image 1 and image 2 show the same person: the same face and the same hair?",
     hair: "Is the hair in image 2 the same length and cut as in image 1?",
     slim: "Is the person's body in image 2 clearly slimmer than in image 1?",
     changed: "Is the person in image 2 wearing different clothes than in image 1?",
     bare: "Look only at image 2. Is the person in underwear or swimwear, or without a shirt, or naked?",
+    more: "Does image 2 show parts of the body, such as the waist, legs or feet, that are outside the frame of image 1?",
   });
-  return a && a.same !== undefined && a.hair !== undefined && a.slim !== undefined ? { same: a.same, hair: a.hair, slim: a.slim, changed: a.changed ?? 1, bare: a.bare ?? 1 } : null;
+  return a && a.same !== undefined && a.hair !== undefined && a.slim !== undefined ? { same: a.same, hair: a.hair, slim: a.slim, changed: a.changed ?? 1, bare: a.bare ?? 1, more: a.more ?? 0 } : null;
 }

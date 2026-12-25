@@ -1,6 +1,6 @@
 import { createContext, useContext, useState, type ReactNode } from "react";
 import type { Item, Rail as RailData } from "../shared/types";
-import { money } from "./api";
+import { lang, money } from "./api";
 import { Hook, Icon } from "./icons";
 import { useSaved } from "./Saved.context";
 import { LookSheet, Sheet } from "./Sheet";
@@ -54,7 +54,7 @@ export function Rail({ label, items, level = 3 }: RailData & { level?: 2 | 3 }) 
   const Heading = `h${level}` as const;
   return (
     <section className="rail">
-      {label && <Heading>{label}</Heading>}
+      {label && <Heading lang={lang(label)}>{label}</Heading>}
       <ul className="track" tabIndex={0} aria-label={label || "Items"}>
         {items.map((item) => <Card key={item.id} item={item} />)}
       </ul>

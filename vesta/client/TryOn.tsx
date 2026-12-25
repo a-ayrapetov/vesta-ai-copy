@@ -10,6 +10,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
   const [photo, setPhoto] = useState(me);
   const [picture, setPicture] = useState<string>();
   const [png, setPng] = useState(false);
+  const [note, setNote] = useState("");
   const [problem, setProblem] = useState("");
   const [attempt, setAttempt] = useState(0); // choosing the same photo again is a second try
 
@@ -20,7 +21,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     setPicture(undefined);
     setProblem("");
     wear(photo, items, stop.signal).then(
-      (made) => { address = made.address; gone ? URL.revokeObjectURL(address) : (setPng(made.png), setPicture(address)); },
+      (made) => { address = made.address; gone ? URL.revokeObjectURL(address) : (setPng(made.png), setNote(made.note), setPicture(address)); },
       (e: Error) => !gone && setProblem(e.message),
     );
     return () => { gone = true; stop.abort(); URL.revokeObjectURL(address); };
@@ -54,6 +55,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
           ))}
         </ul>
       )}
+      {picture && note && <p>{note}</p>}
       {picture && <p className="quiet">Made by AI. It shows the style and color, not your size.</p>}
       <div className="actions">
         {picture && <a className="button main" href={picture} download={png ? "Vesta look.png" : "Vesta look.jpg"}>Save the picture</a>}

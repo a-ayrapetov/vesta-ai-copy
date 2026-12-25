@@ -53,6 +53,10 @@ describe("measureWidths", () => {
     expect(w.waist * 800).toBeGreaterThan(130);
     expect(w.waist * 800).toBeLessThan(170); // the outline there is 222 px with the arms
   });
+  // Seen on 2026-12-25: a slim man with his hands at his jacket was read as 52 inches around the hips; now 40
+  it("does not count hands hanging beside the hips as hips", () => {
+    expect(measureWidths(body({ arms: "touching" })).hips * 800).toBeLessThan(190); // 177 px without the hands, 222 with them
+  });
   it("ignores an arm held in front of the body", () => {
     const w = measureWidths(body({ arms: "front" }));
     expect(w.waist).toBeCloseTo(149 / 800, 2);

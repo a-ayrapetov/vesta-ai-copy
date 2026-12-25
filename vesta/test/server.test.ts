@@ -244,8 +244,8 @@ const garment = (name: string) => ({ name, image: JACKET });
 /** The check, the look for the head, and the picture itself. */
 const dresser = (over: Record<string, number> = {}, head: object | null = { left: 40, top: 5, right: 60, bottom: 25 }) => (call: AiCall) =>
   isTryOn(call) ? { image: PHOTO.split(",")[1] }
-  : isEyes(call) ? { answers: Object.fromEntries(Object.keys(call.input.questions).map((id) => [id, { type: "noul", noul: over[id] ?? (id.startsWith("bare") || id === "minor" || id === "undressed" || id === "slim" ? 0.02 : 0.97) }])), usage: { input_tokens: 1000 } }
-  : says({ head, feet: over.feet !== 0 });
+  : isEyes(call) ? { answers: Object.fromEntries(Object.keys(call.input.questions).map((id) => [id, { type: "noul", noul: over[id] ?? (id.startsWith("bare") || ["minor", "undressed", "slim", "more"].includes(id) ? 0.02 : 0.97) }])), usage: { input_tokens: 1000 } }
+  : says({ head, hips: over.hips !== 0, feet: over.feet !== 0 });
 const wear = (over: object = {}) => ({ photo: PHOTO, garments: [garment("Brown jacket")], ...over });
 const sentForm = (call: AiCall) => new Response(call.input.multipart.body, { headers: { "content-type": call.input.multipart.contentType } }).formData();
 
@@ -374,6 +374,8 @@ test.each([
   ["somebody else twice: she sees none of them", [{ same: 0.3 }], 503, 2],
   ["other hair twice: none either", [{ hair: 0.1 }], 503, 2],
   ["slimmer than she is, then right", [{ slim: 0.6 }, {}], 200, 2],
+  ["legs made up under a selfie, then right", [{ more: 0.95 }, {}], 200, 2],
+  ["legs made up under a selfie twice: not shown", [{ more: 0.95 }], 503, 2],
   ["right at once: no second picture is paid for", [{}], 200, 1],
 ])("the finished picture is checked: %s", async (_what, scores, status, pictures) => {
   const { browser, aiCalls } = await server({ ai: checked(scores as Record<string, number>[]) });
@@ -826,4 +828,52 @@ test("adding closet pieces is slowed down like everything else that costs", asyn
   const keys: string[] = [];
   const { browser } = await server({ ai: good(), env: { LIMITER: { limit: async ({ key }: { key: string }) => (keys.push(key), { success: !key.startsWith("closet:") }) } as any } as any });
   expect((await (await browser()).send("POST", "/api/closet", { photo: PHOTO })).status).toBe(429);
+});
+
+// ---------- found by using it like a phone user, 2026-12-25 ----------
+
+const selfie = [garment("Navy crewneck sweater"), garment("Khaki straight chinos"), garment("Brown derby shoes")];
+test("a selfie: only what the photo has room for is worn, no legs are asked for, and she is told why", async () => {
+  const { browser, aiCalls } = await server({ ai: dresser({ hips: 0, feet: 0 }) });
+  const answer = await (await browser()).send("POST", "/api/tryon", wear({ garments: selfie }));
+  expect(answer.status, answer.text.slice(0, 200)).toBe(200);
+  const prompt = String((await sentForm(aiCalls.find(isTryOn)!)).get("prompt"));
+  expect(prompt).toContain("Navy crewneck sweater");
+  expect(prompt).not.toMatch(/chinos|derby/i);
+  expect(prompt).toMatch(/ends above the waist/i);
+  expect(answer.headers.get("x-vesta-note")).toMatch(/ends above your waist.*knees up/i);
+});
+test("a selfie and only trousers: says which photo is needed, and pays for no picture", async () => {
+  const { browser, aiCalls } = await server({ ai: dresser({ hips: 0, feet: 0 }) });
+  const answer = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment("Khaki straight chinos")] }));
+  expect(answer.status).toBe(422);
+  expect(answer.data.message).toMatch(/knees up/i);
+  expect(aiCalls.some(isTryOn)).toBe(false);
+});
+test("a photo without the feet: the shoes are left out and she is told", async () => {
+  const { browser } = await server({ ai: dresser({ feet: 0 }) });
+  expect((await (await browser()).send("POST", "/api/tryon", wear({ garments: selfie }))).headers.get("x-vesta-note")).toMatch(/feet/i);
+});
+test("the whole of her in the photo: nothing to explain", async () => {
+  const { browser } = await server({ ai: dresser() });
+  expect((await (await browser()).send("POST", "/api/tryon", wear({ garments: selfie }))).headers.get("x-vesta-note")).toBeNull();
+});
+test("a selfie: nobody talks about legs that are not in it, now or later", async () => {
+  const noLegs = (q: string) => (/legs/.test(q) ? 0.03 : /very same garment|under 18|underwear/.test(q) ? 0.02 : 0.95);
+  const { browser, aiCalls } = await server({ ai: good({ plan: { photo_shows: "shopper", photo_note: "Dark hair, brown eyes." }, eyes: noLegs }) });
+  const anna = await browser();
+  const { data } = await anna.say("What would suit me?", { photo: PHOTO });
+  const pick = () => aiCalls.filter((c) => !isEyes(c) && !isPlan(c)).at(-1)!;
+  expect(String(pick().input.messages[1].content)).toMatch(/legs are not in the photo/i);
+  await anna.say("something warmer", { chatId: data.chatId });
+  expect(JSON.stringify(aiCalls.filter(isPlan)[1].input.messages[1].content)).toMatch(/legs are not in the photo/i);
+});
+test("a size in the question: the picker sees which sizes each item has", async () => {
+  const { browser, aiCalls } = await server({ ai: good() });
+  const anna = await browser();
+  const pick = () => offered(aiCalls.filter((c) => !isEyes(c) && !isPlan(c)).at(-1)!);
+  await anna.say("black leather jacket");
+  expect(pick().join()).not.toMatch(/sizes:/);
+  await anna.say("black leather jacket size XL");
+  expect(pick()[0]).toMatch(/sizes: Small, Medium, Large, XL, XXL/);
 });

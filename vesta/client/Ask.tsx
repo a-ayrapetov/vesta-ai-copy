@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { ChatRequest, Idea, Turn } from "../shared/types";
-import { api, shrink } from "./api";
+import { api, lang, shrink } from "./api";
 import { Icon } from "./icons";
 import { EmptyRail, Rail, useWear } from "./Rail";
 
@@ -10,9 +10,9 @@ export type ShownTurn = Turn & { photo?: string };
 
 const list = (words: string[]) => (words.length < 2 ? words[0] : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`).toLowerCase();
 
-export function Ask({ turns, draft, failed, onAsk }: { turns: ShownTurn[]; draft: Draft | null; failed: { request: ChatRequest; message: string } | null; onAsk: (r: ChatRequest) => void }) {
+export function Ask({ turns, draft, failed, opening, onAsk }: { turns: ShownTurn[]; draft: Draft | null; opening: boolean; failed: { request: ChatRequest; message: string } | null; onAsk: (r: ChatRequest) => void }) {
   const latest = useRef<HTMLElement>(null);
-  const started = turns.length > 0 || draft || failed;
+  const started = turns.length > 0 || draft || failed || opening;
   const [photo, setPhoto] = useState<string>();
   const [problem, setProblem] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
@@ -35,31 +35,33 @@ export function Ask({ turns, draft, failed, onAsk }: { turns: ShownTurn[]; draft
   return (
     <div className="ask">
       {!started && <Welcome onAsk={onAsk} onPhoto={attach} />}
+      {opening && <article className="turn"><p className="reply" role="status">Opening your chat.</p><EmptyRail /></article>}
       {turns.map((turn, i) => (
         <article className="turn" key={i} ref={!draft && !failed && i === turns.length - 1 ? latest : undefined}>
-          <h2>{turn.ask}</h2>
-          {turn.photo && <img className="sent-photo" src={turn.photo} alt="The photo you sent" />}
-          <p className="reply">{turn.reply}</p>
-          <WearLook turn={turn} />
+          <h2 lang={lang(turn.ask)}>{turn.ask}</h2>
+          {/* Beside the photo: below a long answer the button was hidden behind the typing bar on a phone */}
+          {turn.photo && <div className="sent"><img className="sent-photo" src={turn.photo} alt="The photo you sent" /><WearLook turn={turn} /></div>}
+          <p className="reply" lang={lang(turn.reply)}>{turn.reply}</p>
+          {!turn.photo && <WearLook turn={turn} />}
           {turn.rails.map((rail) => <Rail key={rail.label} {...rail} />)}
         </article>
       ))}
       {draft && (
         <article className="turn" ref={latest}>
-          <h2>{draft.ask}</h2>
-          {draft.photo && <img className="sent-photo" src={draft.photo} alt="The photo you sent" />}
+          <h2 lang={lang(draft.ask)}>{draft.ask}</h2>
+          {draft.photo && <div className="sent"><img className="sent-photo" src={draft.photo} alt="The photo you sent" /></div>}
           <p className="reply" role="status">{draft.labels ? `Going through the stores for ${list(draft.labels)}.` : draft.photo ? "Looking at your photo." : "Thinking about what works."}</p>
           <EmptyRail />
         </article>
       )}
       {failed && (
         <article className="turn" ref={latest}>
-          <h2>{failed.request.message}</h2>
+          <h2 lang={lang(failed.request.message)}>{failed.request.message}</h2>
           <p role="alert" className="problem">{failed.message}</p>
           <button className="button" onClick={() => onAsk(failed.request)}>Send it again</button>
         </article>
       )}
-      <Composer busy={Boolean(draft)} first={!started} onAsk={onAsk} box={box} photo={photo} problem={problem} onPhoto={attach} onDrop={() => setPhoto(undefined)} />
+      <Composer busy={Boolean(draft) || opening} first={!started} onAsk={onAsk} box={box} photo={photo} problem={problem} onPhoto={attach} onDrop={() => setPhoto(undefined)} />
     </div>
   );
 }
@@ -131,7 +133,7 @@ function Composer({ busy, first, onAsk, box, photo, problem, onPhoto, onDrop }: 
       <div className="composer-row">
         <label className="round" title="Add a photo of yourself or of a garment"><Icon name="photo" /><span className="unseen">Add a photo of yourself or of a garment</span><PhotoInput onPhoto={onPhoto} /></label>
         <textarea
-          ref={box} rows={1} value={text} maxLength={2000} aria-label="What are you looking for?"
+          ref={box} rows={1} value={text} lang={lang(text)} maxLength={2000} aria-label="What are you looking for?"
           placeholder={photo ? "70s rock, jeans, nothing pink" : first ? "Brown Docs under $200" : "More, in black, cheaper"}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }}

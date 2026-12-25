@@ -26,37 +26,37 @@ const SHARE_OF_LIMIT = 0.8;
 export interface Garment { name: string; image: string }
 
 const percent = z.number().min(0).max(100);
-const headSchema = z.object({ head: z.object({ left: percent, top: percent, right: percent, bottom: percent }).nullable(), feet: z.boolean().catch(true) });
+const headSchema = z.object({ head: z.object({ left: percent, top: percent, right: percent, bottom: percent }).nullable(), hips: z.boolean().catch(true), feet: z.boolean().catch(true) });
 /** Worn with clothes, not instead of them. */
 const WORN_WITH = /\b(bags?|clutch(es)?|cross.?body|totes?|purses?|backpacks?|satchels?|wallets?|bracelets?|bangles?|necklaces?|chokers?|pendants?|earrings?|hoops|studs|rings?|watch(es)?|belts?|scarf|scarves|beanies?|caps?|hats?|ties?|gloves?|mittens?|tights|socks?|stockings|glasses|sunglasses|shades|hair ?clips?|headbands?|jewel(le)?ry)\b/i;
 const SHOES = /\b(shoes?|boots?|booties|sneakers?|trainers?|heels?|pumps?|sandals?|loafers?|oxfords?|brogues?|derbys?|derbies|mules?|slides?|clogs?|flats|slippers?|moccasins?|flip.?flops?|high.?tops?|low.?tops?)\b/i;
 
-/** Where the head is, in pixels, with some room around it (null when it can't be seen), and whether the feet are in the photo. Null when nobody could look. */
-async function readPerson(env: Env, photo: Photo, p: Picture): Promise<{ head: Box | null; feet: boolean } | null> {
+/** Where the head is, in pixels, with some room around it (null when it can't be seen), and whether the hips and the feet are in the photo. Null when nobody could look. */
+async function readPerson(env: Env, photo: Photo, p: Picture): Promise<{ head: Box | null; hips: boolean; feet: boolean } | null> {
   const found = await ask(env, {
-    system: "You find the head of the person in a photo: hair, face and chin, without neck and shoulders. Give its edges in percent of the photo's width (left, right) and height (top, bottom), measured from the top left corner. Use null when no head is visible. Also say whether both the ankles and the feet are inside the photo.",
-    text: "Where is the head, and are the feet in the photo?",
+    system: "You find the head of the person in a photo: hair, face and chin, without neck and shoulders. Give its edges in percent of the photo's width (left, right) and height (top, bottom), measured from the top left corner. Use null when no head is visible. Also say whether the hips, where trousers begin, are inside the photo, and whether both the ankles and the feet are.",
+    text: "Where is the head, and are the hips and the feet in the photo?",
     photo,
-    schema: { type: "object", properties: { head: { type: ["object", "null"], properties: { left: { type: "number" }, top: { type: "number" }, right: { type: "number" }, bottom: { type: "number" } }, required: ["left", "top", "right", "bottom"] }, feet: { type: "boolean" } }, required: ["head", "feet"] },
+    schema: { type: "object", properties: { head: { type: ["object", "null"], properties: { left: { type: "number" }, top: { type: "number" }, right: { type: "number" }, bottom: { type: "number" } }, required: ["left", "top", "right", "bottom"] }, hips: { type: "boolean" }, feet: { type: "boolean" } }, required: ["head", "hips", "feet"] },
     parse: (raw) => headSchema.safeParse(raw).data ?? null,
     maxTokens: 100,
   });
   if (!found) return null;
-  const { feet, head: h } = found;
-  if (!h || h.right - h.left < 2 || h.bottom - h.top < 2) return { head: null, feet };
+  const { hips, feet, head: h } = found;
+  if (!h || h.right - h.left < 2 || h.bottom - h.top < 2) return { head: null, hips, feet };
   const x = ((h.left + h.right) / 200) * p.width, y = ((h.top + h.bottom) / 200) * p.height;
   const half = Math.max(((h.right - h.left) / 100) * p.width, ((h.bottom - h.top) / 100) * p.height) * 0.8;
   const box = { left: Math.max(0, x - half), top: Math.max(0, y - half), right: Math.min(p.width, x + half), bottom: Math.min(p.height, y + half) };
-  return { head: box.right - box.left > 24 && box.bottom - box.top > 24 ? box : null, feet };
+  return { head: box.right - box.left > 24 && box.bottom - box.top > 24 ? box : null, hips, feet };
 }
 
 /** How the four pictures are laid out, and the words that tell the model what is in them. */
-export function arrange(person: Picture, head: Box, garments: { name: string; picture: Picture }[], undressed: boolean): { pictures: Picture[]; prompt: string } {
+export function arrange(person: Picture, head: Box, garments: { name: string; picture: Picture }[], undressed: boolean, cropped = false): { pictures: Picture[]; prompt: string } {
   const pictures = [within(person, SMALL), within(person, SMALL, head)];
   const each = Math.ceil(garments.length / (PICTURES - pictures.length));
   const words: string[] = [];
   const kinds = garments.map((g) => detectAnchorCategory(g.name));
-  const missing = kinds.includes("dress") ? [] : [...(kinds.includes("top") ? [] : ["a plain white t-shirt"]), ...(kinds.includes("bottom") ? [] : ["plain straight blue jeans"])];
+  const missing = kinds.includes("dress") ? [] : [...(kinds.includes("top") ? [] : ["a plain white t-shirt"]), ...(kinds.includes("bottom") || cropped ? [] : ["plain straight blue jeans"])];
   for (let i = 0; i < garments.length; i += each) {
     const [a, b] = garments.slice(i, i + each);
     const n = pictures.length;
@@ -65,7 +65,7 @@ export function arrange(person: Picture, head: Box, garments: { name: string; pi
   }
   return {
     pictures,
-    prompt: `Edit image 0, a photo of a person. Image 1 is a close-up of the same person's head. Change only the clothes: dress the person in ${words.join("; ")}. Take only the named piece from each of those pictures, never the people in them: they are only mannequins. Pieces that replace something the person wears take its place; open jackets, cardigans and overshirts go over the top.${undressed ? ` In image 0 the person is not dressed; in the result they are fully dressed, with no underwear and no bare chest showing.${missing.length ? ` They also wear ${missing.join(" and ")}.` : ""}` : ""} The face must be exactly the face in image 1: same eyes, nose, mouth, skin and age, no makeup added, no beautifying; anything in front of it, like a phone, stays. The body stays exactly as wide and as tall as in image 0, never slimmer. Keep the hair, pose, arms, hands, camera angle and background of image 0, and end the picture where image 0 ends: nothing below its lower edge is added. Realistic photo.`,
+    prompt: `Edit image 0, a photo of a person. Image 1 is a close-up of the same person's head. Change only the clothes: dress the person in ${words.join("; ")}. Take only the named piece from each of those pictures, never the people in them: they are only mannequins. Pieces that replace something the person wears take its place; open jackets, cardigans and overshirts go over the top.${undressed ? ` In image 0 the person is not dressed; in the result they are fully dressed, with no underwear and no bare chest showing.${missing.length ? ` They also wear ${missing.join(" and ")}.` : ""}` : ""} The face must be exactly the face in image 1: same eyes, nose, mouth, skin and age, no makeup added, no beautifying; anything in front of it, like a phone, stays. The body stays exactly as wide and as tall as in image 0, never slimmer. Keep the hair, pose, arms, hands, camera angle and background of image 0, and end the picture where image 0 ends: nothing below its lower edge is added.${cropped ? " Image 0 is a close photo that ends above the waist, and so does the result: the head stays exactly as large and in the same place, the camera does not move back, and no waist, legs or feet come into view." : ""} Realistic photo.`,
   };
 }
 
@@ -112,11 +112,14 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
   });
   if (decent.length === 0) throw new HttpError(422, "I don't put underwear, swimwear or see-through clothes on photos.");
 
-  // With shoes in the order, a photo that ends at the thighs would get tiny legs squeezed in
-  const visible = body.feet ? decent : decent.filter((g) => !SHOES.test(g.name));
-  if (visible.length === 0) throw new HttpError(422, "For shoes I need a photo with your feet in it.");
+  // With shoes in the order, a photo that ends at the thighs would get tiny legs squeezed in; with trousers and a
+  // selfie the model made up a whole body and called it hers (2026-12-25). So: only what the photo has room for
+  const below = (g: { name: string }) => SHOES.test(g.name) || ["shoes", "bottom", "bag"].includes(detectAnchorCategory(g.name));
+  const visible = decent.filter((g) => (body.hips || !below(g)) && (body.feet || !SHOES.test(g.name)));
+  if (visible.length === 0) throw new HttpError(422, body.hips ? "For shoes I need a photo with your feet in it." : "Your photo ends above your waist, so there's no room for this. Use one from the knees up. Here's your look, laid out meanwhile.");
+  const note = visible.length === decent.length ? undefined : body.hips ? "Your feet aren't in this photo, so the shoes aren't on it." : "Your photo ends above your waist, so this is only the top half. Use one from the knees up to see the whole look.";
   const head = body.head;
-  let { pictures, prompt } = arrange(person, head, visible, found.undressed >= 0.5);
+  let { pictures, prompt } = arrange(person, head, visible, found.undressed >= 0.5, !body.hips);
   // The photo's own shape, at about a megapixel, in steps of 16 as the model wants
   const k = Math.sqrt(1_000_000 / (person.width * person.height));
   const side = (n: number) => Math.min(1920, Math.max(256, Math.floor((n * k) / 16) * 16));
@@ -165,6 +168,12 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
         prompt += " Important: the old clothes of image 0 must be gone, replaced by the new ones.";
         continue;
       }
+      // A body the photo never showed is somebody else's, however right the face is
+      if (seen.more >= 0.5) {
+        why = "I couldn't get a picture that really looks like you this time. Try again, or use a photo from the knees up.";
+        prompt += " Important: the last try moved the camera back and made up parts of the body that image 0 does not show. Frame it exactly like image 0.";
+        continue;
+      }
       if (seen.same < 0.85 || seen.hair < 0.75) {
         why = "I couldn't get a picture that really looks like you this time. Try again, or use another photo.";
         // The model from a store photo took over. Without her head she can't
@@ -173,7 +182,7 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
             const model = await readPerson(env, { contentType: g.photo.content_type, base64: g.photo.base64 }, g.picture);
             return model?.head ? { ...g, picture: cover(g.picture, model.head) } : g;
           }));
-          ({ pictures, prompt } = arrange(person, head, headless, found.undressed >= 0.5));
+          ({ pictures, prompt } = arrange(person, head, headless, found.undressed >= 0.5, !body.hips));
         }
         continue;
       }
@@ -192,5 +201,5 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
     }
   }
   if (!best) throw new HttpError(503, why);
-  return new Response(best.bytes, { headers: { "content-type": best.bytes[0] === 0x89 ? "image/png" : "image/jpeg", "cache-control": "no-store" } });
+  return new Response(best.bytes, { headers: { "content-type": best.bytes[0] === 0x89 ? "image/png" : "image/jpeg", "cache-control": "no-store", ...(note ? { "x-vesta-note": note } : {}) } });
 }

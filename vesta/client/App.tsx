@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, Route, Switch, useLocation } from "wouter";
 import type { ChatRequest, ChatSummary, Turn } from "../shared/types";
-import { api, chat } from "./api";
+import { api, chat, lang } from "./api";
 import { rememberMe } from "./TryOn";
 import { Ask, type Draft, type ShownTurn } from "./Ask";
 import { Closet } from "./Closet";
@@ -18,10 +18,16 @@ const PAGES = [
   { path: "/saved", label: "Saved", icon: "saved" },
 ] as const;
 
+/** The open chat, kept for this tab: a phone throws a page away while its owner is in the camera or in a store. */
+const KEPT = "vesta-chat";
+const kept = () => { try { return sessionStorage.getItem(KEPT) ?? undefined; } catch { return undefined; } };
+const keep = (id?: string) => { try { id ? sessionStorage.setItem(KEPT, id) : sessionStorage.removeItem(KEPT); } catch { /* private mode: then it is not kept */ } };
+
 export function App() {
   const [path, go] = useLocation();
   const [turns, setTurns] = useState<ShownTurn[]>([]);
-  const [chatId, setChatId] = useState<string>();
+  const [chatId, setChatId] = useState(kept);
+  const [opening, setOpening] = useState(Boolean(chatId));
   const [draft, setDraft] = useState<Draft | null>(null);
   const [failed, setFailed] = useState<{ request: ChatRequest; message: string } | null>(null);
   const [chats, setChats] = useState<ChatSummary[]>([]);
@@ -30,6 +36,14 @@ export function App() {
 
   const loadChats = useCallback(() => void api<ChatSummary[]>("GET", "chats").then(setChats, () => {}), []);
   useEffect(loadChats, [loadChats]);
+  useEffect(() => keep(chatId), [chatId]);
+  useEffect(() => {
+    if (!chatId) return;
+    const mine = run.current;
+    api<Turn[]>("GET", `chats/${chatId}`)
+      .then((old) => mine === run.current && setTurns(old), () => mine === run.current && setChatId(undefined))
+      .finally(() => setOpening(false));
+  }, []); // once, when the page comes back
 
   const ask = async (request: ChatRequest) => {
     const mine = ++run.current;
@@ -56,6 +70,7 @@ export function App() {
     setDraft(null);
     setFailed(null);
     setChatId(id);
+    setOpening(false);
     setTurns([]);
     if (!id) return;
     try {
@@ -76,7 +91,7 @@ export function App() {
       {chats.length === 0 && <li className="quiet">Your chats will be here.</li>}
       {chats.map((c) => (
         <li key={c.id} aria-current={c.id === chatId || undefined}>
-          <button onClick={() => open(c.id)}>{c.title}</button>
+          <button lang={lang(c.title)} onClick={() => open(c.id)}>{c.title}</button>
           <button className="past-drop" aria-label={`Delete chat: ${c.title}`} onClick={() => remove(c.id)}><Icon name="close" /></button>
         </li>
       ))}
@@ -107,9 +122,9 @@ export function App() {
           <main>
             <Switch>
               <Route path="/fit"><Fit /></Route>
-              <Route path="/closet"><Closet onAsk={ask} busy={Boolean(draft)} /></Route>
+              <Route path="/closet"><Closet onAsk={ask} busy={Boolean(draft) || opening} /></Route>
               <Route path="/saved"><Saved /></Route>
-              <Route><Ask turns={turns} draft={draft} failed={failed} onAsk={ask} /></Route>
+              <Route><Ask turns={turns} draft={draft} failed={failed} opening={opening} onAsk={ask} /></Route>
             </Switch>
           </main>
         </div>
