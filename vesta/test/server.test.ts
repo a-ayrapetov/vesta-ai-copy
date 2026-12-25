@@ -1022,3 +1022,11 @@ test("a garment is named from its photo, picks and more like this work from what
   expect(storeCalls.some((c) => /merino turtleneck/.test(c.query))).toBe(true);
   await nothingKept(env);
 });
+
+test("a good photo is not a stranger: unless they want that very look, the person in it is the shopper", async () => {
+  const { browser, aiCalls } = await server({ ai: good({ plan: { photo_shows: "model", copy_look: false, photo_note: "Dark hair and a beard." } }) });
+  const { data } = await (await browser()).say("What would suit me?", { photo: PHOTO });
+  expect(data.you).toBe(true);
+  expect(data.seen).toBe("Dark hair and a beard.");
+  expect(aiCalls.filter(isEyes).map((c) => JSON.stringify(c.input.questions)).join(), "and gets something new").toMatch(/very same garment/);
+});
