@@ -937,7 +937,7 @@ test("pictures: the cheap model first, the dear one only when the check turns it
 
 // ---------- "find me this outfit, including the armband" (Arkadiy, 2026-12-25): a photo of a look, not of the shopper ----------
 
-const lookPlan = { copy_look: true, photo_shows: "shopper", photo_note: "Black button-front shirt dress, white gloves, red arm band.", searches: [{ label: "Dress", query: "black button front shirt dress short sleeve", looks: "a black shirt dress" }, { label: "Arm band", query: "red fabric arm band upper sleeve", looks: "a fabric band worn around the upper sleeve" }] };
+const lookPlan = { copy_look: true, photo_shows: "model", photo_note: "Black button-front shirt dress, white gloves, red arm band.", searches: [{ label: "Dress", query: "black button front shirt dress short sleeve", looks: "a black shirt dress" }, { label: "Arm band", query: "red fabric arm band upper sleeve", looks: "a fabric band worn around the upper sleeve" }] };
 test("a photo of a look: the pieces in it are wanted, not kept away, and nobody takes the model for the shopper", async () => {
   const { browser, aiCalls } = await server({ ai: good({ plan: lookPlan }) });
   const { data } = await (await browser()).say("find me this outfit including the armband", { photo: PHOTO });
@@ -961,4 +961,24 @@ test("a garment the stores don't have is not filled up with something else, and 
   const { data } = await (await browser()).say("find me this outfit including the armband", { photo: PHOTO });
   expect(data.rails.map((r: any) => r.label)).toEqual(["Dress"]);
   expect(String(aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0].input.messages[1].content)).toMatch(/Not found in the stores: Arm band/);
+});
+
+test("that's me, find a similar outfit: she is the shopper, and what she wears is still wanted", async () => {
+  const { browser, aiCalls } = await server({ ai: good({ plan: { ...lookPlan, photo_shows: "shopper" } }) });
+  const { data } = await (await browser()).say("That's me, can u find a similar outfit including the armband", { photo: PHOTO });
+  expect(data.you).toBe(true);
+  expect(aiCalls.filter(isEyes).map((c) => JSON.stringify(c.input.questions)).join()).not.toMatch(/very same garment/);
+});
+test("one garment is looked for in two wordings, and both go to the eyes", async () => {
+  const products = RECORDED.jackets.result.structuredContent.products;
+  const store = (c: any) => ({ ...RECORDED.jackets, result: { ...RECORDED.jackets.result, structuredContent: { ...RECORDED.jackets.result.structuredContent, products: /knee/.test(c.query) ? products.slice(3, 6) : products.slice(0, 3) } } });
+  const { browser, aiCalls, storeCalls } = await server({ store, ai: good({ plan: { searches: [{ label: "Combat boots", query: "brown leather combat boots 20 eyelet", also: "brown knee high lace up combat boots", looks: "brown knee-high lace-up combat boots" }] } }) });
+  await (await browser()).say("Brown combat boots 20 hoops");
+  expect([...new Set(storeCalls.map((c) => c.query))]).toEqual(["brown leather combat boots 20 eyelet", "brown knee high lace up combat boots"]);
+  expect(aiCalls.find(isEyes)!.input.images).toHaveLength(6);
+});
+test("a clear miss is not shown when enough right ones are there", async () => {
+  const { browser, aiCalls } = await server({ ai: good({ eyes: (_q, n) => (n <= 3 ? 0.9 : 0.3) }) });
+  await (await browser()).say("a black leather jacket");
+  expect(offered(aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0])).toHaveLength(3);
 });
