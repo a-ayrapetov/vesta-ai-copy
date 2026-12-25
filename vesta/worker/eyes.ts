@@ -73,6 +73,12 @@ export interface Seen { match?: number; worn: boolean; hate?: boolean }
  * And is there a person in it at all? The planner overlooked that for 2 of 14 people.
  */
 export async function look(env: Env, looks: Look[], shopper?: Picture, nearHate = false): Promise<{ products: Seen[]; person: boolean }> {
+  const each = MAX_PHOTOS - (shopper ? 1 : 0);
+  if (looks.length > each) {
+    // More than the model takes at once: two goes side by side, each with its own numbering
+    const [a, b] = await Promise.all([look(env, looks.slice(0, each), shopper, nearHate), look(env, looks.slice(each, 2 * each), shopper, nearHate)]);
+    return { products: [...a.products, ...b.products], person: a.person || b.person };
+  }
   const blind = { products: looks.map((): Seen => ({ worn: false })), person: false };
   if (!env.AI || looks.length === 0 || (await spentToday(env.DB)) >= (Number(env.AI_DOLLARS_PER_DAY) || 0)) return blind;
   const loaded = await Promise.all(looks.slice(0, MAX_PHOTOS - (shopper ? 1 : 0)).map((l) => loadPhoto(l.image, PHOTO_WIDTH)));

@@ -81,7 +81,7 @@ const PLAN_JSON = {
           label: { type: "string", description: "Name of this rail for the shopper, 1 to 3 words, like Jacket or Dr. Martens" },
           query: { type: "string", description: "What to type into a store's search box, in English" },
           also: { type: "string", description: "The same thing in the other words a store might use, for a second search. Example: for combat boots 20 eyelet, knee high lace up combat boots" },
-          looks: { type: "string", description: "What must be true of the right item in a photo, in English: garment, color, who it is made for, and every detail they named that a photo can show, in words for the eye. Examples: a pair of brown ankle boots for women; brown lace-up combat boots that reach almost to the knee, with about twenty rows of lace holes" },
+          looks: { type: "string", description: "What must be true of the right item in a photo, in English: garment, color, who it is made for, and every detail they named that a photo can show, in words for the eye, never a count of small things. Examples: a pair of brown ankle boots for women; brown lace-up combat boots that reach almost to the knee" },
           max_price_usd: { type: "number", description: "Only when this one piece has its own limit" },
         },
         required: ["label", "query", "also", "looks"],
@@ -115,7 +115,7 @@ const TEEN = `If the shopper says they are under 18, or may be from the photo: c
 
 const PLAN_SYSTEM = `You are Vesta, a stylist with real taste. You turn what a shopper says into searches of online clothing stores.
 
-- Everything next to a garment describes that garment: numbers, slang, odd words. One garment with details is one search, never two garments. "Brown combat boots 20 hoops", "20 holes", "20-eye" is one pair of boots with 20 lace holes, not boots and earrings. Lace holes say how tall a boot is: 6 to 8 the ankle, 10 to 14 mid-calf, 18 to 20 almost the knee.
+- Everything next to a garment describes that garment: numbers, slang, odd words. One garment with details is one search, never two garments. "Brown combat boots 20 hoops", "20 holes", "20-eye" is one pair of boots with 20 lace holes, not boots and earrings. Lace holes say how tall a boot is: 6 to 8 the ankle, 10 to 14 mid-calf, 18 to 20 almost the knee. Stores name the height, not the count, so search for that: query "brown knee high lace up combat boots", also "brown 20 eye combat boots", looks "brown lace-up boots that reach almost to the knee".
 - One specific product, brand or single garment: exactly one search, in the words stores use. A garment with an era, an army, a band or a style in front is still that one garment: "WW2 combat boots" and "70s jeans" are one search, not an outfit. Fix spelling and nicknames ("doc's" is Dr. Martens, "501s" is Levi's 501). If a model number does not exist, search the closest real one.
 - A style, band, film, era, place or occasion: three to five searches, one per garment, in the order a person gets dressed. Work out what people there really wear and be concrete: cut, material, color. Never just put the shopper's word in front of "shirt". Each garment once: a party is one dress, shoes, a bag and earrings, not three dresses. An occasion decides how dressed up it gets, not what they have on in a photo: jeans in the photo do not make a birthday dinner a jeans night.
 - "More", "in black", "cheaper", a complaint: keep the goal and everything said so far (who it is for, color, budget, size range), and search differently. Work out what was wrong with the last ones. "Cheaper" sets max_price_usd clearly below the prices shown before. When they ask to change some pieces, search only those pieces.
@@ -143,9 +143,9 @@ const PICK_SYSTEM = `You are Vesta, a stylist with real taste. Stores returned t
 - Keep only items that truly fit the request. Leave out the wrong brand, garment, color, gender or era, children's sizes, costumes, books, records, posters, replicas, and anything whose title does not say what it is.
 - Best first within each group. The same thing from two stores: keep the better priced one. Aim for variety, not eight versions of one item.
 - "match" says how surely the product photo shows the right garment and color. Under 20% it does not belong, whatever the title says; from 20% to 50%, weigh it against the title. No number means nobody could look.
-- One group: up to 8 items. More groups: 3 or 4 in each, so there is a choice; fewer only when the rest are wrong, and none if all are.
-- "Not found in the stores": when they asked for that piece themselves, say in half a sentence that the stores don't have it. Never offer something else as if it were that.
-- A detail they named (a number of lace holes, a height, a material, a color) decides. Items that show it come first; when no item has it, say so plainly and say what comes closest.
+- One group: up to 8 items. More groups: 4 in each, so there is a choice, whenever 4 are right; fewer only when the rest are wrong, and none if all are.
+- "Not found in the stores": when they asked for that piece themselves, say in half a sentence that the stores don't have it, and nothing on where else to get it. Never offer something else as if it were that.
+- A detail they named (a number of lace holes, a height, a material, a color) decides. Items that show it come first; when no item has it, say so plainly and say what comes closest. For lace holes the height is what counts: a boot that laces almost to the knee is what 20 holes means.
 - After a look they want: say how close these pieces come to it and what makes it work. Nothing about anybody's body, coloring or proportions. When the note says hate symbols were left out, say in a few words that you only look for the plain clothes.
 - When sizes are listed and they named theirs, items that list it come first, and items that list others but not theirs stay out. If none lists it, say so plainly.
 - Reply: at most two short sentences, 35 words together. Say what ties the look together, or what matters when choosing. If something they named in their own words is not there (a model number, a color, a budget with a number), say so plainly; never mention anything else that is missing or weak. Never say "returns", "results", "options", "groups" or "categories". Do not list the items; they are on the screen. Do not tell them what they are wearing in the photo; they know. Never talk about titles, photos, matches, listings, searching, or what you left out. Ask no questions.
@@ -234,7 +234,7 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promi
   };
   const searches: { label: string; looks: string; query: ShopQuery; also?: string }[] = similar
     ? [{ label: "Looks like your photo", looks: "", query: { ...base, image: r.photo } }]
-    : plan.searches.map((s) => ({ label: s.label, looks: s.looks || s.query, also: s.also, query: { ...base, ...(s.max_price_usd ? { maxPriceCents: Math.round(s.max_price_usd * 100) } : {}), query: s.query, limit: plan.searches.length <= 2 ? 20 : 10 } }));
+    : plan.searches.map((s) => ({ label: s.label, looks: s.looks || s.query, also: s.also, query: { ...base, ...(s.max_price_usd ? { maxPriceCents: Math.round(s.max_price_usd * 100) } : {}), query: s.query, limit: 20 } }));
   if (plan.photo_shows === "body" && !NOT_CLOTHES.test(r.message)) {
     // What they wear in a body photo is not a wish
     const outfit = searches.filter((s) => !NOT_CLOTHES.test(`${s.label} ${s.query.query}`));
@@ -270,7 +270,8 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promi
 
   // A fair share of the photos for every garment
   const shopper = plan.copy_look || plan.photo_shows === "model" || plan.photo_shows === "body" || plan.photo_shows === "garment" || similar || !about?.person ? undefined : photo;
-  const share = Math.floor((MAX_PHOTOS - (shopper ? 1 : 0)) / rails.length);
+  // An outfit gets two goes of the eyes, about 0.2 cents more: with one, every garment had only one or two right ones left
+  const share = Math.floor(((MAX_PHOTOS - (shopper ? 1 : 0)) * (rails.length > 2 ? 2 : 1)) / rails.length);
   const toSee = similar ? [] : rails.flatMap((rail) => rail.items.slice(0, share));
   const nearHate = NEAR_HATE.test([r.message, plan.photo_note, ...searches.map((s) => `${s.label} ${s.query.query}`)].join(" "));
   const { products: looked, person } = await look(env, toSee.map((item) => ({ image: item.image, shows: shows.get(item.id)! })), shopper, nearHate);

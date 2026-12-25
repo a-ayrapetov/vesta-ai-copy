@@ -1055,3 +1055,24 @@ test("when the wish comes close to it, the photos are looked at for such symbols
   await (await plain.browser()).say("a black leather jacket");
   expect(JSON.stringify(plain.aiCalls.find(isEyes)!.input.questions), "not asked, and not paid for, otherwise").not.toMatch(/swastika/);
 });
+
+test("an outfit: twice as many photos are looked at, in two goes, and every answer lands on its own photo", async () => {
+  const products = RECORDED.jackets.result.structuredContent.products;
+  const store = (c: any) => ({ ...RECORDED.jackets, result: { ...RECORDED.jackets.result, structuredContent: { ...RECORDED.jackets.result.structuredContent, products: products.map((p: any, i: number) => ({ ...p, id: `${p.id}${c.query.length}${i}`, title: `${c.query} ${i}` })) } } });
+  const searches = ["boots", "red shirt", "long coat", "wool jumper", "leather belts"].map((q) => ({ label: q, query: q, looks: q }));
+  const wrong = /leather belts/; // the last rail, looked at in the second go
+  const { browser, aiCalls } = await server({ store, ai: good({ plan: { searches }, eyes: (q) => (wrong.test(q) ? 0.02 : /very same garment|under 18|underwear/.test(q) ? 0.02 : 0.95) }) });
+  const { data } = await (await browser()).say("an outfit");
+  const goes = aiCalls.filter(isEyes);
+  expect(goes).toHaveLength(2);
+  for (const g of goes) expect(g.input.images.length).toBeLessThanOrEqual(32);
+  expect(offered(aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0]).join()).not.toMatch(/leather belts/);
+  expect(data.rails.map((r: any) => r.label)).not.toContain("leather belts");
+});
+test("German uniform goods of the war are left out as well", async () => {
+  const { browser, aiCalls } = await server({ ai: good(), store: titled("GERMAN WWII LUFTWAFFE OFFICERS CRUSHER CAP", "WWII German M32 Officer Wool Hat", "WW2 US Army Brown Combat Boots", "Bundeswehr Olive Parka", "Black Peaked Cap") });
+  await (await browser()).say("a cap");
+  const names = offered(aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0]).join();
+  expect(names).not.toMatch(/LUFTWAFFE|M32/);
+  for (const fine of ["US Army", "Bundeswehr", "Black Peaked"]) expect(names).toContain(fine);
+});

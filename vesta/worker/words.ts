@@ -4,7 +4,9 @@ const HATE = /\b(nazis?|swastikas?|hakenkreuz\w*|third reich|drittes reich|waffe
 /** "SS" is also Spring/Summer, short sleeve and stainless steel; next to these words it is not. */
 const SS = /\bSS\b/, SS_WITH = /\b(german|ww ?2|wwii|world war|officers?|division|runes?|panzer|obersturm\w*|sturm\w*|elite guard)\b/i;
 /** Goods with Nazi or other hate symbols, by their title. Never shown to anybody; in Germany showing them is an offence (section 86a). */
-export const isHate = (title: string) => HATE.test(title) || (SS.test(title) && SS_WITH.test(title));
+export const isHate = (title: string) => HATE.test(title) || (SS.test(title) && SS_WITH.test(title)) || (WAR.test(title) && GERMAN.test(title));
+/** Uniforms and caps of that army carry its eagle, whatever the title says. */
+const WAR = /\b(ww ?2|wwii|world war (?:2|ii|two)|193[3-9]|194[0-5])\b/i, GERMAN = /\b(german\w*|luftwaffe|wehrmacht|kriegsmarine|heer|panzer\w*)\b/i;
 /** Wishes close enough to such goods that the photos are looked at too. */
 export const NEAR_HATE = /\b(nazi\w*|ss|hate symbols?|german\w*|deutsche?\w*|wehrmacht|reich\w*|ww ?2|wwii|world war|third reich|axis|skinheads?)\b/i;
 
