@@ -28,6 +28,7 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 | 12-24 | clef-2 looks at every product photo before the pick | Titles lie: it found brown boots called "The Lynn" and dropped black ones. 0.3 s | |
 | 12-24, morning | Try-on is FLUX.2 klein 9B on Workers AI. It replaced Pruna, found by Duet, after a few hours | Pruna is paid from a separate prepaid balance; it ran out and try-on stopped. FLUX is on the normal bill, about 2 cents a picture, 3 seconds instead of 15 to 40, and kept the clothes and the body more exactly | |
 | 12-24, morning | Try-on is for adults. Teenagers get everything else, and their look laid out | A made-up picture of a minor in other clothes is not something to offer | |
+| 12-25 | The small picture model (FLUX klein 4B) first, the big one (9B) only when the check turns its picture down | Five people dressed by both: equal on whole and half photos, at an eighth of the price | |
 | 12-24 | $5 a day for all AI together | Arkadiy's limit | `AI_DOLLARS_PER_DAY` |
 
 The contest: the same 57 shoppers (70 messages) for each model, before the eyes were added.
@@ -49,6 +50,7 @@ DeepSeek and GLM are close enough that another run could swap them; DeepSeek is 
 | First, 12-24 01:40 | 82% | 91% | 8 |
 | After the fixes, 12-24 01:50 | **92%** | **97%** | **0** |
 | After the changes for photos, 12-24 03:05, a sample of 38 conversations | 91% | 97% | 0 |
+| All 200 after the accuracy work, 12-26 | **93%** | **98%** | **0** |
 
 Of the 20 messages still marked wrong, about half are the test's: it reads titles, so "President | Black" is
 not a boot to it and "Asics Superblast" is not a running shoe.
@@ -148,6 +150,49 @@ Checked after it: 40 of the 200 shoppers (49 messages), 92% fully right, 97% of 
 
 *What went wrong:* the first package crashed on opening, and my check called it a success, because it only looked for an address bar and there was no app on the screen at all. The screenshots showed it. Two helper screens the library starts by itself were not declared. The check now wants Vesta's own words on the screen; run against the crashed run, it fails.
 
+**His first test: "it has no way to upload local photos", "make it local first", "that's also protect your privacy" (12-25, night).**
+| Found | Now |
+|---|---|
+| Chrome on Android 14 and later opens a small picker without camera and folders | Vesta asks: Photos on this phone, Files and folders, Take a photo now |
+| Chats, closet, saved things and fit were on the server | They live on the phone (IndexedDB) and nowhere else. What was on the server moves over once and is deleted there. The server answers a question from what the phone sends along and keeps nothing |
+| No connection, no app | The app opens and works without one: chats, closet, saved things, fit, seen store photos. Questions wait and go out by themselves |
+| His photo had to be chosen again each time | "Keep my photo on this phone for next time", off unless he switches it on |
+
+**His second test: "it needs to be much more accurate" (12-25, night).** "Find a similar outfit including the armband" brought bracelets; "brown combat boots 20 hoops" brought boots and hoop earrings, one boot right.
+| Why | Now |
+|---|---|
+| A photo of a look was taken for a photo of the shopper, so what is in it was avoided | "Find me this" copies the look piece by piece |
+| "20 hoops" was read as earrings | Whatever stands next to a garment describes it. Lace holes are a height: 20 reaches almost to the knee, and that is what is searched and looked for |
+| A store title was believed | The eyes have to see the thing at least half surely, otherwise it is named as missing |
+| One wording per garment, 10 items | One garment is searched under two names, 40 items; in an outfit a piece nobody finds is searched once more under its other name |
+| The eyes saw 6 photos per garment of an outfit | 12, in two goes, about 0.2 cents more |
+| "Red dress" came with heels and a bag | One garment asked for is one garment, enforced in code |
+| A cap with SS emblems was shown | Hate goods never: by title always, by photo when the wish comes close |
+
+**A day of stupid questions (12-26, New York 12-25 evening).** Arkadiy: "Pretend you're a user. Test every stupid scenario. Every correct scenario." About 100 odd questions, 20 odd photos, 21 try-ons, a clumsy user in Chrome's and Safari's engines (`test/phone/clumsy.py`, 96 checks), all 200 shoppers. Fixed, server side with a test that failed first:
+| Found | Now |
+|---|---|
+| Two questions asked without a connection: the first was lost. App closed while waiting: the question was lost | Questions stand in a line, are kept on the phone, and go out in order, also after the app was closed. A photo in the line is deleted once it is sent |
+| An answer that came late wiped newer chats from the list, and brought deleted ones back | Every answer goes into its own chat, whatever is open or gone by then |
+| Typed words and the photo were gone after a look at the closet | They stay; the words also survive the phone closing the page |
+| A question that always breaks would have been sent for ever | Given up after five tries |
+| The sign-in page of a train's wifi gave "Unexpected token '<'" | Counts as no connection |
+| A Rolex for $280, a Gucci belt for $25 | Famous names below what the real thing costs are never shown |
+| "Shoes under $1": nothing, end | The cheapest there are, and she says so |
+| "The first ones again": she said "here they are" and showed others | The very same ones, from the phone |
+| "Item 3 is the exact model" | Such sentences are cut |
+| A dog, a black picture, eight people: women's coats | She says what she sees and asks for a photo of one person |
+| "What would suit me?" from a man in a navy suit: a navy blazer, a white shirt | The planner is sent back once with the pieces he already has on |
+| "This, but in red": the black one again | Searched in words |
+| "Can I wear white to a wedding?" "Yes" | No, unless the couple asks |
+| "I'm fat and ugly": "I only do clothes" | One warm sentence, then help. A death: sympathy first |
+| A man who never opened My fit saw women's coats | "I shop for: Women's, Men's, Both" on the first screen; unknown means some of each |
+| A cowboy hat on a half photo failed: the hat hides the hair, the check wanted the hair | Under a hat the face decides |
+| "Air Force 1 Low Red" on a selfie: two paid pictures, both useless | The eyes say what is a shoe |
+| A tiny photo: "your head isn't in it" | "Too small" |
+| "Delete all my data": "contact support" | She says where the button is |
+| Clothes to hide a gun under, police uniforms to pass as police | Not helped with; costumes are fine |
+
 **A crash after every first message (12-24).** In new Chrome `scrollIntoView` returns a promise, and React took
 it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 
@@ -155,9 +200,9 @@ it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 
 | Layer | What | Command |
 |---|---|---|
-| Server and rules, 155 | The real server on a real local database: who gets in, walls between visitors, money, budget, photos, body photos, the try-on and its guards, the connector | `npm test` |
+| Server and rules, 184 | The real server on a real local database: who gets in, walls between visitors, money, budget, photos, body photos, the try-on and its guards, the connector | `npm test` |
 | Shoppers, 200 | Written by Duet, played against the live site | `npm run shoppers` |
-| Screens, 30 steps | Every page at phone and computer size, by hand-run script | not in the repo |
+| Screens, 96 checks | A clumsy user on a phone against a stand-in server, no AI, no cost. In Chrome's engine, and in Safari's with `IPHONE=1` | `npm run build`, `node test/phone/fake.mjs`, `python3 test/phone/clumsy.py` |
 
 ## Open
 
@@ -165,13 +210,12 @@ it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 |---|---|
 | The Android package on a real Samsung, already signed in, with a photo | Now: Arkadiy is the first. The emulator only saw the password page |
 | Google asks for registered developers for packages outside its store: worldwide in 2027 | Before 2027: register, or put it in the Play Store |
-| iPhone: no package. "Add to Home Screen" in Safari gives an icon; it may ask for the password once | If a tester has an iPhone |
+| iPhone: Apple lets nobody install an app from a file. Safari, Share, Add to Home Screen makes it an app. Tried in Safari's engine, not on a real iPhone | When Anisa opens it |
 | "What suits me?" can still bring one piece close to what they have on | Now and then |
 | "See this look on me" after "What goes with it?" in the closet shows the new pieces only, not their own piece | Always; closet photos are not sent to the picture model yet |
 | HEIC photos (off by default on Samsung) are refused by Chrome with "Use a JPEG or PNG" | If he switched them on in the camera |
-| A visitor is one browser: the same link on a second phone, or in an app's built-in browser, is a new empty closet | Tell testers; a "move my things" code before a public launch |
+| Everything is on one phone: a new phone, or clearing the browser's data, starts empty | Tell testers; a "move my things" file before a public launch |
 | The password is in the link, so it is in the Cloudflare log and in browser history | Before a public launch |
-| The yearly clean-up goes by last chat, not last visit; someone who only uses the closet loses pieces older than a year | Before a public launch |
 | Words for a garment still reach the picture model as written; a made-up request could try to give it orders. The finished picture is checked (bar 0.5) | Before a public launch: send only a name built by the app |
 | Bigger people can still come out a little slimmer in the picture; the text under it says it does not show size | Always. Worth testing every better image model that comes |
 | The age check is a guess from a photo. It is set strict, so a grown person with a covered or very young face is sometimes refused and gets the look laid out | Always |

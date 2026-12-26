@@ -12,6 +12,7 @@ Built from Anisa's Vesta AI. What changed and why: [CHANGES.md](CHANGES.md).
 | Try it on this computer | `npm install`, put `SITE_KEY=test` and `SESSION_SECRET=test` in a file `.dev.vars`, then `npm run dev` and open `http://localhost:8787/?key=test` |
 | Put it online, or update it | `npx wrangler login` once, then `npm run deploy` |
 | Check the code | `npm run check` and `npm test` |
+| Play a clumsy user on the screens, no cost | `npm run build`, `node test/phone/fake.mjs`, `python3 test/phone/clumsy.py` (`IPHONE=1` for Safari's engine) |
 | Play 200 shoppers against the live site | `npm run shoppers` (about $1 of AI; `-- --ids=` or `-- --only=` for a few) |
 
 `npm run deploy` makes the database and photo storage, sets the password, uploads the app, and checks that
@@ -21,10 +22,11 @@ strangers are refused. The link with the password in it is then in `Link.txt`, t
 
 1. **Plan.** DeepSeek V4.1 reads the message, the chat so far, the photo and the closet, and writes store searches.
 2. **Search.** Shopify's store search returns live items with prices and links. Anything over budget is dropped here.
-3. **Look.** Cloudflare's clef-2 looks at up to 32 product photos and says how surely each shows what was asked. With a photo of the shopper it also drops what they already have on.
+3. **Look.** Cloudflare's clef-2 looks at up to 32 product photos, 64 for an outfit, and says how surely each shows what was asked. With a photo of the shopper it also drops what they already have on.
+   What nobody finds under one name is searched once more under its other name.
 4. **Pick.** DeepSeek chooses, and writes one or two sentences.
 
-Try it on is FLUX.2 klein 9B, after clef-2 has checked that the photo shows one adult and that the clothes are not
+Try it on is FLUX.2 klein 4B, and 9B when the check turns the first picture down, after clef-2 has checked that the photo shows one adult and that the clothes are not
 underwear or swimwear. The model only takes small pictures, so the face is sent along as a close-up. Before a picture
 is shown, clef-2 compares it with the original: same person, same hair, not slimmer, clothes really changed. If not, it is made again.
 
@@ -32,7 +34,7 @@ is shown, clef-2 compares it with the original: same person, same hair, not slim
 
 | Setting | Meaning |
 |---|---|
-| `AI_DOLLARS_PER_DAY` | The most AI may cost in a day, all visitors together. After that, chat goes on without AI, for free. Try-on stops at 80% so chat has the rest. The day starts at midnight UTC, 7 in the evening in New York (8 in summer). $5 is about 150 pictures, counting the ones made twice |
+| `AI_DOLLARS_PER_DAY` | The most AI may cost in a day, all visitors together. After that, chat goes on without AI, for free. Try-on stops at 80% so chat has the rest. The day starts at midnight UTC, 7 in the evening in New York (8 in summer). $5 is about 1,000 questions |
 | `PICTURES_PER_ADDRESS` | Pictures one internet address may ask for in a day. 40 when not set |
 | `AI_MODELS` | Models, best first. The next one answers when one fails or is over its limit. Prices are in `worker/ai.ts` |
 
@@ -43,6 +45,8 @@ Tools: `vesta_search_clothes`, `vesta_style_me`, `vesta_clothes_for_body`. They 
 
 ## What is kept about a visitor
 
-Chats, saved items, closet photos and fit numbers, tied to a random cookie. No name, no email. A photo sent in
-chat or used for trying on is not kept; one or two sentences about what suits the person stay with that chat.
-Chats, closet pieces, saved items and fit numbers older than a year are deleted for a visitor who has not chatted in that year.
+On the server: nothing. Chats, saved items, closet photos and fit numbers are on their phone, in the browser's own storage;
+"Delete everything" at the bottom of My fit empties it. A question takes along what it needs (the last answers, the fit numbers, the names
+of closet pieces) and that is dropped once it is answered. A photo is looked at once, for one answer or one picture, and not kept.
+A question with a photo that waits for a connection stays on the phone until it is sent.
+Kept on the server: how much the day's AI has cost, and for the picture limit a signed code of the internet address, for 60 days.
