@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { ChatRequest, Idea, Turn } from "../shared/types";
-import { api, IN_APP, IPHONE, lang, shrink } from "./api";
+import { garmentOf } from "../worker/words";
+import { api, IN_APP, IPHONE, lang, money, shrink } from "./api";
 import { Choice, SHOP_FOR } from "./Choice";
 import { useMine } from "./Mine";
 import * as store from "./store";
@@ -80,11 +81,20 @@ export function Ask({ turns, questions, opening, busy, onAsk, onAgain }: AskProp
   );
 }
 
-/** The first pick of each garment, on the shopper's own photo. */
+/** The first pick of each garment, on the shopper's own photo. Four rows of shoes are no look, and one pair of trousers is enough. */
 function WearLook({ turn }: { turn: Turn }) {
   const wear = useWear();
-  const look = turn.rails.map((rail) => rail.items.find((item) => !item.owned)).filter((item) => item !== undefined).slice(0, 4);
-  return look.length < 2 ? null : <button className="button main" onClick={() => wear(look)}><Icon name="photo" />See this look on me</button>;
+  // An answer about a garment of theirs: that garment would be missing in the picture
+  if (turn.rails.some((rail) => rail.items.some((item) => item.owned)) || (turn.seen && !turn.you && !/^(a|the) look they want/.test(turn.seen))) return null;
+  const kinds = new Set<string>();
+  const look = turn.rails.flatMap((rail) => {
+    const item = rail.items[0], kind = item && garmentOf(`${rail.label} ${item.name}`);
+    const key = kind === "unknown" || kind === "accessory" ? rail.label : kind;
+    return !item || kinds.has(key) ? [] : (kinds.add(key), [item]);
+  }).slice(0, 4);
+  if (look.length < 2) return null;
+  const together = look.reduce((sum, item) => sum + (item.priceCents ?? 0), 0);
+  return <div className="wear-look"><button className="button main" onClick={() => wear(look)}><Icon name="photo" />See this look on me</button><p className="quiet small-print">The first of each, {money(together)} together.</p></div>;
 }
 
 function Welcome({ onAsk, onPhoto }: { onAsk: (r: ChatRequest) => void; onPhoto: (file?: File) => void }) {

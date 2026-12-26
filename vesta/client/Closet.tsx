@@ -1,9 +1,18 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { ChatRequest, Item } from "../shared/types";
-import { api, fileFrom, lang, photoFrom, shrink } from "./api";
+import { api, fileFrom, lang, Offline, photoFrom, shrink } from "./api";
 import { useMine } from "./Mine";
+import { useOnline } from "./online";
 import { PhotoButton } from "./PhotoButton";
 import { Card } from "./Rail";
+
+const UNNAMED = "New piece";
+/** The question under a piece, in the language of the phone. */
+const GOES_WITH: Record<string, (name: string) => string> = {
+  de: (n) => `Was passt zu diesem Stück aus meinem Schrank: ${n}?`, ru: (n) => `Что подойдёт к этой вещи из моего шкафа: ${n}?`,
+  es: (n) => `¿Qué combina con esta prenda mía: ${n}?`, fr: (n) => `Qu'est-ce qui va avec cette pièce à moi : ${n} ?`,
+  en: (n) => `What goes with my ${n.toLowerCase()}?`,
+};
 
 export function Closet({ onAsk, busy }: { onAsk: (r: ChatRequest) => void; busy: boolean }) {
   const mine = useMine();
@@ -16,18 +25,28 @@ export function Closet({ onAsk, busy }: { onAsk: (r: ChatRequest) => void; busy:
     for (const file of files) {
       try {
         const photo = await shrink(file, 900);
-        const id = await mine.addPiece(await fileFrom(photo), "New piece");
-        // It hangs in the closet already; the name comes when there is a connection, or is typed
-        void api<{ name: string }>("POST", "name", { photo }).then(({ name }) => mine.renamePiece(id, name), () => {});
+        await mine.addPiece(await fileFrom(photo), UNNAMED);
       } catch (e) {
         setProblem((e as Error).message);
       }
       setAdding((n) => n - 1);
     }
   };
+  // A piece hangs in the closet at once; its name comes when there is a connection, also when that is days later, or is typed
+  const online = useOnline();
+  const naming = useRef(new Set<string>());
+  useEffect(() => {
+    if (!online) return;
+    for (const { id, name } of mine.closet) {
+      const file = name === UNNAMED && !naming.current.has(id) && mine.pieceFile(id);
+      if (!file) continue;
+      naming.current.add(id);
+      void photoFrom(file).then((photo) => api<{ name: string }>("POST", "name", { photo })).then((found) => mine.renamePiece(id, found.name), (e) => { if (e instanceof Offline) naming.current.delete(id); });
+    }
+  }, [mine.closet, online]);
   const ask = async (piece: Item) => {
     const file = mine.pieceFile(piece.id);
-    onAsk({ message: `What goes with my ${piece.name.toLowerCase()}?`, photo: file && (await photoFrom(file)) });
+    onAsk({ message: (GOES_WITH[navigator.language.slice(0, 2)] ?? GOES_WITH.en)(piece.name), photo: file && (await photoFrom(file)) });
   };
 
   return (

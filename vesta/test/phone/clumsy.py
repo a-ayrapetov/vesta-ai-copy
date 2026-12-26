@@ -34,6 +34,22 @@ def nothing(p,c):
     n=len(sent()); t('empty: Send is off',p.locator('button.go').is_disabled()); p.fill('textarea','    \n  '); t('only spaces: Send is off',p.locator('button.go').is_disabled()); p.press('textarea','Enter'); p.wait_for_timeout(300); t('nothing was sent',len(sent())==n)
 def double(p,c):
     n=len(sent()); p.fill('textarea','slow double tap'); p.locator('button.go').dblclick(); p.wait_for_timeout(300); p.press('textarea','Enter'); p.wait_for_function("!document.querySelector('.turn [role=status]')"); t('double tap sends once',len(sent())==n+1); t('one turn',turns(p)==1); t('one chat',len(titles(p))==1)
+def triple(p,c):
+    n=len(sent()); p.fill('textarea','slow triple'); p.evaluate("()=>{const b=document.querySelector('button.go');b.click();b.click();b.click()}"); p.wait_for_function("!document.querySelector('.turn [role=status]')"); p.wait_for_timeout(300); t('three taps in the same instant are one question',len(sent())==n+1,len(sent())-n); t('and one chat',len(titles(p))==1)
+def back(p,c):
+    n=p.evaluate('history.length'); ask(p,'one'); ask(p,'two'); ask(p,'three'); t('questions are no steps for the Back button',p.evaluate('history.length')==n,(n,p.evaluate('history.length')))
+def top(p,c):
+    for i in range(4): ask(p,f'boots {i}')
+    p.evaluate('scrollTo(0,99999)'); 
+    for l in('My fit','Closet','Saved'):
+        p.click(f'nav >> text={l}'); p.wait_for_timeout(200); t(f'{l} opens at its top',p.evaluate('scrollY')==0,p.evaluate('scrollY')); p.evaluate('scrollTo(0,99999)')
+    p.click('nav >> text=Ask'); p.wait_for_timeout(900); p.click('text=New chat >> visible=true'); p.wait_for_timeout(700); t('New chat opens at its top',p.evaluate('scrollY')==0,p.evaluate('scrollY'))
+def looks(p,c):
+    ask(p,'four shoes'); t('four rows of shoes are no look',p.locator('text=See this look').count()==0); ask(p,'boots'); t('boots and a hat are, with what they cost together','$39.98 together' in p.inner_text('.wear-look'),p.locator('.wear-look').all_inner_texts()); p.screenshot(path='shots/looks.png'); print('   shot',os.path.abspath('shots/looks.png'))
+def fitsave(p,c):
+    p.click('nav >> text=My fit'); p.wait_for_timeout(300); p.click('text=Save my fit'); p.wait_for_timeout(300); t('saving nothing says something',p.locator('form .note').count()==1,p.locator('form .note').all_inner_texts()); p.fill('#height',"5'10"); p.fill('#waist','500'); p.click('text=Save my fit'); p.wait_for_timeout(300); a=p.locator('form .problem'); y=a.bounding_box()['y'] if a.count() else -1; t('a wrong number: said where the button is, in view',a.count()==1 and 0<y<740,(a.all_inner_texts(),y))
+def names(p,c):
+    p.wait_for_timeout(1200); p.click('nav >> text=Closet'); c.set_offline(True); p.set_input_files('main input >> nth=0','garment.jpg'); p.wait_for_timeout(700); t('added without a connection',p.locator('.wall .card').count()==1); c.set_offline(False); p.wait_for_timeout(2500); t('gets its name afterwards',p.locator('.piece-name').input_value()=='Grey jacket',p.locator('.piece-name').input_value())
 def long(p,c):
     p.fill('textarea','boots '*900); t('cut at 2000 letters',len(p.input_value('textarea'))<=2000,len(p.input_value('textarea'))); t('typing box does not swallow the screen',p.locator('textarea').bounding_box()['height']<200); p.click('button.go'); p.wait_for_function("!document.querySelector('.turn [role=status]')"); w=p.evaluate('[document.documentElement.scrollWidth,innerWidth]'); t('no sideways scroll',w[0]<=w[1],w)
     ask(p,'W'*1500); w=p.evaluate('[document.documentElement.scrollWidth,innerWidth]'); t('one word of 1500 letters: no sideways scroll',w[0]<=w[1],w); p.screenshot(path='shots/S_long.png')
@@ -117,6 +133,6 @@ def nostore(p,c):
 with sync_playwright() as pw:
     IP=os.environ.get('IPHONE'); b=(pw.webkit if IP else pw.chromium).launch(**({'proxy':{'server':os.environ['HTTPS_PROXY'],'bypass':'localhost'}} if os.environ.get('HTTPS_PROXY') else {}))
     only=sys.argv[1:]
-    for f in(endless,left,closed,nothing,double,long,code,typed,switch,overtaken,errors,tunnel,tunnel_closed,files,sheet,tryon,closet,fit,small,history,swipe,many,twotabs,nostore):
+    for f in(endless,left,closed,nothing,double,triple,back,top,looks,fitsave,names,long,code,typed,switch,overtaken,errors,tunnel,tunnel_closed,files,sheet,tryon,closet,fit,small,history,swipe,many,twotabs,nostore):
         if not only or f.__name__ in only: part(f.__name__,f)
 print('\nFAILED:',bad or 'nothing')

@@ -48,7 +48,7 @@ const FIT_TAG_PATTERNS: Record<string, RegExp> = {
   maxi: /\bmaxi\b/i,
   "petite-range": /\bpetite\b/i,
   "tall-range": /\btall\b/i,
-  "plus-range": /\b(plus[- ]size|curve)\b/i,
+  "plus-range": /\b(plus[- ]size|curve|big (?:and|&) tall)\b/i,
 };
 
 export const FIT_TAGS = Object.keys(FIT_TAG_PATTERNS);
@@ -71,6 +71,8 @@ interface Rule {
   soften: string[];
   /** The goal, as a sentence fragment: "they ___". */
   goal: string;
+  /** The same for trousers, where the first one is about the shoulders. */
+  below?: string;
   /** One line of advice per garment group, shown in the UI and given to the mentor. */
   advice: string[];
 }
@@ -134,18 +136,21 @@ const MENS_SHAPE_RULES: Record<BodyShape, Rule> = {
     favor: ["v-neck", "crew-neck", "straight-leg", "relaxed", "bootcut", "mid-rise"],
     soften: ["skinny", "structured"],
     goal: "balance your shoulders",
+    below: "match the width up top",
     advice: ["Shirts and jackets: soft shoulders and a straight body. Skip the padding.", "Trousers: straight, relaxed or bootcut legs match the width up top."],
   },
   rectangle: {
     favor: ["structured", "slim", "tapered", "straight-leg", "cropped"],
     soften: ["relaxed", "longline"],
     goal: "add shape at the shoulders",
+    below: "keep the line clean",
     advice: ["Shirts and jackets: structured shoulders, chest pockets and layers add shape up top. Trucker jackets and overshirts work well.", "Trousers: straight or lightly tapered legs keep the line clean."],
   },
   pear: {
     favor: ["structured", "crew-neck", "straight-leg", "bootcut"],
     soften: ["skinny", "tapered"],
     goal: "bring the eye up to your shoulders",
+    below: "fall cleanly from the hip",
     advice: ["Shirts and jackets: structure at the shoulder, lighter colors and detail on top.", "Trousers: straight or bootcut legs in darker colors fall cleanly from the hip."],
   },
   apple: {
@@ -215,8 +220,11 @@ const PREFERENCE_RULES: Partial<Record<FitPreference, Rule>> = {
   },
 };
 
+/** Said to nobody, only used for sorting: room comes before every other idea about cuts. */
+const ROOM: Rule = { favor: ["plus-range", "relaxed", "straight-leg"], soften: ["slim", "skinny", "bodycon", "fitted", "tapered", "petite-range"], goal: "give you room to move", advice: [] };
+
 function activeRules(fit: FitContext): Rule[] {
-  const rules: Rule[] = [];
+  const rules: Rule[] = fit.large ? [ROOM, ROOM] : [];
   const mens = fit.audience === "masculine";
   if (fit.shape) rules.push((mens ? MENS_SHAPE_RULES : SHAPE_RULES)[fit.shape]);
   const height = fit.heightBand && HEIGHT_RULES[fit.heightBand];
@@ -253,7 +261,7 @@ export interface FitScore {
 export const MAX_FIT_BOOST = 6;
 
 /** How well a set of cut tags suits a profile. */
-export function scoreFit(tags: string[], fit: FitContext | null | undefined): FitScore {
+export function scoreFit(tags: string[], fit: FitContext | null | undefined, trousers = false): FitScore {
   const empty: FitScore = { score: 0, reasons: [], matched: [], softened: [] };
   if (!hasFitSignal(fit) || tags.length === 0) return empty;
 
@@ -270,7 +278,7 @@ export function scoreFit(tags: string[], fit: FitContext | null | undefined): Fi
     score += hits.length * 2 - misses.length * 2;
     if (hits.length > 0) {
       const cuts = hits.slice(0, 2).map(pretty).join(" and ");
-      reasons.push(`${cuts[0].toUpperCase()}${cuts.slice(1)} cut${hits.length > 1 ? "s" : ""}: ${hits.length > 1 ? "they help" : "helps"} ${rule.goal}.`);
+      reasons.push(`${cuts[0].toUpperCase()}${cuts.slice(1)} cut${hits.length > 1 ? "s" : ""}: ${hits.length > 1 ? "they help" : "helps"} ${(trousers && rule.below) || rule.goal}.`);
     }
   }
 
@@ -319,6 +327,7 @@ export function mergeFit(
     shape: mentioned?.shape ?? saved?.shape ?? null,
     heightBand: mentioned?.heightBand ?? saved?.heightBand ?? null,
     verticalProportion: saved?.verticalProportion ?? null,
+    ...(saved?.large ? { large: true } : {}),
     fitPreference: mentioned?.fitPreference ?? saved?.fitPreference ?? null,
   };
   return hasFitSignal(merged) ? merged : null;
@@ -329,10 +338,14 @@ export function mergeFit(
 
 export function fitContext(p: BodyProfileInput | null): { fit: FitContext | null; audience: ProfileAudience } {
   if (!p) return { fit: null, audience: "any" };
-  const audience = p.audience ?? "any";
+  const audience = p.audience ?? "any", { bust = 0, waist = 0, hips = 0 } = p.measurements ?? {};
+  // Where the ranges of most stores end: a man's 48 inch chest or 42 inch waist, a woman's US 16
+  const large = audience === "masculine" ? bust >= 122 || waist >= 107 : waist >= 89 || hips >= 114;
+  // The rules for shapes were made with women's numbers; a man whose waist nearly equals his chest is no rectangle
+  const full = audience === "masculine" && bust > 0 && hips > 0 && waist >= 0.9 * Math.max(bust, hips);
   return {
     audience,
-    fit: { audience, shape: p.shape ?? classifyShape(p.measurements ?? {}), heightBand: heightBandFor(p.heightCm, audience), verticalProportion: p.verticalProportion ?? null, fitPreference: p.fitPreference ?? null },
+    fit: { audience, large, shape: p.shape ?? (full ? "apple" : classifyShape(p.measurements ?? {})), heightBand: heightBandFor(p.heightCm, audience), verticalProportion: p.verticalProportion ?? null, fitPreference: p.fitPreference ?? null },
   };
 }
 

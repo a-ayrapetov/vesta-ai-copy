@@ -155,3 +155,6 @@ export function detectAudience(text: string): Audience {
   // "he or she" / both → any
   return "any";
 }
+
+/** A suit jacket is a jacket, whatever else the words say. */
+export const garmentOf = (words: string): Garment => (/\b(blazers?|jackets?|coats?)\b/i.test(words) ? "outerwear" : /\b(shoes?|oxfords?|brogues?|derb(?:y|ies)|loafers?|boots?|sneakers?|heels?|pumps?)\b/i.test(words) ? "shoes" : detectAnchorCategory(words));

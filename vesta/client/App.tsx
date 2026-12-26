@@ -62,7 +62,7 @@ function Vesta() {
     set(id, { state: "asking", labels: undefined, message: undefined });
     const before = now.current.mine.turnsOf(chatId);
     try {
-      const done = await chat({ ...request, mine: luggage(before, now.current.mine) }, (labels) => set(id, { labels }));
+      const done = await chat({ ...request, mine: luggage(before, now.current.mine, request.message) }, (labels) => set(id, { labels }));
       if (!now.current.questions.some((q) => q.id === id)) return true; // its chat was deleted meanwhile
       // "The first ones again": they are on the phone, the server has kept nothing
       const { again, ...turn } = done;
@@ -92,7 +92,7 @@ function Vesta() {
   useEffect(() => {
     if (!mine.ready) return;
     void store.get<Question[]>("notes", OUTBOX).catch(() => undefined).then((old = []) => {
-      if (old.length) change((all) => [...old.map((q): Question => (Date.now() - q.at > STALE_MS || q.lostPhoto ? { ...q, state: "failed", message: q.lostPhoto ? "The app was closed before the answer came. Add your photo again." : "This one never got its answer." } : { ...q, state: "waiting", message: WAITING })), ...all]);
+      if (old.length) change((all) => [...old.map((q): Question => (Date.now() - q.at > STALE_MS || q.lostPhoto ? { ...q, state: "failed", message: q.lostPhoto ? "The app was closed before the answer came. Add your photo again." : "This one never got its answer." } : { ...q, state: "waiting", message: navigator.onLine ? "Asking this one again." : WAITING })), ...all]);
       const known = (id?: string) => now.current.mine.turnsOf(id).length > 0 || now.current.questions.some((q) => q.chatId === id);
       if (!known(now.current.chatId)) setChatId(old[old.length - 1]?.chatId);
       setOpening(false);
@@ -110,9 +110,14 @@ function Vesta() {
     return () => { removeEventListener("online", again); clearInterval(timer); };
   }, [waiting]);
 
+  /** To the chat. Only when it is not open already: every question was a step for the Back button. */
+  const toChat = () => { if (location.pathname !== "/") go("/"); };
   const ask = async (request: ChatRequest) => {
-    go("/");
-    const id = chatId ?? crypto.randomUUID();
+    toChat();
+    const id = now.current.chatId ?? crypto.randomUUID();
+    // Three taps before the screen has changed once are one question
+    if (now.current.questions.some((q) => q.chatId === id && q.state === "asking")) return;
+    now.current.chatId = id;
     const question: Question = { id: crypto.randomUUID(), chatId: id, request, state: "asking", at: Date.now(), tries: 0 };
     const queue = now.current.questions.some((q) => q.chatId === id && q.state === "waiting");
     setChatId(id);
@@ -128,10 +133,13 @@ function Vesta() {
 
   const open = (id?: string) => {
     past.current?.close();
-    go("/");
+    toChat();
     setOpening(false);
     setChatId(id);
+    if (!id) scrollTo(0, 0);
   };
+  // A page begins at its top; the chat scrolls to the newest question by itself
+  useEffect(() => { if (path !== "/" || !document.querySelector(".turn")) scrollTo(0, 0); }, [path]);
   const remove = (id: string) => {
     if (id === chatId) open();
     change((all) => all.filter((q) => q.chatId !== id));

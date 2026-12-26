@@ -56,6 +56,22 @@ async function readPerson(env: Env, photo: Photo, p: Picture): Promise<{ head: B
   return { head: box.right - box.left > 24 && box.bottom - box.top > 24 ? box : null, hips, feet };
 }
 
+/**
+ * How many hands a finished picture shows. The small model once gave a woman with both hands at her ears a third one. clef-2 does not see
+ * that (0.01); the stylist model, asked to list them, was right for 11 of 11 pictures (2026-12-26). Null when nobody could look.
+ */
+async function countHands(env: Env, picture: Photo): Promise<number | null> {
+  const found = await ask(env, {
+    system: "You check pictures made by an AI for mistakes in the body. Look at every hand you can see, one by one, also hands hanging down, in a pocket, holding clothes or touching the head.",
+    text: "List the hands of the person in this picture.",
+    photo: picture,
+    schema: { type: "object", properties: { hands: { type: "array", description: "Every hand that can be seen, one entry each: where it is and what it touches", items: { type: "string" } } }, required: ["hands"] },
+    parse: (raw) => z.object({ hands: z.array(z.unknown()) }).safeParse(raw).data ?? null,
+    maxTokens: 250,
+  });
+  return found ? found.hands.length : null;
+}
+
 /** How the four pictures are laid out, and the words that tell the model what is in them. */
 export function arrange(person: Picture, head: Box, garments: { name: string; picture: Picture }[], undressed: boolean, cropped = false): { pictures: Picture[]; prompt: string } {
   const pictures = [within(person, SMALL), within(person, SMALL, head)];
@@ -162,8 +178,12 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
       const image = await make(model);
       made++;
       const bytes = Uint8Array.from(atob(image), (c) => c.charCodeAt(0));
-      const seen = await compare(env, { content_type: photo.contentType, base64: photo.base64 }, { content_type: bytes[0] === 0x89 ? "image/png" : "image/jpeg", base64: image }, visible.some((g) => hats.has(g)));
-      console.log(JSON.stringify({ tryon: tries, by: model.id.slice(-2), ...seen, ms: Date.now() - started }));
+      const contentType = bytes[0] === 0x89 ? "image/png" : "image/jpeg";
+      const [seen, hands] = await Promise.all([
+        compare(env, { content_type: photo.contentType, base64: photo.base64 }, { content_type: contentType, base64: image }, visible.some((g) => hats.has(g))),
+        countHands(env, { contentType, base64: image }),
+      ]);
+      console.log(JSON.stringify({ tryon: tries, by: model.id.slice(-2), ...seen, hands, ms: Date.now() - started }));
       if (!seen) {
         why = "Trying on isn't working right now. Try again in a minute.";
         break;
@@ -171,6 +191,11 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
       // Whatever a title or a photo made the model do: nobody is shown undressed
       if (seen.bare >= 0.5) {
         why = "I couldn't make a good picture with these pieces. Try other ones.";
+        continue;
+      }
+      if ((hands ?? 0) > 2) {
+        why = "The picture came out wrong this time. Try again, or use another photo.";
+        prompt += " Important: the person has exactly two arms and two hands, in the same place as in image 0. The last try added a third.";
         continue;
       }
       if (dressing && seen.changed < 0.5) {

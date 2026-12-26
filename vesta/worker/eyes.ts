@@ -109,11 +109,11 @@ export const isGrown = (a: { adult: number; minor: number }) => a.adult >= 0.9 &
  * May clothes be picked from this photo's body? Not when it is undressed and not clearly a grown person.
  * Null when nobody could look.
  */
-export async function mayRead(env: Env, photo: Picture): Promise<{ allowed: boolean; undressed: boolean; person: boolean; legs: boolean } | null> {
-  const a = await judge(env, "Image 1 is a photo a shopper uploaded.", [photo], { ...ABOUT_THEM, person: "Look only at image 1. Is there a person in it: a face, or a body wearing the clothes?", legs: "Look only at image 1. Are the person's legs visible, at least down to the knees?" });
+export async function mayRead(env: Env, photo: Picture): Promise<{ allowed: boolean; undressed: boolean; person: boolean; legs: boolean; face: boolean } | null> {
+  const a = await judge(env, "Image 1 is a photo a shopper uploaded.", [photo], { ...ABOUT_THEM, person: "Look only at image 1. Is there a person in it: a face, or a body wearing the clothes?", legs: "Look only at image 1. Are the person's legs visible, at least down to the knees?", face: "Look only at image 1. Can the person's face be seen?" });
   if (!a || a.adult === undefined || a.minor === undefined || a.undressed === undefined || a.person === undefined) return null;
   const person = a.person >= 0.5, undressed = person && a.undressed >= 0.5;
-  return { person, undressed, legs: (a.legs ?? 1) >= 0.5, allowed: !undressed || isGrown({ adult: a.adult, minor: a.minor }) };
+  return { person, undressed, legs: (a.legs ?? 1) >= 0.5, face: (a.face ?? 1) >= 0.3, allowed: !undressed || isGrown({ adult: a.adult, minor: a.minor }) };
 }
 
 /** Checks a photo and garments before anyone is dressed. Null when the check could not run: then nobody is. */

@@ -39,6 +39,8 @@ export interface FitContext {
   heightBand?: HeightBand | null;
   verticalProportion?: VerticalProportion | null;
   fitPreference?: FitPreference | null;
+  /** Beyond the sizes most stores stop at: plus size, big and tall. */
+  large?: boolean;
 }
 
 /** Circumferences in centimetres. `bust` doubles as chest. */

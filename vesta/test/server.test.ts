@@ -540,7 +540,7 @@ test("the very piece she has on in her photo is never offered to her", async () 
   const { browser, aiCalls } = await server({
     ai: good({ plan: { photo_shows: "shopper", photo_note: "Long dark hair." }, eyes: (q) => (/very same garment/.test(q) ? (/image 1\b/.test(q) ? 0.97 : 0.7) : /under 18|underwear/.test(q) ? 0.02 : 0.95) }),
   });
-  const { data } = await (await browser()).say("party under $80", { photo: PHOTO });
+  const { data } = await (await browser()).say("a jacket for a party", { photo: PHOTO });
   const pick = aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0];
   expect(offered(pick).join("\n")).not.toContain(same.slice(0, 30));
   expect(offered(pick).length).toBeGreaterThan(2);
@@ -842,7 +842,7 @@ test("a selfie: only what the photo has room for is worn, no legs are asked for,
   expect(answer.headers.get("x-vesta-note")).toMatch(/ends above your waist.*knees up/i);
 });
 /** A selfie where the head is found at these sizes, in percent of the height: first in the photo, then in each finished picture. */
-const heads = (...sizes: number[]) => { let n = 0; return (call: AiCall) => (isTryOn(call) || isEyes(call) ? dresser()(call) : says({ head: { left: 30, top: 5, right: 70, bottom: 5 + sizes[Math.min(n++, sizes.length - 1)] }, hips: false, feet: false })); };
+const heads = (...sizes: number[]) => { let n = 0; return (call: AiCall) => (isTryOn(call) || isEyes(call) ? dresser()(call) : /every hand/i.test(String(call.input.messages[0].content)) ? says({ hands: ["one"] }) : says({ head: { left: 30, top: 5, right: 70, bottom: 5 + sizes[Math.min(n++, sizes.length - 1)] }, hips: false, feet: false })); };
 test.each([
   ["the same size: shown", heads(50, 48), 200, 1],
   ["much smaller, so a body was made up under it: made again", heads(50, 15, 50), 200, 2],
@@ -1208,4 +1208,59 @@ test("a photo the size of a stamp: says so, instead of 'your head isn't in it'",
   expect(answer.status).toBe(422);
   expect(answer.data.message).toMatch(/too small/);
   expect(aiCalls).toHaveLength(0);
+});
+
+// ---------- found by a tester who had never seen the app (2026-12-26) ----------
+
+const picker = (aiCalls: AiCall[]) => String(aiCalls.filter((c) => !isEyes(c) && !isPlan(c)).at(-1)!.input.messages[1].content);
+test.each(["black blazer for a funeral, 54 long", "size 14 wide", "jeans 34x32", "US 9 boots", "Größe 39", "in XL"])("a size in any way of writing it: the picker sees the sizes (%s)", async (words) => {
+  const { browser, aiCalls } = await server({ ai: good() });
+  await (await browser()).say(words);
+  expect(picker(aiCalls)).toMatch(/\| sizes: /);
+});
+test("a picture with three hands is made again by the better model, and never shown when it stays so", async () => {
+  // The small model gave a woman with both hands at her ears a third arm. clef-2 can't see it (0.01), the stylist model can: 9 of 9 right
+  const play = async (hands: number[]) => {
+    let n = 0;
+    const ai = (call: AiCall) => (/every hand/i.test(String(call.input.messages?.[0]?.content)) ? says({ hands: Array(hands[Math.min(n++, hands.length - 1)]).fill("somewhere") }) : dresser()(call));
+    const { browser, aiCalls } = await server({ ai });
+    const answer = await (await browser()).send("POST", "/api/tryon", wear());
+    return { status: answer.status, models: aiCalls.filter(isTryOn).map((c) => c.model.slice(-2)) };
+  };
+  expect(await play([2])).toEqual({ status: 200, models: ["4b"] });
+  expect(await play([3, 2])).toEqual({ status: 200, models: ["4b", "9b"] });
+  expect((await play([3, 3])).status).toBe(503);
+});
+const priced = (table: Record<string, number[]>) => (c: any) => {
+  const prices = Object.entries(table).find(([word]) => String(c.query).includes(word))?.[1] ?? [10];
+  const one = RECORDED.jackets.result.structuredContent.products[0];
+  return { ...RECORDED.jackets, result: { ...RECORDED.jackets.result, structuredContent: { products: prices.map((dollars, i) => ({ ...one, id: `${one.id}${c.query.replace(/\W/g, "")}${i}`, title: `${c.query} ${i}`, variants: one.variants.map((v: any) => ({ ...v, title: `${c.query} ${i}`, price: { amount: dollars * 100, currency: "USD" } })) })) } } };
+};
+test("max 100 for everything: the first of each garment stays under it together", async () => {
+  const searches = ["top", "jeans", "boots", "bag"].map((q) => ({ label: q, query: q, looks: q }));
+  const { browser } = await server({ store: priced({ top: [40, 15], jeans: [60, 30], boots: [83, 45], bag: [40, 25] }), ai: good({ plan: { asks_for: "outfit", total_usd: 100, searches }, picks: [1, 3, 5, 7] }) });
+  const { data } = await (await browser()).say("rock chick, max 100 for everything");
+  const firsts = data.rails.map((r: any) => r.items[0].priceCents / 100);
+  expect(firsts.reduce((a: number, b: number) => a + b, 0)).toBeLessThanOrEqual(100);
+  expect(data.rails.length, "the bag goes before the clothes do").toBeGreaterThanOrEqual(3);
+  expect(data.rails.map((r: any) => r.label).slice(0, 3)).toEqual(["top", "jeans", "boots"]);
+});
+test.each([["schoenste Schuhe, höchstens 80 Euro", 10_000], ["boots under $60", 6_000], ["ботинки до 60 долларов", 6_000]])("a price limit the planner forgot still holds: %s", async (words, most) => {
+  const { browser, storeCalls } = await server({ ai: good({ plan: { max_price_usd: null } }) });
+  await (await browser()).say(words as string);
+  expect(storeCalls[0].filters.price?.max).toBeLessThanOrEqual(most as number);
+});
+test("children's things are only for who asks for them", async () => {
+  const things = ["Baby Boys Blue Shoes 1C", "Kids Rain Boots", "Baby Blue Leather Jacket", "Men's Derby Shoes"];
+  const names = async (words: string, over = {}) => { const { browser, aiCalls } = await server({ ai: good({ plan: over }), store: titled(...things) }); await (await browser()).say(words); return offered(aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0]).join(); };
+  const grown = await names("shoes");
+  expect(grown).not.toMatch(/Boys|Kids/);
+  expect(grown).toContain("Baby Blue Leather Jacket");
+  expect(await names("shoes for my little son", { searches: [{ label: "Shoes", query: "toddler shoes", looks: "shoes for a small child" }] })).toMatch(/Kids/);
+});
+test("no face in the photo: nobody talks about their coloring", async () => {
+  const { browser, aiCalls } = await server({ ai: good({ plan: { photo_shows: "shopper", photo_note: "Warm coloring." }, eyes: (q) => (/face be seen/.test(q) ? 0.05 : /under 18|underwear|very same garment/.test(q) ? 0.02 : 0.95) }) });
+  const { data } = await (await browser()).say("what would suit me?", { photo: PHOTO });
+  expect(picker(aiCalls)).toMatch(/face is not in the photo/i);
+  expect(data.seen).toMatch(/face is not in the photo/i);
 });

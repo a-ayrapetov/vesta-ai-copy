@@ -120,7 +120,7 @@ main { min-width: 0; padding-bottom: calc(var(--tabs) + env(safe-area-inset-bott
 .turn:last-of-type { min-height: 55dvh; align-content: start; }
 .sent { display: flex; align-items: center; gap: .8rem; padding: 0 var(--gutter); }
 .sent-photo { width: 6rem; flex: none; border-radius: 2px; }
-.sent .button { flex: 0 1 auto; padding-inline: .9rem; }
+.sent .button { justify-self: start; } .sent .button { flex: 0 1 auto; padding-inline: .9rem; }
 .composer { position: sticky; bottom: calc(var(--tabs) + env(safe-area-inset-bottom)); z-index: 4; margin-top: auto; padding: .6rem var(--gutter) .8rem; background: linear-gradient(transparent, var(--chalk) 1.1rem); }
 .composer-row { display: flex; align-items: flex-end; gap: .2rem; max-width: 46rem; padding: .3rem; background: var(--white); border: 2px solid var(--ink); border-radius: 1.9rem; }
 .composer-row:focus-within { outline: 3px solid var(--pink); outline-offset: 2px; }
@@ -150,6 +150,8 @@ main { min-width: 0; padding-bottom: calc(var(--tabs) + env(safe-area-inset-bott
 /* My fit: the tape */
 .fit form { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1.7rem; max-width: 40rem; margin-top: 1.6rem; }
 .fit form > .button { justify-self: start; }
+.wear-look { display: grid; gap: .4rem; justify-items: start; }
+.turn > .wear-look { margin: 0 var(--gutter); }
 .choice { border: 0; min-width: 0; display: flex; flex-wrap: wrap; }
 .choice legend, .tape > label, .shape { font-weight: 650; margin-bottom: .4rem; }
 .choice label { flex: 1 1 auto; cursor: pointer; }

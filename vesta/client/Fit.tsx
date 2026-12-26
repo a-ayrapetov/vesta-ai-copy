@@ -60,6 +60,8 @@ export function Fit() {
   const [saving, setSaving] = useState(false);
   const [note, setNote] = useState("");
   const [problem, setProblem] = useState("");
+  /** Beside the Save button: up at the photo nobody saw it. */
+  const [saveNote, setSaveNote] = useState<{ text: string; bad?: boolean } | null>(null);
   const result = useRef<HTMLElement>(null);
 
   useEffect(() => {
@@ -76,6 +78,7 @@ export function Fit() {
   const save = async () => {
     setSaving(true);
     setProblem("");
+    setSaveNote(null);
     const { height, bust, waist, hips } = numbers;
     const round = (n?: number) => (n === undefined ? undefined : Math.round(n * 10) / 10);
     const profile: BodyProfileInput = {
@@ -90,9 +93,10 @@ export function Fit() {
       }
       await mine.keepFit(checked.data);
       setNote("");
+      setSaveNote({ text: height || bust || waist || hips || shape ? "Saved." : "Saved. Add your height and measurements, and I can tell you which cuts suit you." });
       requestAnimationFrame(() => result.current?.scrollIntoView({ block: "start" }));
     } catch (e) {
-      setProblem((e as Error).message);
+      setSaveNote({ text: (e as Error).message, bad: true });
     }
     setSaving(false);
   };
@@ -154,6 +158,7 @@ export function Fit() {
           </select>
         </label>
         <button className="button main" disabled={saving}>{saving ? "Saving" : "Save my fit"}</button>
+        {saveNote && <p role={saveNote.bad ? "alert" : "status"} className={saveNote.bad ? "problem" : "note"}>{saveNote.text}</p>}
       </form>
 
       {saved && Boolean(mine.fit?.shape || mine.fit?.heightCm || Object.keys(mine.fit?.measurements ?? {}).length) && (

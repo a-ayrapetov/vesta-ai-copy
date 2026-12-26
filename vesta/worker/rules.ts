@@ -321,13 +321,13 @@ export async function railsForFit(fit: FitContext, audience: ProfileAudience): P
       .slice(0, 1),
   );
   if (searches.length === 0) return [];
-  const results = await Promise.allSettled(searches.map((x) => searchShops({ query: x.query, audience, limit: 20 })));
+  const results = await Promise.allSettled(searches.map((x) => searchShops({ query: fit.large ? `${audience === "masculine" ? "big and tall" : "plus size"} ${x.query}` : x.query, audience, limit: 20 })));
   if (results.every((r) => r.status === "rejected")) throw new ShopError("no search answered");
   return results
     .map((r, i) => ({
       label: searches[i].query[0].toUpperCase() + searches[i].query.slice(1),
       items: (r.status === "fulfilled" ? r.value : [])
-        .map((item) => ({ item, f: scoreFit(deriveFitTags(`${item.name} ${item.about}`), fit) }))
+        .map((item) => ({ item, f: scoreFit(deriveFitTags(`${item.name} ${item.about}`), fit, searches[i].category === "bottom") }))
         .filter((x) => x.f.score > 0)
         .slice(0, 6)
         .map(({ item, f }) => ({ ...item, fitNote: f.reasons[0] })),
