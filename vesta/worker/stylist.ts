@@ -382,7 +382,7 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promi
     // The stores sort by how well it fits, not by price, so the limit is raised step by step
     const nearestTo = async (q: ShopQuery): Promise<Item[]> => {
       const { maxPriceCents: max, minPriceCents: _min, ...free } = q;
-      for (const limit of max ? [max * 5, max * 25] : []) {
+      for (const limit of max ? [Math.max(max * 3, 1_500), Math.max(max * 25, 5_000)] : []) {
         const items = await searchShops({ ...free, maxPriceCents: limit }).catch(() => []);
         if (items.length >= 4) return items;
       }
@@ -405,7 +405,7 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promi
 
   const picked = await ask(env, {
     system: PICK_SYSTEM,
-    text: `${situation(r)}\n\n${conversation(r)}${r.photo && note ? ` [${plan.copy_look || plan.photo_shows === "model" ? "photo of a look they want" : plan.photo_shows === "body" ? "body photo" : "photo"}: ${note}]` : ""}\n\nItems found:\n${list}${missing.length ? `\n\nNot found in the stores: ${missing.map((rail) => rail.label).join(", ")}` : ""}${nearest ? `\n\n${nearest}` : ""}\n\nWrite the reply in the language of these words: ${JSON.stringify(r.message.slice(0, 300))}`,
+    text: `${situation(r)}\n\n${conversation(r)}${r.photo && note ? ` [${plan.copy_look || plan.photo_shows === "model" ? "photo of a look they want" : plan.photo_shows === "body" ? "body photo" : "photo"}: ${note}]` : ""}\n\nItems found:\n${list}${missing.length ? `\n\nNot found in the stores: ${missing.map((rail) => rail.label).join(", ")}` : ""}${nearest ? `\n\n${nearest}` : ""}${plan.total_usd && !nearest ? `\n\nEverything together has to stay under $${plan.total_usd}. In each group put a good cheap one first. Name no sums and say nothing about what the budget does not reach.` : ""}\n\nWrite the reply in the language of these words: ${JSON.stringify(r.message.slice(0, 300))}`,
     schema: PICK_JSON,
     parse: (raw) => pickSchema.safeParse(raw).data ?? null,
     maxTokens: 900,

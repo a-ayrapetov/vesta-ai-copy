@@ -11,7 +11,7 @@ Usage rule for Duet, his words 2026-12-15: "every single job, period, inside Due
 | Code, the one source | `github.com/a-ayrapetov/vesta-ai-copy`, branch `vesta-cloud`, folder `vesta/` |
 | Commit running live | The newest one that changes more than documents; `/api/health` shows when it was built |
 | Android app | `vesta/android/`, package `client/public/vesta.apk`, test `.github/workflows/android.yml` |
-| GitHub test job | `.github/workflows/ci.yml`: types, 184 tests and the build of `vesta/` on every push to `vesta-cloud`. Before 2026-12-25 it tested the old app in the top folder and failed on every push; those emails mean nothing |
+| GitHub test job | `.github/workflows/ci.yml`: types, 198 tests and the build of `vesta/` on every push to `vesta-cloud`. Before 2026-12-25 it tested the old app in the top folder and failed on every push; those emails mean nothing |
 | Every change, decision, test result, incident, open item | `vesta/CHANGES.md` |
 | How it works and how to deploy | `vesta/README.md` |
 | This file | `vesta/HANDOFF.md` |
@@ -62,10 +62,10 @@ A shopper opens a link on a phone, adds a photo of themselves, says what they wa
 | Without AI | When the day's money is used up, chat goes on by plain rules, English only | `worker/rules.ts` |
 | Connector | MCP server at `/mcp`, 3 read-only tools, same password as Bearer | `worker/mcp.ts` |
 | Screens | React, plain CSS | `client/` |
-| Tests | 184 on a real local database, AI and stores scripted from recorded replies; 96 checks of the screens in Chrome's and Safari's engines | `test/`, `test/phone/` |
+| Tests | 198 on a real local database, AI and stores scripted from recorded replies; about 120 checks of the screens in Chrome's and Safari's engines | `test/`, `test/phone/` |
 
 One chat message: plan (DeepSeek) and photo check (clef-2) side by side, store searches, clef-2 looks at up to 64 product photos, DeepSeek picks. About 5 seconds. Measured 2026-12-25: 0.27 cents for one garment, 0.46 cents for an outfit.
-One picture: photo checked (one adult, head visible), FLUX makes it, clef-2 compares it with the original (same person, same hair, not slimmer, clothes changed, not undressed). Wrong: made once more. Wrong twice: not shown, the look is laid out instead.
+One picture: photo checked (one adult, head visible), FLUX makes it, clef-2 compares it with the original (same person, same hair, not slimmer, clothes changed, not undressed) and DeepSeek counts the hands. Wrong: made once more. Wrong twice: not shown, the look is laid out instead.
 
 ## Money and keys: the facts
 
@@ -138,7 +138,7 @@ Everything a person has is on that phone, in that browser. The same link opened 
 
 ## Verified
 
-The newest checks are in `CHANGES.md`, "A day of stupid questions". In short: 184 tests; 96 screen checks in two engines; all 200 shoppers on the live site 93% of answers fully right, 0 without AI; the whole path on the live site in a phone-sized browser, with a picture, offline and back; Google's service confirms the Android app belongs to the site, and GitHub's emulated phone (Android 15) opens the package.
+The newest checks are in `CHANGES.md`, "A day of stupid questions". In short: 198 tests; about 120 screen checks in two engines; a tester who had never seen the app; all 200 shoppers on the live site 93% of answers fully right, 0 without AI; the whole path on the live site in a phone-sized browser, with a picture, offline and back; Google's service confirms the Android app belongs to the site, and GitHub's emulated phone (Android 15) opens the package.
 
 ## Not verified
 

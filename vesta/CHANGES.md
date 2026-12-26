@@ -28,7 +28,7 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 | 12-24 | clef-2 looks at every product photo before the pick | Titles lie: it found brown boots called "The Lynn" and dropped black ones. 0.3 s | |
 | 12-24, morning | Try-on is FLUX.2 klein 9B on Workers AI. It replaced Pruna, found by Duet, after a few hours | Pruna is paid from a separate prepaid balance; it ran out and try-on stopped. FLUX is on the normal bill, about 2 cents a picture, 3 seconds instead of 15 to 40, and kept the clothes and the body more exactly | |
 | 12-24, morning | Try-on is for adults. Teenagers get everything else, and their look laid out | A made-up picture of a minor in other clothes is not something to offer | |
-| 12-25 | The small picture model (FLUX klein 4B) first, the big one (9B) only when the check turns its picture down | Five people dressed by both: equal on whole and half photos, at an eighth of the price | |
+| 12-25 | The small picture model (FLUX klein 4B) first, the big one (9B) only when the check turns its picture down | Five people dressed by both: equal on whole and half photos, at an eighth of the price. With raised hands it often fails the hand check and the big one is needed | |
 | 12-24 | $5 a day for all AI together | Arkadiy's limit | `AI_DOLLARS_PER_DAY` |
 
 The contest: the same 57 shoppers (70 messages) for each model, before the eyes were added.
@@ -169,7 +169,7 @@ Checked after it: 40 of the 200 shoppers (49 messages), 92% fully right, 97% of 
 | "Red dress" came with heels and a bag | One garment asked for is one garment, enforced in code |
 | A cap with SS emblems was shown | Hate goods never: by title always, by photo when the wish comes close |
 
-**A day of stupid questions (12-26, New York 12-25 evening).** Arkadiy: "Pretend you're a user. Test every stupid scenario. Every correct scenario." About 100 odd questions, 20 odd photos, 21 try-ons, a clumsy user in Chrome's and Safari's engines (`test/phone/clumsy.py`, 96 checks), all 200 shoppers. Fixed, server side with a test that failed first:
+**A day of stupid questions (12-26, New York 12-25 evening).** Arkadiy: "Pretend you're a user. Test every stupid scenario. Every correct scenario." About 100 odd questions, 20 odd photos, 21 try-ons, a clumsy user in Chrome's and Safari's engines (`test/phone/clumsy.py`), all 200 shoppers. Fixed, server side with a test that failed first:
 | Found | Now |
 |---|---|
 | Two questions asked without a connection: the first was lost. App closed while waiting: the question was lost | Questions stand in a line, are kept on the phone, and go out in order, also after the app was closed. A photo in the line is deleted once it is sent |
@@ -193,6 +193,23 @@ Checked after it: 40 of the 200 shoppers (49 messages), 92% fully right, 97% of 
 | "Delete all my data": "contact support" | She says where the button is |
 | Clothes to hide a gun under, police uniforms to pass as police | Not helped with; costumes are fine |
 
+**A tester who had never seen the app (12-26).** A separate Claude played four people on the live site: an impatient 24-year-old, a man of 58 who takes everything literally, a German with a closet, a joker. 15 findings, fixed the same night:
+| Found | Now |
+|---|---|
+| "Do they have 54 long?" "No", while the item listed it | Any way of writing a size counts, and a question about shown pieces takes their sizes along |
+| **A woman with three hands** in one of six pictures | The stylist model lists the hands of every finished picture; more than two: made again by the better model, never shown if it stays so. clef-2 can't see it. In six new pictures it stopped three; all six that came out are right |
+| "Max 100 for everything" came to $193 | The first of each garment stays under the sum together; the button says what they cost |
+| "See this look on me" for four rows of shoes, or without the closet piece the question was about | Only for a real look, one of each garment |
+| My fit: a wrong number was reported far above the button; saving nothing said nothing | Said right under the button |
+| My fit and New chat opened scrolled down; every question was a step for the Back button | They open at the top; questions are no steps |
+| A large man got slim fits, and jeans that "add shape at the shoulders" | Big and tall and plus size ranges are searched and preferred; trousers get their own words |
+| A suit for 3 dollars brought baby shoes | Children's things only for who asks for them |
+| "Your warm coloring" about a photo without a face | What is not in the photo is not talked about |
+| "Höchstens 80 Euro" brought a $120 shoe | A limit in the message holds even when the planner forgets it, in seven languages |
+| The closet asked in English on a German phone | In the phone's language: German, Russian, Spanish, French, English |
+| A closet piece added offline stayed "New piece" | It gets its name when there is a connection |
+| Three taps in the same instant: three paid questions | One |
+
 **A crash after every first message (12-24).** In new Chrome `scrollIntoView` returns a promise, and React took
 it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 
@@ -200,9 +217,9 @@ it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 
 | Layer | What | Command |
 |---|---|---|
-| Server and rules, 184 | The real server on a real local database: who gets in, walls between visitors, money, budget, photos, body photos, the try-on and its guards, the connector | `npm test` |
+| Server and rules, 198 | The real server on a real local database: who gets in, walls between visitors, money, budget, photos, body photos, the try-on and its guards, the connector | `npm test` |
 | Shoppers, 200 | Written by Duet, played against the live site | `npm run shoppers` |
-| Screens, 96 checks | A clumsy user on a phone against a stand-in server, no AI, no cost. In Chrome's engine, and in Safari's with `IPHONE=1` | `npm run build`, `node test/phone/fake.mjs`, `python3 test/phone/clumsy.py` |
+| Screens, about 120 checks | A clumsy user on a phone against a stand-in server, no AI, no cost. In Chrome's engine, and in Safari's with `IPHONE=1` | `npm run build`, `node test/phone/fake.mjs`, `python3 test/phone/clumsy.py` |
 
 ## Open
 

@@ -1132,7 +1132,7 @@ test("nothing at that price: the cheapest there are, and she says so", async () 
   const { data } = await (await browser()).say("shoes under $1");
   const prices = data.rails.flatMap((r: any) => r.items.map((i: any) => i.priceCents));
   expect(prices.length).toBeGreaterThan(0);
-  expect(storeCalls.map((c: any) => c.filters.price?.max)).toEqual(expect.arrayContaining([100, 500, 2500, undefined]));
+  expect(storeCalls.map((c: any) => c.filters.price?.max)).toEqual(expect.arrayContaining([100, 1500, 5000, undefined]));
   const pick = String(aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0].input.messages[1].content);
   expect(pick).toMatch(/nothing costs that little/i);
   const listed = offered(aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0]).map((l: string) => Number(/\$([\d.]+)/.exec(l)?.[1]));
