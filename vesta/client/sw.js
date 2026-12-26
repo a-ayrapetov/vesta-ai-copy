@@ -46,7 +46,7 @@ async function picture(event) {
 self.addEventListener("fetch", (e) => {
   const { request } = e, url = new URL(request.url);
   if (request.method !== "GET") return;
-  if (url.hostname === "cdn.shopify.com") return e.respondWith(picture(e));
+  if (url.hostname === "cdn.shopify.com") return e.respondWith(picture(e).catch(() => Response.error()));
   if (url.origin !== location.origin || /^\/(api\/|mcp|vesta\.apk|\.well-known\/|sw\.js)/.test(url.pathname)) return;
   if (request.mode === "navigate") return e.respondWith(page(request));
   // The body reader is 23 MB; it is kept the first time somebody uses it

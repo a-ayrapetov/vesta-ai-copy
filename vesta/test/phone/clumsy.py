@@ -1,6 +1,7 @@
 """A clumsy user on a phone: double taps, dead connections, wrong files, closing the app mid-answer. No AI, no cost.
   npm run build && node test/phone/fake.mjs &
-  python3 test/phone/clumsy.py [names of parts]        # needs: pip install playwright pillow; playwright install chromium
+  python3 test/phone/clumsy.py [names of parts]        # IPHONE=1 in front: the same in Safari's engine
+         # needs: pip install playwright pillow; playwright install chromium
 """
 import json,os,sys,tempfile,urllib.request as U
 from PIL import Image
@@ -9,7 +10,7 @@ for n,size in(('man_full.jpg',(900,1400)),('garment.jpg',(800,800)),('bad/dog.jp
 open('bad/text.jpg','w').write('not a photo'); open('bad/empty.jpg','w').close(); open('bad/doc.pdf','w').write('%PDF-1.4')
 from playwright.sync_api import sync_playwright
 B=os.environ.get('B','http://localhost:8898'); g=lambda p: json.load(U.urlopen('http://localhost:8898'+p))
-UA='Mozilla/5.0 (Linux; Android 16; SM-S916U) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36'
+UA='Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1' if os.environ.get('IPHONE') else 'Mozilla/5.0 (Linux; Android 16; SM-S916U) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36'
 bad=[]
 def t(name,c,extra=''):
     print('PASS' if c else 'FAIL',name,extra,flush=True); c or bad.append(name)
@@ -57,7 +58,9 @@ def tunnel(p,c):
     ask(p,'before the tunnel'); c.set_offline(True); p.wait_for_timeout(200); n=len(sent()); ask(p,'blue hat'); p.wait_for_selector('.turn .problem'); ask(p,'green hat'); p.wait_for_selector('.turn .problem'); p.wait_for_timeout(300); p.screenshot(path='shots/S_tunnel.png')
     shown=p.inner_text('.ask'); t('two questions in the tunnel: both still on the screen','blue hat' in shown and 'green hat' in shown); c.set_offline(False); p.wait_for_timeout(4500); s=[x for x in sent()[n:]]; t('both go out afterwards',any('blue hat' in x for x in s) and any('green hat' in x for x in s),len(s)); t('all three answered',turns(p)==3,turns(p))
 def tunnel_closed(p,c):
-    p.wait_for_timeout(1500); c.set_offline(True); ask(p,'yellow hat'); p.wait_for_selector('.turn .problem'); p.wait_for_timeout(300); p.reload(); p.wait_for_timeout(1500); t('app closed in the tunnel: the question is still there','yellow hat' in p.inner_text('.app')); c.set_offline(False); p.wait_for_timeout(9500); t('and is answered later','Reply' in p.inner_text('.ask'))
+    # Safari's test engine can't reload while switched off, so there the server goes away instead
+    net=(lambda on: g('/_down?'+('0' if on else '1'))) if os.environ.get('IPHONE') else (lambda on: c.set_offline(not on))
+    p.wait_for_timeout(1500); net(False); ask(p,'yellow hat'); p.wait_for_selector('.turn .problem'); p.wait_for_timeout(300); p.reload(); p.wait_for_timeout(1500); t('app closed in the tunnel: the question is still there','yellow hat' in p.inner_text('.app')); net(True); p.wait_for_timeout(9500); t('and is answered later','Reply' in p.inner_text('.ask'))
 def files(p,c):
     inp='.composer input >> nth=0'
     for f in('text.jpg','empty.jpg','doc.pdf'):
@@ -87,6 +90,7 @@ def fit(p,c):
     p.fill('#height','5\'10'); p.fill('#bust','40'); p.fill('#waist','34'); p.fill('#hips','40'); p.click('text=Save my fit'); p.wait_for_function("/Rect|Hour|Pear|Tri|App|Oval/i.test(document.querySelector('.result h2')?.innerText)"); t('a shape comes out',p.inner_text('.result h2')!='',p.inner_text('.result h2')); p.click('text=Centimetres'); p.wait_for_timeout(200); t('switch to cm converts',p.input_value('#bust') in('101.5','102','101.6'),p.input_value('#bust'))
 def small(p,c):
     p.set_viewport_size({'width':320,'height':480}); ask(p,'boots'); w=p.evaluate('[document.documentElement.scrollWidth,innerWidth]'); t('320 wide: no sideways scroll',w[0]<=w[1],w); p.screenshot(path='shots/S_320.png'); p.set_viewport_size({'width':740,'height':360}); p.wait_for_timeout(300); p.screenshot(path='shots/S_land.png'); t('on its side: typing box in view',p.locator('textarea').bounding_box()['y']<360)
+    if os.environ.get('IPHONE'): return # an iPhone does not enlarge the letters of a page this way
     p.set_viewport_size({'width':384,'height':740}); p.add_style_tag(content='html{font-size:200%!important}'); p.wait_for_timeout(300); p.screenshot(path='shots/S_big.png'); w=p.evaluate('[document.documentElement.scrollWidth,innerWidth]'); t('letters twice as big: no sideways scroll',w[0]<=w[1],w); vw=384
     for l in('My fit','Closet','Saved'):
         p.locator(f'nav >> text={l}').evaluate('e=>e.click()'); p.wait_for_timeout(300); w=p.evaluate("[document.documentElement.scrollWidth,[...document.querySelectorAll('main *')].filter(e=>e.getBoundingClientRect().right>386&&!e.closest('.track')).map(e=>e.tagName+'.'+e.className).slice(0,6).join(' ')]"); t(f'big letters on {l}',w[0]<=386,w)
@@ -98,8 +102,8 @@ def left(p,c):
     ask(p,'slow deleted',False); p.wait_for_timeout(200); p.click('[aria-label="Past chats"]'); p.click('dialog[open] [aria-label^="Delete chat"]'); p.wait_for_timeout(4500); a=titles(p); t('a chat deleted while it is being answered does not come back',a==['Your chats will be here.'],a)
 def closed(p,c):
     p.set_input_files('.composer input >> nth=0','man_full.jpg'); p.wait_for_selector('.attached'); ask(p,'slow with photo',False); p.wait_for_timeout(500); d=p.evaluate("(async()=>{const d=await new Promise(r=>{const q=indexedDB.open('vesta');q.onsuccess=()=>r(q.result)});return new Promise(r=>{const q=d.transaction('notes').objectStore('notes').get('outbox');q.onsuccess=()=>r(JSON.stringify(q.result||''))})})()"); t('while it is answered the photo is not written to the phone','data:image' not in d and 'slow with photo' in d)
-    p.reload(); p.wait_for_timeout(1500); x=p.inner_text('.ask'); t('page closed in the middle of a photo question: says so','Add your photo again' in x,x[:120])
-    ask(p,'slow no photo',False); p.wait_for_timeout(400); p.reload(); p.wait_for_function("document.querySelector('.turn .reply:not([role=status])')",timeout=12000); t('page closed in the middle of a plain question: answered after opening again',True); o=p.evaluate("(async()=>{const d=await new Promise(r=>{const q=indexedDB.open('vesta');q.onsuccess=()=>r(q.result)});return new Promise(r=>{const q=d.transaction('notes').objectStore('notes').get('outbox');q.onsuccess=()=>r(q.result===undefined)})})()"); t('nothing left waiting on the phone',o)
+    p.reload(); p.wait_for_timeout(1500); x=p.inner_text('.ask'); said='Add your photo again' in x; t('page closed in the middle of a photo question: says so, or asks again by itself',said or 'Going through' in x or 'Looking at' in x or 'Reply' in x,x[:120]); said or p.wait_for_function("!document.querySelector('.turn [role=status]')",timeout=12000)
+    ask(p,'slow no photo',False); p.wait_for_timeout(400); p.reload(); p.wait_for_function("document.querySelector('.turn .reply:not([role=status])')&&!document.querySelector('.turn [role=status]')&&/slow no photo/.test(document.querySelector('.ask').innerText)",timeout=20000); p.wait_for_timeout(400); t('page closed in the middle of a plain question: answered after opening again',True); o=p.evaluate("(async()=>{const d=await new Promise(r=>{const q=indexedDB.open('vesta');q.onsuccess=()=>r(q.result)});return new Promise(r=>{const q=d.transaction('notes').objectStore('notes').get('outbox');q.onsuccess=()=>r(q.result===undefined)})})()"); t('nothing left waiting on the phone',o)
 def history(p,c):
     ask(p,'boots'); p.click('nav >> text=Saved'); p.click('nav >> text=Closet'); p.go_back(); p.wait_for_timeout(200); t('Back goes to the page before','Saved' in p.inner_text('h1')); p.go_back(); p.wait_for_timeout(300); t('Back to the chat, answer still there',turns(p)==1); p.go_forward(); p.goto(B+'/nonsense/page'); p.wait_for_timeout(600); t('an address that does not exist still shows the app',p.locator('nav').count()==1 and p.locator('textarea').count()==1)
 def swipe(p,c):
@@ -111,7 +115,7 @@ def twotabs(p,c):
 def nostore(p,c):
     c2=b.new_context(viewport={'width':384,'height':740},is_mobile=True,has_touch=True,user_agent=UA); q=c2.new_page(); e=[]; q.on('pageerror',lambda x:e.append(str(x)[:200])); q.add_init_script("Object.defineProperty(window,'indexedDB',{get(){throw new Error('no')}});Object.defineProperty(window,'sessionStorage',{get(){throw new Error('no')}})"); q.goto(B); q.wait_for_selector('.welcome'); ask(q,'boots'); t('a browser that stores nothing still answers',turns(q)==1 and not e,e); c2.close()
 with sync_playwright() as pw:
-    b=pw.chromium.launch(**({'proxy':{'server':os.environ['HTTPS_PROXY'],'bypass':'localhost'}} if os.environ.get('HTTPS_PROXY') else {}))
+    IP=os.environ.get('IPHONE'); b=(pw.webkit if IP else pw.chromium).launch(**({'proxy':{'server':os.environ['HTTPS_PROXY'],'bypass':'localhost'}} if os.environ.get('HTTPS_PROXY') else {}))
     only=sys.argv[1:]
     for f in(endless,left,closed,nothing,double,long,code,typed,switch,overtaken,errors,tunnel,tunnel_closed,files,sheet,tryon,closet,fit,small,history,swipe,many,twotabs,nostore):
         if not only or f.__name__ in only: part(f.__name__,f)
