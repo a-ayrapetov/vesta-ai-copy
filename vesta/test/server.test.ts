@@ -1132,7 +1132,7 @@ test("nothing at that price: the cheapest there are, and she says so", async () 
   const { data } = await (await browser()).say("shoes under $1");
   const prices = data.rails.flatMap((r: any) => r.items.map((i: any) => i.priceCents));
   expect(prices.length).toBeGreaterThan(0);
-  expect(storeCalls.at(-1).filters.price).toBeUndefined();
+  expect(storeCalls.map((c: any) => c.filters.price?.max)).toEqual(expect.arrayContaining([100, 500, 2500, undefined]));
   const pick = String(aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0].input.messages[1].content);
   expect(pick).toMatch(/nothing costs that little/i);
   const listed = offered(aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0]).map((l: string) => Number(/\$([\d.]+)/.exec(l)?.[1]));
@@ -1150,4 +1150,31 @@ test("the number of an item on Vesta's own list never gets into the answer", asy
   const { browser } = await server({ ai: (call) => (isEyes(call) ? sees(() => 0.95, call.input) : isPlan(call) ? says(plan()) : says({ picks: [1, 2, 3], reply: "The leather is soft. Item 3 is the exact model. Take the brown one." })) });
   const { data } = await (await browser()).say("a jacket");
   expect(data.reply).toBe("The leather is soft. Take the brown one.");
+});
+
+test("what they already have on is not offered as something new: the planner is sent back once, with the pieces named", async () => {
+  // A man in a navy suit was offered a navy blazer, a white shirt and brown oxfords, 2026-12-26
+  const same = { photo_shows: "shopper", photo_note: "Dark hair, long legs.", wears: "Navy suit jacket; white shirt; navy trousers; brown leather shoes", searches: [{ label: "Blazer", query: "navy blazer men", looks: "a navy blazer" }, { label: "Shirt", query: "white dress shirt", looks: "a white shirt" }, { label: "Shoes", query: "black derby shoes", looks: "black shoes" }] };
+  const other = { ...same, searches: [{ label: "Jacket", query: "olive field jacket men", looks: "an olive jacket" }] };
+  const play = async (message: string) => {
+    let plans = 0;
+    const { browser, aiCalls, storeCalls } = await server({ store: byQuery, ai: (call) => (isPlan(call) ? says(plan(plans++ ? other : same)) : good()(call)) });
+    await (await browser()).say(message, { photo: PHOTO });
+    return { plans: aiCalls.filter(isPlan), queries: storeCalls.map((c: any) => c.query).join() };
+  };
+  const vague = await play("what would suit me?");
+  expect(vague.plans).toHaveLength(2);
+  const hint = JSON.stringify(vague.plans[1].input.messages[1].content);
+  expect(hint).toMatch(/navy blazer/);
+  expect(hint).not.toMatch(/black derby shoes.*already have on/);
+  expect(vague.queries).toContain("olive field jacket");
+  expect(vague.queries).not.toContain("navy blazer");
+  expect((await play("a white shirt and a navy blazer like mine")).plans).toHaveLength(1);
+});
+test("this one but in red: a search in words, not for the photo of the black one", async () => {
+  const p = { photo_shows: "garment", photo_note: "Black trousers.", looks_like_photo: true, searches: [{ label: "Red trousers", query: "red tailored trousers", looks: "red trousers" }] };
+  const { browser, storeCalls } = await server({ store: byQuery, ai: good({ plan: p, eyes: (q) => (/Is there a person in it/.test(q) ? 0.02 : 0.95) }) });
+  await (await browser()).say("in this but in red", { photo: PHOTO });
+  expect(storeCalls.every((c: any) => !c.like)).toBe(true);
+  expect(storeCalls[0].query).toBe("red tailored trousers");
 });

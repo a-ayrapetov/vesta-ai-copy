@@ -14,7 +14,7 @@ import { look, MAX_PHOTOS, mayRead } from "./eyes";
 import { deriveFitTags, fitGuidelines, hasFitSignal, scoreFit } from "./fit";
 import { answerByRules, NOTHING } from "./rules";
 import { searchShops, ShopError, type ShopQuery } from "./shop";
-import { NEAR_HATE } from "./words";
+import { detectAnchorCategory, extractColorTerms, NEAR_HATE } from "./words";
 
 export interface Past { ask: string; reply: string; shown: string[]; seen?: string }
 export interface Request {
@@ -46,6 +46,7 @@ const planSchema = z.object({
   photo_shows: z.enum(["shopper", "body", "model", "garment", "other", "none"]).catch("none"),
   photo_note: text(500).catch(""),
   copy_look: z.boolean().catch(false),
+  wears: text(500).catch(""),
   asks_for: z.enum(["one garment", "a few garments", "outfit", "advice"]).catch("outfit"),
   question: text(200).catch(""),
   show_again: z.number().int().min(1).nullish().catch(null),
@@ -96,7 +97,7 @@ const PLAN_JSON = {
     max_price_usd: { type: "number", description: "Highest price for one item. Leave out when no budget was given" },
     min_price_usd: { type: "number", description: "Leave out unless the shopper wants to spend at least this" },
     closet: { type: "array", items: { type: "integer" }, description: "Numbers of the shopper's own pieces to use or show" },
-    looks_like_photo: { type: "boolean", description: "true only when they want items that look like the garment in the photo" },
+    looks_like_photo: { type: "boolean", description: "true only when they want items that look just like the garment in the photo. In another color, length or material: false, and searches in words" },
     under_18: { type: "boolean", description: "true only when the shopper says so, in words" },
     question: { type: "string", description: "One short question to the shopper, only when they said almost nothing about what they want. Otherwise empty" },
     show_again: { type: "integer", description: "Only when they want to see pieces again that an earlier answer showed: the number of that answer. Then no searches; reply says here they are again. Leave out otherwise" },
@@ -163,10 +164,11 @@ const PICK_SYSTEM = `You are Vesta, a stylist with real taste. Stores returned t
 - "match" says how surely the product photo shows the right garment and color. Under 20% it does not belong, whatever the title says; from 20% to 50%, weigh it against the title. No number means nobody could look.
 - One group: up to 8 items. More groups: 4 in each, so there is a choice, whenever 4 are right; fewer only when the rest are wrong, and none if all are.
 - "Not found in the stores": when they asked for that piece themselves, say in half a sentence that the stores don't have it, and nothing on where else to get it. Never offer something else as if it were that.
+- The exact model does not exist or is not there: show the closest ones of the same brand and kind and say so.
 - A detail they named (a number of lace holes, a height, a material, a color) decides. Items that show it come first; when no item has it, say so plainly and say what comes closest. For lace holes the height is what counts: a boot that laces almost to the knee is what 20 holes means.
 - After a look they want: say how close these pieces come to it and what makes it work. Nothing about anybody's body, coloring or proportions. When the note says hate symbols were left out, say in a few words that you only look for the plain clothes.
 - When it is not said whether it is for a woman or a man and both are in the list: as many of one as of the other.
-- They need it today or tomorrow: say in a few words to check the delivery time, these are online stores. They mention a death: begin with one short sentence of sympathy.
+- Only when they say they need it today, tonight or tomorrow: say in a few words to check the delivery time, these are online stores. They mention a death: begin with one short sentence of sympathy.
 - When sizes are listed and they named theirs, items that list it come first, and items that list others but not theirs stay out. If none lists it, say so plainly.
 - Reply: at most two short sentences, 35 words together. Say what ties the look together, or what matters when choosing. If something they named in their own words is not there (a model number, a color, a budget with a number), say so plainly; never mention anything else that is missing or weak. Never say "returns", "results", "options", "groups" or "categories". Do not list the items; they are on the screen. Do not tell them what they are wearing in the photo; they know. Never talk about titles, photos, matches, listings, searching, item numbers, or what you left out. Ask no questions.
 ${VOICE}
@@ -197,14 +199,18 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
   // Every photo is measured, whatever the planner makes of it and whatever the answer is
   const checking: Checking = r.photo ? mayRead(env, { content_type: r.photo.contentType, base64: r.photo.base64 }) : Promise.resolve(undefined);
   try {
-    const plan = await ask<Plan>(env, {
+    const planned = (hint = "") => ask<Plan>(env, {
       system: PLAN_SYSTEM,
-      text: `${situation(r)}\n\n${conversation(r)}${r.photo ? "\n\nA photo is attached. photo_shows says what is in it, never none. With a person in it, photo_note is never empty." : ""}`,
+      text: `${situation(r)}\n\n${conversation(r)}${r.photo ? "\n\nA photo is attached. photo_shows says what is in it, never none. With a person in it, photo_note is never empty." : ""}${hint}`,
       photo: r.photo,
       schema: PLAN_JSON,
       parse: (raw) => planSchema.safeParse(raw).data ?? null,
       maxTokens: 1200,
     });
+    let plan = await planned();
+    // Told not to, it still does now and then. Then it hears which ones, once
+    const worn = plan && r.photo && SHOWS_PERSON.has(plan.photo_shows) && !plan.copy_look ? repeats(plan, r.message) : [];
+    if (plan && worn.length) plan = (await planned(`\n\nYou were about to search for ${worn.map((q) => JSON.stringify(q)).join(" and ")}. That is what they already have on. Search for an outfit in other colors and other pieces.`)) ?? plan;
     if (!plan) {
       // Without the planner a photo can only go to the stores' picture search: never one with a person in it, or one nobody looked at
       const about = await checking;
@@ -224,12 +230,24 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
   }
 }
 
+/** Searches for a garment in the color it already has on the person, unless they asked for that garment. */
+function repeats(plan: Plan, message: string): string[] {
+  const has = plan.wears.split(/[;,.]|\band\b/i).map((piece) => ({ kind: garmentOf(piece), colors: extractColorTerms(piece) }));
+  return plan.searches.map((s) => s.query).filter((query) => {
+    const kind = garmentOf(query), colors = extractColorTerms(query);
+    return kind !== "unknown" && !message.split(/\W+/).some((word) => garmentOf(word) === kind) && has.some((h) => h.kind === kind && h.colors.some((c) => colors.includes(c)));
+  });
+}
+/** A suit jacket is a jacket, whatever else the words say. */
+const garmentOf = (words: string) => (/\b(blazers?|jackets?|coats?)\b/i.test(words) ? "outerwear" : /\b(shoes?|oxfords?|brogues?|derb(?:y|ies)|loafers?|boots?|sneakers?|heels?|pumps?)\b/i.test(words) ? "shoes" : detectAnchorCategory(words));
+
 type Checking = Promise<Awaited<ReturnType<typeof mayRead>> | undefined>;
 
 async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promise<Answer> {
   const own = plan.closet.map((n) => r.closet[n - 1]).filter(Boolean);
   const closetRail: Rail[] = own.length ? [{ label: "From your closet", items: own }] : [];
-  const wantsSimilar = plan.looks_like_photo && !SHOWS_PERSON.has(plan.photo_shows) && plan.photo_shows !== "model" && r.photo;
+  // "This, but in red" is not what the photo shows
+  const wantsSimilar = plan.looks_like_photo && !(plan.searches.length && extractColorTerms(r.message).length) && !SHOWS_PERSON.has(plan.photo_shows) && plan.photo_shows !== "model" && r.photo;
   const photo = r.photo ? { content_type: r.photo.contentType, base64: r.photo.base64 } : undefined;
   const refused = (a: Awaited<Checking>) => a?.allowed === false || (a === null && plan.photo_shows === "body");
   const noLegs = (a: Awaited<Checking>) => Boolean(!plan.copy_look && a?.person && !a.legs && SHOWS_PERSON.has(plan.photo_shows));
@@ -337,7 +355,16 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promi
   const limits = searches.map((s) => s.query);
   if (!similar && limits.some((q) => q.maxPriceCents || q.minPriceCents) && rails.every(lacking)) {
     const tooLow = limits.some((q) => q.maxPriceCents);
-    const found = await Promise.all(searches.map((s) => searchShops({ ...s.query, maxPriceCents: undefined, minPriceCents: undefined }).catch(() => [])));
+    // The stores sort by how well it fits, not by price, so the limit is raised step by step
+    const nearestTo = async (q: ShopQuery): Promise<Item[]> => {
+      const { maxPriceCents: max, minPriceCents: _min, ...free } = q;
+      for (const limit of max ? [max * 5, max * 25] : []) {
+        const items = await searchShops({ ...free, maxPriceCents: limit }).catch(() => []);
+        if (items.length >= 4) return items;
+      }
+      return searchShops(free).catch(() => []);
+    };
+    const found = await Promise.all(searches.map((s) => nearestTo(s.query)));
     const items = found.map((all, i) => all.filter((item) => !(plan.under_18 && GROWN_UP.test(item.name)) && !r.used.has(item.id)).map((item) => (shows.set(item.id, searches[i].looks), item)).sort((a, b) => (tooLow ? 1 : -1) * (a.priceCents! - b.priceCents!)));
     rails.splice(0, rails.length, ...searches.map((s, i) => ({ label: s.label, items: items[i] })));
     await see(rails);
