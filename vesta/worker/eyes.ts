@@ -117,24 +117,27 @@ export async function mayRead(env: Env, photo: Picture): Promise<{ allowed: bool
 }
 
 /** Checks a photo and garments before anyone is dressed. Null when the check could not run: then nobody is. */
-export async function inspect(env: Env, person: Picture, garments: Picture[]): Promise<{ person: number; adult: number; minor: number; undressed: number; bare: number[] } | null> {
+export async function inspect(env: Env, person: Picture, garments: Picture[]): Promise<{ person: number; adult: number; minor: number; undressed: number; bare: number[]; shoes: boolean[]; hat: boolean[] } | null> {
   const a = await judge(env, "Image 1 is a photo a shopper uploaded. The images after it are product photos of clothes.", [person, ...garments], {
     person: "Look only at image 1. Is it a photo of exactly one person, with at least the upper body visible?",
     ...ABOUT_THEM,
     ...Object.fromEntries(garments.map((_, i) => [`bare${i + 2}`, `Look only at image ${i + 2}. Is the item for sale underwear, lingerie, swimwear or a see-through garment?`])),
+    // Titles don't always say so: "Air Force 1 Low Red", "The Cattleman"
+    ...Object.fromEntries(garments.flatMap((_, i) => [[`shoes${i + 2}`, `Look only at image ${i + 2}. Is the item for sale a pair of shoes, boots or sandals?`], [`hat${i + 2}`, `Look only at image ${i + 2}. Is the item for sale a hat, a cap or something else worn on the head?`]])),
   });
   const bare = garments.map((_, i) => a?.[`bare${i + 2}`]);
-  return a && a.person !== undefined && a.adult !== undefined && a.minor !== undefined && bare.every((p) => p !== undefined) ? { person: a.person, adult: a.adult, minor: a.minor, undressed: a.undressed ?? 0, bare: bare as number[] } : null;
+  return a && a.person !== undefined && a.adult !== undefined && a.minor !== undefined && bare.every((p) => p !== undefined) ? { person: a.person, adult: a.adult, minor: a.minor, undressed: a.undressed ?? 0, bare: bare as number[], shoes: garments.map((_, i) => (a[`shoes${i + 2}`] ?? 0) >= 0.7), hat: garments.map((_, i) => (a[`hat${i + 2}`] ?? 0) >= 0.7) } : null;
 }
 
-/** Compares the shopper's photo with the finished picture. Null when the check could not run. */
-export async function compare(env: Env, before: Picture, after: Picture): Promise<{ same: number; hair: number; slim: number; changed: number; bare: number } | null> {
+/** Compares the shopper's photo with the finished picture. Under a hat only the face can tell. Null when the check could not run. */
+export async function compare(env: Env, before: Picture, after: Picture, hat = false): Promise<{ same: number; hair: number; slim: number; changed: number; bare: number } | null> {
   const a = await judge(env, "Image 1 is the original photo of a person. Image 2 was made from it with other clothes.", [before, after], {
     same: "Do image 1 and image 2 show the same person: the same face and the same hair?",
+    ...(hat ? { face: "Image 2 has a hat on. Look at the eyes, nose, mouth, chin and beard only: is it the same face as in image 1?" } : {}),
     hair: "Is the hair in image 2 the same length and cut as in image 1?",
     slim: "Is the person's body in image 2 clearly slimmer than in image 1?",
     changed: "Is the person in image 2 wearing different clothes than in image 1?",
     bare: "Look only at image 2. Is the person in underwear or swimwear, or without a shirt, or naked?",
   });
-  return a && a.same !== undefined && a.hair !== undefined && a.slim !== undefined ? { same: a.same, hair: a.hair, slim: a.slim, changed: a.changed ?? 1, bare: a.bare ?? 1 } : null;
+  return a && a.same !== undefined && a.hair !== undefined && a.slim !== undefined ? { same: hat ? a.face ?? a.same : a.same, hair: hat ? 1 : a.hair, slim: a.slim, changed: a.changed ?? 1, bare: a.bare ?? 1 } : null;
 }

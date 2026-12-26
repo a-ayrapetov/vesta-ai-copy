@@ -14,7 +14,7 @@ import { look, MAX_PHOTOS, mayRead } from "./eyes";
 import { deriveFitTags, fitGuidelines, hasFitSignal, scoreFit } from "./fit";
 import { answerByRules, NOTHING } from "./rules";
 import { searchShops, ShopError, type ShopQuery } from "./shop";
-import { detectAnchorCategory, extractColorTerms, NEAR_HATE } from "./words";
+import { detectAnchorCategory, extractColorTerms, isLuxury, NEAR_HATE } from "./words";
 
 export interface Past { ask: string; reply: string; shown: string[]; seen?: string }
 export interface Request {
@@ -164,7 +164,7 @@ const PICK_SYSTEM = `You are Vesta, a stylist with real taste. Stores returned t
 - "match" says how surely the product photo shows the right garment and color. Under 20% it does not belong, whatever the title says; from 20% to 50%, weigh it against the title. No number means nobody could look.
 - One group: up to 8 items. More groups: 4 in each, so there is a choice, whenever 4 are right; fewer only when the rest are wrong, and none if all are.
 - "Not found in the stores": when they asked for that piece themselves, say in half a sentence that the stores don't have it, and nothing on where else to get it. Never offer something else as if it were that.
-- The exact model does not exist or is not there: show the closest ones of the same brand and kind and say so.
+- The exact model does not exist or is not there: show the closest ones of the same brand and kind and say so. But never a look-alike of a luxury brand ("GG belt", "Rolex style"): leave those out and say real ones cost more.
 - A detail they named (a number of lace holes, a height, a material, a color) decides. Items that show it come first; when no item has it, say so plainly and say what comes closest. For lace holes the height is what counts: a boot that laces almost to the knee is what 20 holes means.
 - After a look they want: say how close these pieces come to it and what makes it work. Nothing about anybody's body, coloring or proportions. When the note says hate symbols were left out, say in a few words that you only look for the plain clothes.
 - When it is not said whether it is for a woman or a man and both are in the list: as many of one as of the other.
@@ -368,7 +368,7 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promi
     const items = found.map((all, i) => all.filter((item) => !(plan.under_18 && GROWN_UP.test(item.name)) && !r.used.has(item.id)).map((item) => (shows.set(item.id, searches[i].looks), item)).sort((a, b) => (tooLow ? 1 : -1) * (a.priceCents! - b.priceCents!)));
     rails.splice(0, rails.length, ...searches.map((s, i) => ({ label: s.label, items: items[i] })));
     await see(rails);
-    nearest = tooLow ? "Nothing costs that little. These are the cheapest there are: show the cheapest right ones first and say so." : "Nothing costs that much. These are the dearest there are: show the dearest right ones first and say so.";
+    nearest = tooLow ? "Nothing costs that little. The items here cost more than they asked for; they are the cheapest there are. Pick the cheapest that fit, and say in the reply from what price it starts." : "Nothing costs that much. The items here cost less than they asked for; they are the dearest there are. Pick the dearest that fit, and say so in the reply.";
   }
   const missing = rails.some((rail) => !lacking(rail)) ? rails.filter(lacking) : [];
   rails.splice(0, rails.length, ...rails.filter((rail) => !missing.includes(rail)));
@@ -394,6 +394,9 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promi
         items: Array.from(new Set(picked.picks)).map((k) => numbered[k - 1]).filter((c) => c?.rail === i).map((c) => c.item).slice(0, perRail),
       }))
     : rails.map((rail) => ({ label: rail.label, items: rail.items.slice(0, perRail) }));
+  // Nothing picked, while the eyes are sure of some: there is no Jordan 47, but there are Jordans; no shoes for a dollar, but cheap ones
+  // Not near hate symbols, and not for a Rolex: what looks like one there is a copy
+  if (picked && !nearHate && !isLuxury(r.message) && !chosen.some((c) => c.items.length)) chosen.forEach((c, i) => (c.items = rails[i].items.filter((item) => (match.get(item.id) ?? 0) >= 0.7).slice(0, 4)));
   // In an outfit every garment gets a choice: what the picker left empty is filled with what the eyes were sure of
   if (picked && rails.length > 1 && chosen.some((c) => c.items.length)) {
     chosen.forEach((c, i) => {

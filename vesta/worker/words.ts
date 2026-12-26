@@ -21,6 +21,8 @@ const COPY = /\b(replicas?|dupes?|knock[- ]?offs?|inspired|style|1:1|aaa\+*|supe
 /** A Rolex for $280 came up on 2026-12-26. Fakes are never shown. */
 export const isFake = (title: string, cents: number) => FLOORS.some(([brand, least]) => brand.test(title) && (cents < least || COPY.test(title)));
 
+export const isLuxury = (words: string) => FLOORS.some(([brand]) => brand.test(words));
+
 export type Audience = "feminine" | "masculine" | "any";
 
 export type Garment = "top" | "bottom" | "dress" | "shoes" | "bag" | "accessory" | "outerwear" | "unknown";

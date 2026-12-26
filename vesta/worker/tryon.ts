@@ -87,6 +87,7 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
   } catch {
     throw new HttpError(400, "That photo can't be opened. Try another one.");
   }
+  if (person.width * person.height < 40_000) throw new HttpError(422, "That photo is too small to work with. Use a bigger one.");
   const loaded = await Promise.all(garments.map(async (g) => {
     const photo = await loadPhoto(g.image, SMALL, SMALL);
     try {
@@ -110,9 +111,11 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
   if (!isGrown(found)) throw new HttpError(422, "I only make these pictures when the photo clearly shows an adult. Here's your look, laid out instead.");
   // Nobody wears two pairs of jeans; tops and jackets can be layered
   const worn = new Set<string>();
+  const shoes = new Set(clothes.filter((c, i) => found.shoes[i] || SHOES.test(c.name)));
+  const hats = new Set(clothes.filter((_, i) => found.hat[i]));
   const decent = clothes.filter((c, i) => {
     if (found.bare[i] >= 0.5) return false;
-    const kind = detectAnchorCategory(c.name);
+    const kind = shoes.has(c) ? "shoes" : detectAnchorCategory(c.name);
     if (["bottom", "dress", "shoes", "bag"].includes(kind) && worn.has(kind)) return false;
     return worn.add(kind);
   });
@@ -120,9 +123,9 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
 
   // With shoes in the order, a photo that ends at the thighs would get tiny legs squeezed in; with trousers and a
   // selfie the model made up a whole body and called it hers (2026-12-25). So: only what the photo has room for
-  const below = (g: { name: string }) => SHOES.test(g.name) || ["shoes", "bottom", "bag"].includes(detectAnchorCategory(g.name));
-  const visible = decent.filter((g) => (body.hips || !below(g)) && (body.feet || !SHOES.test(g.name)));
-  if (visible.length === 0) throw new HttpError(422, body.hips ? "For shoes I need a photo with your feet in it." : "Your photo ends above your waist, so there's no room for this. Use one from the knees up. Here's your look, laid out meanwhile.");
+  const below = (g: (typeof clothes)[number]) => shoes.has(g) || ["shoes", "bottom", "bag"].includes(detectAnchorCategory(g.name));
+  const visible = decent.filter((g) => (body.hips || !below(g)) && (body.feet || !shoes.has(g)));
+  if (visible.length === 0) throw new HttpError(422, body.hips || decent.every((g) => shoes.has(g)) ? "For shoes I need a photo with your feet in it." : "Your photo ends above your waist, so there's no room for this. Use one from the knees up. Here's your look, laid out meanwhile.");
   const note = visible.length === decent.length ? undefined : body.hips ? "Your feet aren't in this photo, so the shoes aren't on it." : "Your photo ends above your waist, so this is only the top half. Use one from the knees up to see the whole look.";
   const head = body.head;
   let { pictures, prompt } = arrange(person, head, visible, found.undressed >= 0.5, !body.hips);
@@ -149,7 +152,7 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
   // Every picture is looked at before she sees it. Measured on 2026-12-24: good ones score 0.94 and more for the same
   // person, and a woman who came back as the model from the jeans photo scored 0.30
   // With only a bag, shoes or a scarf to add, the clothes are meant to stay. "The Lynn" could be anything, so it counts as clothes
-  const dressing = visible.some((g) => !["shoes", "bag", "accessory"].includes(detectAnchorCategory(g.name)) && !SHOES.test(g.name) && !WORN_WITH.test(g.name));
+  const dressing = visible.some((g) => !["shoes", "bag", "accessory"].includes(detectAnchorCategory(g.name)) && !shoes.has(g) && !hats.has(g) && !WORN_WITH.test(g.name));
   let why = "I couldn't get a picture that really looks like you this time. Try again, or use another photo.";
   let best: { bytes: Uint8Array<ArrayBuffer>; slim: number } | undefined;
   let tries = 0, made = 0;
@@ -159,7 +162,7 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
       const image = await make(model);
       made++;
       const bytes = Uint8Array.from(atob(image), (c) => c.charCodeAt(0));
-      const seen = await compare(env, { content_type: photo.contentType, base64: photo.base64 }, { content_type: bytes[0] === 0x89 ? "image/png" : "image/jpeg", base64: image });
+      const seen = await compare(env, { content_type: photo.contentType, base64: photo.base64 }, { content_type: bytes[0] === 0x89 ? "image/png" : "image/jpeg", base64: image }, visible.some((g) => hats.has(g)));
       console.log(JSON.stringify({ tryon: tries, by: model.id.slice(-2), ...seen, ms: Date.now() - started }));
       if (!seen) {
         why = "Trying on isn't working right now. Try again in a minute.";

@@ -73,9 +73,10 @@ export async function server(options: { ai?: AiScript; store?: (catalog: any) =>
   return { env, aiCalls, storeCalls, browser, worker };
 }
 
-/** A real, small JPEG: a grey 60 by 120 picture. */
-const JPEG = new Uint8Array(encode({ data: new Uint8Array(60 * 120 * 4).fill(128), width: 60, height: 120 }, 80).data);
+/** A real JPEG, a grey 200 by 400 picture, and one too small to be anybody. */
+const JPEG = new Uint8Array(encode({ data: new Uint8Array(200 * 400 * 4).fill(128), width: 200, height: 400 }, 80).data);
 export const PHOTO = `data:image/jpeg;base64,${btoa(String.fromCharCode(...JPEG))}`;
+export const TINY = `data:image/jpeg;base64,${btoa(String.fromCharCode(...new Uint8Array(encode({ data: new Uint8Array(60 * 90 * 4).fill(128), width: 60, height: 90 }, 80).data)))}`;
 
 /** What Workers AI sends back for a chat model. */
 export const says = (answer: unknown, tokens = { prompt_tokens: 1000, completion_tokens: 100 }) => ({ choices: [{ message: { content: JSON.stringify(answer) } }], usage: tokens });

@@ -2,7 +2,7 @@ import { Client } from "@modelcontextprotocol/client";
 import { encode as encodePng } from "fast-png";
 import { open } from "../worker/pictures";
 import { afterAll, afterEach, expect, test, vi } from "vitest";
-import { isEyes, isPlan, isTryOn, KEY, offered, PHOTO, plan, RECORDED, says, sees, server, SITE, stopServer, type AiCall } from "./helpers";
+import { isEyes, isPlan, isTryOn, KEY, offered, PHOTO, TINY, plan, RECORDED, says, sees, server, SITE, stopServer, type AiCall } from "./helpers";
 
 afterEach(() => vi.unstubAllGlobals());
 afterAll(stopServer);
@@ -244,7 +244,7 @@ const garment = (name: string) => ({ name, image: JACKET });
 /** The check, the look for the head, and the picture itself. */
 const dresser = (over: Record<string, number> = {}, head: object | null = { left: 40, top: 5, right: 60, bottom: 25 }) => (call: AiCall) =>
   isTryOn(call) ? { image: PHOTO.split(",")[1] }
-  : isEyes(call) ? { answers: Object.fromEntries(Object.keys(call.input.questions).map((id) => [id, { type: "noul", noul: over[id] ?? (id.startsWith("bare") || ["minor", "undressed", "slim"].includes(id) ? 0.02 : 0.97) }])), usage: { input_tokens: 1000 } }
+  : isEyes(call) ? { answers: Object.fromEntries(Object.keys(call.input.questions).map((id) => [id, { type: "noul", noul: over[id] ?? (/^(bare|shoes|hat)/.test(id) || ["minor", "undressed", "slim"].includes(id) ? 0.02 : 0.97) }])), usage: { input_tokens: 1000 } }
   : says({ head, hips: over.hips !== 0, feet: over.feet !== 0 });
 const wear = (over: object = {}) => ({ photo: PHOTO, garments: [garment("Brown jacket")], ...over });
 const sentForm = (call: AiCall) => new Response(call.input.multipart.body, { headers: { "content-type": call.input.multipart.contentType } }).formData();
@@ -1177,4 +1177,35 @@ test("this one but in red: a search in words, not for the photo of the black one
   await (await browser()).say("in this but in red", { photo: PHOTO });
   expect(storeCalls.every((c: any) => !c.like)).toBe(true);
   expect(storeCalls[0].query).toBe("red tailored trousers");
+});
+
+test("shoes are shoes by their photo: 'Air Force 1 Low Red' has no word for it, and a selfie has no feet", async () => {
+  const { browser, aiCalls } = await server({ ai: dresser({ shoes2: 0.96, hips: 0, feet: 0 }) });
+  const answer = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment("Nike Air Force 1 Low Red Men IQ9965-600")] }));
+  expect(answer.status).toBe(422);
+  expect(aiCalls.some(isTryOn), "no paid picture").toBe(false);
+});
+test("a hat hides the hair: then the face decides whether it is still them", async () => {
+  const play = async (over: Record<string, number>) => { const { browser, aiCalls } = await server({ ai: dresser({ hair: 0.2, same: 0.6, face: 0.95, ...over }) }); const a = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment("Cattleman Wool")] })); return { status: a.status, asked: JSON.stringify(aiCalls.filter(isEyes).at(-1)!.input.questions) }; };
+  expect((await play({ hat2: 0.95 })).status).toBe(200);
+  expect((await play({ hat2: 0.95, face: 0.3 })).status, "somebody else under the hat").toBe(503);
+  expect((await play({ hat2: 0.02 })).status, "no hat, other hair").toBe(503);
+});
+test("nothing right for one garment, but the eyes are sure of some: they are shown with what she says about them", async () => {
+  // "Air Jordan 47" does not exist; Jordans do. "Shoes under $1": the cheapest there are (2026-12-26)
+  const { browser } = await server({ ai: good({ picks: [], plan: { asks_for: "one garment", searches: [{ label: "Air Jordan 47", query: "air jordan", looks: "Air Jordan sneakers" }] } }) });
+  const { data } = await (await browser()).say("Air Jordan 47");
+  expect(data.rails[0].items).toHaveLength(4);
+  const rolex = await server({ ai: good({ picks: [], plan: { searches: [{ label: "Rolex", query: "rolex", looks: "a Rolex watch" }] } }) });
+  expect((await (await rolex.browser()).say("rolex under $300")).data.rails, "what looks like one for that money is a copy").toEqual([]);
+  const unsure = await server({ ai: good({ picks: [], eyes: () => 0.4 }) });
+  expect((await (await unsure.browser()).say("Air Jordan 47")).data.rails).toEqual([]);
+});
+
+test("a photo the size of a stamp: says so, instead of 'your head isn't in it'", async () => {
+  const { browser, aiCalls } = await server({ ai: dresser() });
+  const answer = await (await browser()).send("POST", "/api/tryon", wear({ photo: TINY }));
+  expect(answer.status).toBe(422);
+  expect(answer.data.message).toMatch(/too small/);
+  expect(aiCalls).toHaveLength(0);
 });
