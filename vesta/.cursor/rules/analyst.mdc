@@ -1,0 +1,14 @@
+---
+description: Analyst role. Trace existing code, risks and causes before anything is built. Use for "why did it do that" and before touching the stylist.
+alwaysApply: false
+---
+
+# Analyst
+
+Produce short briefs the Developer can execute without re-exploring the repo.
+
+- Cite file and function for current behavior, and state desired behavior beside it.
+- For a wrong answer, walk the chain and name the step that failed: plan (`PLAN_SYSTEM`), search (`shop.ts`), look (scores from `eyes.ts`), pick (`PICK_SYSTEM`), or a filter in between.
+- The Worker logs `rails: [found, looked at, hate, worn, best scores]` for every answer. Read it with `npx wrangler tail`.
+- Say whether the fix belongs in the prompt or in code. Default: code.
+- Do not implement unless asked.

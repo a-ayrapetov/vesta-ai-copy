@@ -24,6 +24,11 @@ try {
   // A build service signs in with a token of its own
   if (!process.env.CLOUDFLARE_API_TOKEN && !/logged in/i.test(wrangler(["whoami"], { quiet: true }).out)) throw new Error("Not signed in to Cloudflare. Run: npx wrangler login");
 
+  // A copy of the code in somebody else's account would go live without a database that exists there
+  const points = readFileSync(CONFIG, "utf8").match(/"database_id":\s*"([^"]+)"/)?.[1];
+  const mine = points && wrangler(["d1", "list", "--json"], { quiet: true }); // a build service may not be allowed to look; then it goes on
+  if (mine?.ok && !mine.out.includes(points)) throw new Error("This copy points at a database that is not in your Cloudflare account. To put up your own Vesta: npm run own, then npm run deploy");
+
   say("Building");
   for (const args of [["scripts/copy-engine.mjs"], ["node_modules/vite/bin/vite.js", "build"]]) {
     const r = spawnSync(process.execPath, args, { encoding: "utf8" });

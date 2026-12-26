@@ -3,13 +3,15 @@
 A stylist you can send a photo of yourself. Say your style, and she brings back real clothes from real
 stores that suit you, then shows them on you.
 
-Built from Anisa's Vesta AI. What changed and why: [CHANGES.md](CHANGES.md).
+Built from Anisa's Vesta AI. In one page: [REVIEW.md](REVIEW.md). Every change and why: [CHANGES.md](CHANGES.md). Rules for an AI that codes here: [AGENTS.md](AGENTS.md).
 
 ## Run it
 
 | To do | Command |
 |---|---|
-| Try it on this computer | `npm install`, put `SITE_KEY=test` and `SESSION_SECRET=test` in a file `.dev.vars`, then `npm run dev` and open `http://localhost:8787/?key=test` |
+| Try it on this computer, with AI (needs `npx wrangler login`) | `npm install`, put `SITE_KEY=test` and `SESSION_SECRET=test` in a file `.dev.vars`, then `npm run dev` and open `http://localhost:8787/?key=test` |
+| Try it without any account: real stores, no AI | `npm install`, `npm run dev:free`, open `http://localhost:8787/?key=test` |
+| Make this copy your own site | `npm run own`, then the next line |
 | Put it online, or update it | `npx wrangler login` once, then `npm run deploy` |
 | Check the code | `npm run check` and `npm test` |
 | Play a clumsy user on the screens, no cost | `npm run build`, `node test/phone/fake.mjs`, `python3 test/phone/clumsy.py` (`IPHONE=1` for Safari's engine) |

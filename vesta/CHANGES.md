@@ -210,6 +210,13 @@ Checked after it: 40 of the 200 shoppers (49 messages), 92% fully right, 97% of 
 | A closet piece added offline stayed "New piece" | It gets its name when there is a connection |
 | Three taps in the same instant: three paid questions | One |
 
+**A copy for a programmer (12-26).** Tried as Anisa would: fresh copy, install, test, start. The tests passed; `npm run dev` died without Arkadiy's Cloudflare sign-in, and a deploy would have pointed at his database.
+| Found | Now |
+|---|---|
+| No way to start it without an account | `npm run dev:free`: real stores, no AI |
+| Every copy carried the database number of the live site | `npm run own` forgets it; `npm run deploy` stops when the database is not in the account it is signed in to |
+| Her Cursor roles spoke of Express and Postgres | Rewritten for this code in `.cursor/rules`, with `AGENTS.md` and `REVIEW.md` |
+
 **A crash after every first message (12-24).** In new Chrome `scrollIntoView` returns a promise, and React took
 it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 

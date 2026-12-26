@@ -7,6 +7,8 @@
     "engine": "node scripts/copy-engine.mjs",
     "build": "npm run engine && vite build",
     "dev": "npm run build && wrangler d1 migrations apply vesta --local && wrangler dev",
+    "dev:free": "npm run build && node scripts/dev-free.mjs",
+    "own": "node scripts/own.mjs",
     "check": "tsc -p tsconfig.json",
     "test": "vitest run",
     "deploy": "node scripts/deploy.mjs",

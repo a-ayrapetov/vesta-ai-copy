@@ -1,0 +1,14 @@
+---
+description: How to change Vesta's answers without making others worse
+globs: worker/stylist.ts,worker/eyes.ts,worker/shop.ts,worker/words.ts
+alwaysApply: false
+---
+
+# Changing the stylist
+
+- Run the wrong question against the live or local app and keep the answer before you change anything.
+- Add a test that fails for that answer.
+- Prefer a check in code over one more sentence in `PLAN_SYSTEM` or `PICK_SYSTEM`.
+- A new sentence in a prompt gets an example that is not itself a likely answer. The model copies it.
+- Never lower a score threshold in `eyes.ts` or `stylist.ts` without the measured scores of right and wrong items beside it.
+- Afterwards ask the same question three times and run at least 20 scripted shoppers: `npm run shoppers -- --ids=...`. The full run stood at 93% of answers fully right on 2026-12-26.
