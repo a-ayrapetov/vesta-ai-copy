@@ -1,22 +1,31 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { ChatRequest, Idea, Turn } from "../shared/types";
 import { api, IN_APP, IPHONE, lang, shrink } from "./api";
+import { Choice, SHOP_FOR } from "./Choice";
 import { useMine } from "./Mine";
 import * as store from "./store";
 import { Icon } from "./icons";
 import { PhotoButton } from "./PhotoButton";
 import { EmptyRail, Rail, useWear } from "./Rail";
 
-export interface Draft { ask: string; photo?: string; labels?: string[] }
+export interface Sent { id: string; request: ChatRequest; state: "asking" | "waiting" | "failed"; labels?: string[]; message?: string; lostPhoto?: boolean }
 /** A photo sent with a question stays on this screen only; it is not stored, so a reopened chat has none. */
 export type ShownTurn = Turn & { photo?: string };
 
 const list = (words: string[]) => (words.length < 2 ? words[0] : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`).toLowerCase();
 
-export function Ask({ turns, draft, failed, opening, onAsk }: { turns: ShownTurn[]; draft: Draft | null; opening: boolean; failed: { request: ChatRequest; message: string } | null; onAsk: (r: ChatRequest) => void }) {
+/** What is typed but not sent. It outlives a look at the closet; the words also outlive the phone closing the page, the photo on purpose not. */
+const TYPED = "vesta-typed";
+let held: string | undefined;
+const typedBefore = () => { try { return sessionStorage.getItem(TYPED) ?? ""; } catch { return ""; } };
+const holdTyped = (text: string) => { try { text ? sessionStorage.setItem(TYPED, text) : sessionStorage.removeItem(TYPED); } catch { /* private mode: then it is not kept */ } };
+
+interface AskProps { turns: ShownTurn[]; questions: Sent[]; opening: boolean; busy: boolean; onAsk: (r: ChatRequest) => void; onAgain: (id: string) => void }
+export function Ask({ turns, questions, opening, busy, onAsk, onAgain }: AskProps) {
   const latest = useRef<HTMLElement>(null);
-  const started = turns.length > 0 || draft || failed || opening;
-  const [photo, setPhoto] = useState<string>();
+  const started = turns.length > 0 || questions.length > 0 || opening;
+  const [photo, showPhoto] = useState(held);
+  const setPhoto = (next?: string) => showPhoto((held = next));
   const [problem, setProblem] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
   const attach = async (file?: File) => {
@@ -33,14 +42,14 @@ export function Ask({ turns, draft, failed, opening, onAsk }: { turns: ShownTurn
   useEffect(() => {
     // Braces on purpose: scrollIntoView returns a promise in new browsers, and React would take it for a clean-up
     latest.current?.scrollIntoView({ block: "start", behavior: matchMedia("(prefers-reduced-motion: reduce)").matches ? "auto" : "smooth" });
-  }, [turns.length, draft?.ask]);
+  }, [turns.length + questions.length, questions.at(-1)?.id]);
 
   return (
     <div className="ask">
       {!started && <Welcome onAsk={onAsk} onPhoto={attach} />}
       {opening && <article className="turn"><p className="reply" role="status">Opening your chat.</p><EmptyRail /></article>}
       {turns.map((turn, i) => (
-        <article className="turn" key={i} ref={!draft && !failed && i === turns.length - 1 ? latest : undefined}>
+        <article className="turn" key={i} ref={questions.length === 0 && i === turns.length - 1 ? latest : undefined}>
           <h2 lang={lang(turn.ask)}>{turn.ask}</h2>
           {/* Beside the photo: below a long answer the button was hidden behind the typing bar on a phone */}
           {turn.photo && <div className="sent"><img className="sent-photo" src={turn.photo} alt="The photo you sent" /><WearLook turn={turn} /></div>}
@@ -49,22 +58,24 @@ export function Ask({ turns, draft, failed, opening, onAsk }: { turns: ShownTurn
           {turn.rails.map((rail) => <Rail key={rail.label} {...rail} />)}
         </article>
       ))}
-      {draft && (
-        <article className="turn" ref={latest}>
-          <h2 lang={lang(draft.ask)}>{draft.ask}</h2>
-          {draft.photo && <div className="sent"><img className="sent-photo" src={draft.photo} alt="The photo you sent" /></div>}
-          <p className="reply" role="status">{draft.labels ? `Going through the stores for ${list(draft.labels)}.` : draft.photo ? "Looking at your photo." : "Thinking about what works."}</p>
-          <EmptyRail />
+      {questions.map(({ id, request, state, labels, message, lostPhoto }, i) => (
+        <article className="turn" key={id} ref={i === questions.length - 1 ? latest : undefined}>
+          <h2 lang={lang(request.message)}>{request.message}</h2>
+          {request.photo && <div className="sent"><img className="sent-photo" src={request.photo} alt="The photo you sent" /></div>}
+          {state === "asking" ? (
+            <>
+              <p className="reply" role="status">{labels?.length ? `Going through the stores for ${list(labels)}.` : request.photo ? "Looking at your photo." : "Thinking about what works."}</p>
+              <EmptyRail />
+            </>
+          ) : (
+            <>
+              <p role="alert" className="problem">{message}</p>
+              {!lostPhoto && <button className="button" onClick={() => onAgain(id)}>{state === "waiting" ? "Try now" : "Send it again"}</button>}
+            </>
+          )}
         </article>
-      )}
-      {failed && (
-        <article className="turn" ref={latest}>
-          <h2 lang={lang(failed.request.message)}>{failed.request.message}</h2>
-          <p role="alert" className="problem">{failed.message}</p>
-          <button className="button" onClick={() => onAsk(failed.request)}>Send it again</button>
-        </article>
-      )}
-      <Composer busy={Boolean(draft) || opening} first={!started} onAsk={onAsk} box={box} photo={photo} problem={problem} onPhoto={attach} onDrop={() => setPhoto(undefined)} />
+      ))}
+      <Composer busy={busy} first={!started} onAsk={onAsk} box={box} photo={photo} problem={problem} onPhoto={attach} onDrop={() => setPhoto(undefined)} />
     </div>
   );
 }
@@ -78,7 +89,7 @@ function WearLook({ turn }: { turn: Turn }) {
 
 function Welcome({ onAsk, onPhoto }: { onAsk: (r: ChatRequest) => void; onPhoto: (file?: File) => void }) {
   const [ideas, setIdeas] = useState<Idea[] | null>(null);
-  const { ready, fit } = useMine();
+  const { ready, fit, keepFit } = useMine();
   const who = fit?.audience === "masculine" ? "masculine" : "feminine";
   // The looks from last time at once, today's when they arrive
   useEffect(() => {
@@ -93,6 +104,8 @@ function Welcome({ onAsk, onPhoto }: { onAsk: (r: ChatRequest) => void; onPhoto:
         <h1>What are you getting dressed for?</h1>
         <p className="lead">Add a photo of yourself and tell me your style. I'll go through real stores and bring back clothes that suit you.</p>
         <PhotoButton className="button main" onFiles={([file]) => onPhoto(file)}><Icon name="photo" />Add a photo of yourself</PhotoButton>
+        {/* Asked here, not only in My fit: a man who never opened that page was shown women's coats */}
+        <Choice legend="I shop for" value={fit?.audience} options={SHOP_FOR} onChange={(audience) => void keepFit({ ...fit, audience }).catch(() => {})} />
         <p className="quiet small-print">Vesta is an AI stylist. It looks at your photo once and doesn't keep it. Your chats, closet and numbers stay on this phone. No photo? Just type what you want.</p>
         {/Android/.test(navigator.userAgent) && !IN_APP && <a className="button" href="/vesta.apk" download="Vesta.apk">Install the Android app</a>}
         {IPHONE && !IN_APP && <p className="quiet small-print"><strong>Make it an app on your iPhone:</strong> in Safari tap Share (it may be behind the three dots), then Add to Home Screen, then Add.</p>}
@@ -113,7 +126,8 @@ interface ComposerProps {
   photo?: string; problem: string; onPhoto: (file?: File) => void; onDrop: () => void;
 }
 function Composer({ busy, first, onAsk, box, photo, problem, onPhoto, onDrop }: ComposerProps) {
-  const [text, setText] = useState("");
+  const [text, showText] = useState(typedBefore);
+  const setText = (next: string) => { showText(next); holdTyped(next); };
 
   useEffect(() => {
     const el = box.current!;

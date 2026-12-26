@@ -30,6 +30,8 @@ export interface Turn {
   seen?: string;
   /** That photo showed the shopper, so it can be used to try clothes on. */
   you?: boolean;
+  /** They asked to see an earlier answer's pieces again: how many answers back from the last one, 0 for the last. */
+  again?: number;
 }
 
 export interface ChatRequest {

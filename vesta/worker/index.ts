@@ -151,11 +151,11 @@ async function chat(request: Request, env: Env, owner: string, ctx: ExecutionCon
   const { fit, audience } = data.fitContext(profile);
 
   const run = async (onPlan?: (labels: string[]) => void) => {
-    const { reply, rails, by, seen, you } = await answer(env, {
+    const { reply, rails, by, seen, you, again } = await answer(env, {
       message: input.message, photo, past: mine ? mine.past : pastFrom(before, input.history), fit, audience, closet, onPlan,
       used: new Set(mine ? mine.used : before.flatMap((t) => t.rails.flatMap((r) => r.items.filter((i) => !i.owned).map((i) => i.id)))),
     });
-    const turn: Turn = { ask: input.message, reply, rails, ...(seen ? { seen } : {}), ...(you ? { you } : {}) };
+    const turn: Turn = { ask: input.message, reply, rails, ...(seen ? { seen } : {}), ...(you ? { you } : {}), ...(again === undefined ? {} : { again }) };
     const chatId = input.history || mine ? "" : await data.addTurn(env.DB, owner, turns ? input.chatId : undefined, before, turn);
     return { ...turn, chatId, by };
   };

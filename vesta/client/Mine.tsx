@@ -14,7 +14,7 @@ interface SavedItem { item: Item; at: number }
 
 interface Mine {
   ready: boolean;
-  chats: Chat[]; keepChat: (chat: Chat) => void; dropChat: (id: string) => void;
+  chats: Chat[]; turnsOf: (id?: string) => Turn[]; addTurn: (id: string, title: string, turn: Turn) => void; dropChat: (id: string) => void;
   saved: Item[]; isSaved: (id: string) => boolean; toggleSaved: (item: Item) => void;
   closet: Item[]; addPiece: (photo: Blob, name: string) => Promise<string>; renamePiece: (id: string, name: string) => void; dropPiece: (id: string) => void; pieceFile: (id: string) => Blob | undefined;
   fit: BodyProfileInput | null; keepFit: (fit: BodyProfileInput) => Promise<void>;
@@ -50,7 +50,10 @@ async function moveIn(): Promise<boolean> {
 
 export function MineProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
-  const [chats, setChats] = useState<Chat[]>([]);
+  const [chats, showChats] = useState<Chat[]>([]);
+  /** The chats as they are now: an answer can arrive when other chats have come and gone since it was asked. */
+  const shelf = useRef<Chat[]>([]);
+  const setChats = (next: Chat[]) => showChats((shelf.current = next));
   const [saved, setSaved] = useState<SavedItem[]>([]);
   const [pieces, setPieces] = useState<Piece[]>([]);
   const [fit, setFit] = useState<BodyProfileInput | null>(null);
@@ -83,12 +86,15 @@ export function MineProvider({ children }: { children: ReactNode }) {
   const mine = useMemo<Mine>(() => ({
     ready, problem, fit,
     chats,
-    keepChat: (chat) => {
-      const next = newest([chat, ...chats.filter((c) => c.id !== chat.id)]);
+    turnsOf: (id) => shelf.current.find((c) => c.id === id)?.turns ?? [],
+    addTurn: (id, title, turn) => {
+      const old = shelf.current.find((c) => c.id === id);
+      const chat: Chat = { id, title: old?.title ?? title, turns: [...(old?.turns ?? []), turn].slice(-40), updatedAt: Date.now() };
+      const next = newest([chat, ...shelf.current.filter((c) => c.id !== id)]);
       setChats(next.slice(0, MAX_CHATS));
       void keep(Promise.all([store.put("chats", chat.id, chat), ...next.slice(MAX_CHATS).map((c) => store.drop("chats", c.id))]));
     },
-    dropChat: (id) => { setChats((old) => old.filter((c) => c.id !== id)); void keep(store.drop("chats", id)); },
+    dropChat: (id) => { setChats(shelf.current.filter((c) => c.id !== id)); void keep(store.drop("chats", id)); },
     saved: saved.map((s) => s.item),
     isSaved: (id) => saved.some((s) => s.item.id === id),
     toggleSaved: (item) => {

@@ -1114,3 +1114,40 @@ test("and when the other words find nothing either, it is said to be missing, on
   expect(data.rails.map((r: any) => r.label)).not.toContain("Cap");
   expect(String(aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0].input.messages[1].content)).toMatch(/Not found in the stores: Cap\n/);
 });
+
+// ---------- a day of stupid questions (2026-12-26), each of these came back wrong on the live site ----------
+
+test("fakes are left out: a famous name at a price it can't have", async () => {
+  const cents = (dollars: number) => (p: any) => ({ ...p, price_range: undefined, variants: p.variants.map((v: any) => ({ ...v, price: { amount: dollars * 100, currency: "USD" } })) });
+  const goods: [string, number][] = [["Rolex Submariner Black Dial", 280], ["RLX Submariner Date", 177], ["Rolex Submariner 41mm", 17000], ["Classical Gucci GG Buckle Leather Belt", 25], ["Gucci Leather Belt", 420], ["Louis Vuitton Style Tote Replica", 900], ["Coach Leather Belt", 25]];
+  const store = () => ({ ...RECORDED.jackets, result: { ...RECORDED.jackets.result, structuredContent: { ...RECORDED.jackets.result.structuredContent, products: goods.map(([title, dollars], i) => { const p = RECORDED.jackets.result.structuredContent.products[0]; return { ...cents(dollars)(p), id: `${p.id}${i}`, title, variants: cents(dollars)(p).variants.map((v: any) => ({ ...v, title })) }; }) } } });
+  const { browser, aiCalls } = await server({ ai: good(), store });
+  await (await browser()).say("a watch");
+  const names = offered(aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0]).join();
+  for (const real of ["Rolex Submariner 41mm", "Gucci Leather Belt", "Coach"]) expect(names).toContain(real);
+  for (const fake of ["Black Dial", "RLX", "GG Buckle", "Replica"]) expect(names).not.toContain(fake);
+});
+test("nothing at that price: the cheapest there are, and she says so", async () => {
+  const { browser, storeCalls, aiCalls } = await server({ ai: good({ plan: { searches: [{ label: "Shoes", query: "shoes", looks: "shoes" }], max_price_usd: 1 } }), store: (c: any) => (c.filters?.price ? { ...RECORDED.jackets, result: { ...RECORDED.jackets.result, structuredContent: { products: [] } } } : byQuery(c)) });
+  const { data } = await (await browser()).say("shoes under $1");
+  const prices = data.rails.flatMap((r: any) => r.items.map((i: any) => i.priceCents));
+  expect(prices.length).toBeGreaterThan(0);
+  expect(storeCalls.at(-1).filters.price).toBeUndefined();
+  const pick = String(aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0].input.messages[1].content);
+  expect(pick).toMatch(/nothing costs that little/i);
+  const listed = offered(aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0]).map((l: string) => Number(/\$([\d.]+)/.exec(l)?.[1]));
+  expect(listed).toEqual([...listed].sort((a, b) => a - b));
+});
+test("'show me the first ones again' brings the very same ones, without searching", async () => {
+  const { browser, storeCalls } = await server({ ai: good({ plan: { searches: [], show_again: 1, reply: "Here they are again." } }) });
+  const past = [{ ask: "boots", reply: "Boots.", shown: ["Boot A", "Boot B"] }, { ask: "in black", reply: "Black ones.", shown: ["Boot C"] }];
+  const { data } = await (await browser()).say("the first ones again", { mine: { past, used: [], fit: null, closet: [] } });
+  expect(data.again).toBe(1); // steps back from the last answer
+  expect(data.rails).toEqual([]);
+  expect(storeCalls).toHaveLength(0);
+});
+test("the number of an item on Vesta's own list never gets into the answer", async () => {
+  const { browser } = await server({ ai: (call) => (isEyes(call) ? sees(() => 0.95, call.input) : isPlan(call) ? says(plan()) : says({ picks: [1, 2, 3], reply: "The leather is soft. Item 3 is the exact model. Take the brown one." })) });
+  const { data } = await (await browser()).say("a jacket");
+  expect(data.reply).toBe("The leather is soft. Take the brown one.");
+});

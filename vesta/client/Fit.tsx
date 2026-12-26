@@ -5,6 +5,7 @@ import type { Rail as RailData } from "../shared/types";
 import { fitView } from "../worker/fit";
 import { api, Offline } from "./api";
 import { useMine } from "./Mine";
+import { Choice, SHOP_FOR } from "./Choice";
 import { PhotoButton } from "./PhotoButton";
 import { EmptyRail, Rail } from "./Rail";
 
@@ -38,20 +39,11 @@ function Tape({ tape, unit, value, onChange }: { tape: (typeof TAPES)[number]; u
     <div className="tape">
       <label htmlFor={tape.key}>{tape.label} <span className="quiet">{tape.how}</span></label>
       <span className="tape-number">
-        <input id={tape.key} inputMode="decimal" value={text} placeholder="?" onFocus={() => (typing.current = true)} onBlur={() => { typing.current = false; }} onChange={(e) => type(e.target.value)} />
+        <input id={tape.key} inputMode="decimal" value={text} placeholder="?" onFocus={() => (typing.current = true)} onBlur={() => { typing.current = false; setText(value === undefined ? "" : shown(value, unit)); }} onChange={(e) => type(e.target.value)} />
         {unit}{tape.key === "height" && unit === "in" && value ? ` (${feet(value)})` : ""}
       </span>
       <input type="range" aria-label={`${tape.label}, tape`} aria-valuetext={value === undefined ? "not set" : `${shown(value, unit)} ${unit}`} className={value === undefined ? "unset" : ""} min={tape.min} max={tape.max} step={unit === "cm" ? 1 : IN / 2} value={value ?? tape.start} onChange={(e) => { typing.current = false; onChange(+e.target.value); }} />
     </div>
-  );
-}
-
-function Choice<T extends string>({ legend, value, options, onChange }: { legend: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
-  return (
-    <fieldset className="choice">
-      <legend>{legend}</legend>
-      {options.map(([v, label]) => <label key={v}><input type="radio" name={legend} checked={value === v} onChange={() => onChange(v)} /><span>{label}</span></label>)}
-    </fieldset>
   );
 }
 
@@ -92,7 +84,10 @@ export function Fit() {
     };
     try {
       const checked = bodyProfileInputSchema.safeParse(profile);
-      if (!checked.success) throw new Error("Those numbers don't look right. Check them against the tape.");
+      if (!checked.success) {
+        const wrong = TAPES.filter(({ key }) => checked.error.issues.some((i) => i.path.includes(key === "height" ? "heightCm" : key))).map((t) => t.label.toLowerCase());
+        throw new Error(wrong.length ? `Check ${wrong.join(" and ")}: that can't be right.` : "Those numbers don't look right. Check them against the tape.");
+      }
       await mine.keepFit(checked.data);
       setNote("");
       requestAnimationFrame(() => result.current?.scrollIntoView({ block: "start" }));
@@ -137,7 +132,7 @@ export function Fit() {
       <h1>My fit</h1>
       <p className="lead">Give me your numbers once. I'll pick cuts that work on you, here and every time you ask.</p>
       <form onSubmit={(e) => { e.preventDefault(); void save(); }}>
-        <Choice legend="I shop for" value={audience} options={[["feminine", "Women's"], ["masculine", "Men's"], ["any", "Both"]]} onChange={setAudience} />
+        <Choice legend="I shop for" value={audience} options={SHOP_FOR} onChange={setAudience} />
         <Choice legend="Measure in" value={unit} options={[["cm", "Centimetres"], ["in", "Inches"]]} onChange={setUnit} />
         <Tape tape={TAPES[0]} unit={unit} value={numbers.height} onChange={(height) => setNumbers({ ...numbers, height })} />
 
@@ -161,7 +156,7 @@ export function Fit() {
         <button className="button main" disabled={saving}>{saving ? "Saving" : "Save my fit"}</button>
       </form>
 
-      {saved && (
+      {saved && Boolean(mine.fit?.shape || mine.fit?.heightCm || Object.keys(mine.fit?.measurements ?? {}).length) && (
         <section className="result" ref={result}>
           <h2>{saved.shapeLabel ?? "Add bust or chest, waist and hips to see your shape"}</h2>
           {saved.shapeSummary && <p className="lead">{saved.shapeSummary}</p>}

@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, Route, Switch, useLocation } from "wouter";
-import type { ChatRequest } from "../shared/types";
+import type { ChatRequest, Turn } from "../shared/types";
 import { chat, lang, Offline } from "./api";
 import { rememberMe } from "./TryOn";
-import { Ask, type Draft, type ShownTurn } from "./Ask";
+import { Ask, type Sent, type ShownTurn } from "./Ask";
 import { Closet } from "./Closet";
 import { Fit } from "./Fit";
 import { Icon } from "./icons";
@@ -11,6 +11,7 @@ import { SheetHost } from "./Rail";
 import { Saved } from "./Saved";
 import { luggage, MineProvider, useMine } from "./Mine";
 import { OfflineNote } from "./online";
+import * as store from "./store";
 
 const PAGES = [
   { path: "/", label: "Ask", icon: "ask" },
@@ -24,83 +25,129 @@ const KEPT = "vesta-chat";
 const kept = () => { try { return sessionStorage.getItem(KEPT) ?? undefined; } catch { return undefined; } };
 const keep = (id?: string) => { try { id ? sessionStorage.setItem(KEPT, id) : sessionStorage.removeItem(KEPT); } catch { /* private mode: then it is not kept */ } };
 
+/** A question on its way: being answered, waiting for a connection, or not answered. More than one can wait, also in different chats. */
+interface Question extends Sent { chatId: string; at: number; tries: number }
+const OUTBOX = "outbox", TRIES = 5, STALE_MS = 12 * 3600_000;
+const WAITING = "No connection. I'll send this by itself as soon as you're back.";
+
 export const App = () => <MineProvider><Vesta /></MineProvider>;
 
 function Vesta() {
   const mine = useMine();
   const { chats } = mine;
   const [path, go] = useLocation();
-  const [turns, setTurns] = useState<ShownTurn[]>([]);
   const [chatId, setChatId] = useState(kept);
   const [opening, setOpening] = useState(Boolean(chatId));
-  const [draft, setDraft] = useState<Draft | null>(null);
-  const [failed, setFailed] = useState<{ request: ChatRequest; message: string; waiting: boolean } | null>(null);
+  const [questions, setQuestions] = useState<Question[]>([]);
+  /** Photos sent with a question: on this screen until the page closes, never in the kept chat. */
+  const photos = useRef(new Map<Turn, string>());
   const past = useRef<HTMLDialogElement>(null);
-  const run = useRef(0);
+  // What is true now, for answers that arrive long after the render that asked
+  const now = useRef({ mine, chatId, questions });
+  now.current.mine = mine;
+  now.current.chatId = chatId;
 
   useEffect(() => keep(chatId), [chatId]);
-  // Once, when what is on the phone has been read: the chat that was open when the page went away
+  const change = (next: (old: Question[]) => Question[]) => {
+    const list = (now.current.questions = next(now.current.questions));
+    setQuestions(list);
+    // A phone closes apps as it likes. What waits is kept with its photo until it is sent; what is being answered without
+    const outbox = list.filter((q) => q.state !== "failed").map((q) => (q.state === "waiting" || !q.request.photo ? q : { ...q, request: { ...q.request, photo: undefined }, lostPhoto: true }));
+    void (outbox.length ? store.put("notes", OUTBOX, outbox) : store.drop("notes", OUTBOX)).catch(() => {});
+  };
+  const set = (id: string, part: Partial<Question>) => change((all) => all.map((q) => (q.id === id ? { ...q, ...part } : q)));
+
+  /** Sends one question; false when there is no connection. Its answer goes into its own chat, whatever is open by then. */
+  const send = async ({ id, chatId, request, tries }: Question): Promise<boolean> => {
+    set(id, { state: "asking", labels: undefined, message: undefined });
+    const before = now.current.mine.turnsOf(chatId);
+    try {
+      const done = await chat({ ...request, mine: luggage(before, now.current.mine) }, (labels) => set(id, { labels }));
+      if (!now.current.questions.some((q) => q.id === id)) return true; // its chat was deleted meanwhile
+      // "The first ones again": they are on the phone, the server has kept nothing
+      const { again, ...turn } = done;
+      const answered: Turn = again === undefined ? turn : { ...turn, rails: before[before.length - 1 - again]?.rails ?? [] };
+      if (request.photo) photos.current.set(answered, request.photo);
+      now.current.mine.addTurn(chatId, request.message.slice(0, 80), answered);
+      if (done.you && request.photo) rememberMe(request.photo);
+      change((all) => all.filter((q) => q.id !== id));
+      return true;
+    } catch (e) {
+      const offline = e instanceof Offline;
+      // Online, and still no answer time after time: then it is the question, and asking for ever only costs money
+      const enough = offline && navigator.onLine && tries + 1 >= TRIES;
+      set(id, offline && !enough ? { state: "waiting", message: WAITING, tries: navigator.onLine ? tries + 1 : tries } : { state: "failed", message: enough ? "This one doesn't get through. Try again, or ask it in other words." : (e as Error).message });
+      return !offline;
+    }
+  };
+  const flushing = useRef(false);
+  const flush = async () => {
+    if (flushing.current) return;
+    flushing.current = true;
+    for (let next; (next = now.current.questions.find((q) => q.state === "waiting")); ) if (!(await send(next))) break;
+    flushing.current = false;
+  };
+
+  // Once, when what is on the phone has been read: the chat that was open, and the questions that never got their answer
   useEffect(() => {
-    if (!mine.ready || !opening) return;
-    const chat = chats.find((c) => c.id === chatId);
-    if (chat) setTurns(chat.turns);
-    else setChatId(undefined);
-    setOpening(false);
-  }, [mine.ready, opening]);
+    if (!mine.ready) return;
+    void store.get<Question[]>("notes", OUTBOX).catch(() => undefined).then((old = []) => {
+      if (old.length) change((all) => [...old.map((q): Question => (Date.now() - q.at > STALE_MS || q.lostPhoto ? { ...q, state: "failed", message: q.lostPhoto ? "The app was closed before the answer came. Add your photo again." : "This one never got its answer." } : { ...q, state: "waiting", message: WAITING })), ...all]);
+      const known = (id?: string) => now.current.mine.turnsOf(id).length > 0 || now.current.questions.some((q) => q.chatId === id);
+      if (!known(now.current.chatId)) setChatId(old[old.length - 1]?.chatId);
+      setOpening(false);
+      void flush();
+    });
+  }, [mine.ready]);
+  // A question asked in the tunnel goes out at the next station
+  const waiting = questions.some((q) => q.state === "waiting");
+  useEffect(() => {
+    if (!waiting) return;
+    const again = () => void flush();
+    addEventListener("online", again);
+    // The phone can think it is online the whole time; then only trying tells. The sign-in page of a train's wifi answers too, but not this
+    const timer = setInterval(() => navigator.onLine && void fetch("/api/health", { cache: "no-store" }).then((r) => r.json() as Promise<{ status?: string }>).then((h) => h.status === "ok" && again(), () => {}), 8000);
+    return () => { removeEventListener("online", again); clearInterval(timer); };
+  }, [waiting]);
 
   const ask = async (request: ChatRequest) => {
-    const now = ++run.current;
     go("/");
-    setFailed(null);
-    setDraft({ ask: request.message, photo: request.photo });
-    try {
-      const done = await chat({ ...request, mine: luggage(turns, mine) }, (labels) => now === run.current && setDraft((d) => d && { ...d, labels }));
-      // Kept even when another chat was opened meanwhile; the photo is not part of it
-      const before = turns.map(({ photo: _photo, ...turn }) => turn);
-      const id = (now === run.current && chatId) || (turns.length && chatId) || crypto.randomUUID();
-      const known = chats.find((c) => c.id === id);
-      mine.keepChat({ id, title: known?.title ?? request.message.slice(0, 80), turns: [...before, done].slice(-40), updatedAt: Date.now() });
-      if (now !== run.current) return;
-      setTurns([...turns, { ...done, photo: request.photo }]);
-      if (done.you && request.photo) rememberMe(request.photo);
-      setChatId(id);
-    } catch (e) {
-      const waiting = e instanceof Offline;
-      if (now === run.current) setFailed({ request, waiting, message: waiting ? "No connection. I'll send this by itself as soon as you're back." : (e as Error).message });
-    }
-    if (now === run.current) setDraft(null);
+    const id = chatId ?? crypto.randomUUID();
+    const question: Question = { id: crypto.randomUUID(), chatId: id, request, state: "asking", at: Date.now(), tries: 0 };
+    const queue = now.current.questions.some((q) => q.chatId === id && q.state === "waiting");
+    setChatId(id);
+    // Something is waiting in this chat already: it goes first, so the answers come in the order of the questions
+    change((all) => [...all.filter((q) => q.chatId !== id || q.state !== "failed"), queue ? { ...question, state: "waiting", message: WAITING } : question]);
+    if (queue) await flush();
+    else if (await send(question)) void flush();
   };
-  // A question asked in the tunnel goes out at the next station
-  const again = useRef(ask);
-  again.current = ask;
-  useEffect(() => {
-    if (!failed?.waiting) return;
-    const send = () => void again.current(failed.request);
-    addEventListener("online", send);
-    // The phone can think it is online the whole time; then only trying tells
-    const timer = setInterval(() => navigator.onLine && void fetch("/api/health", { cache: "no-store" }).then((r) => r.ok && send(), () => {}), 8000);
-    return () => { removeEventListener("online", send); clearInterval(timer); };
-  }, [failed]);
+  const again = (id: string) => {
+    const q = now.current.questions.find((x) => x.id === id);
+    if (q) void send({ ...q, tries: 0 }).then((through) => { if (through) void flush(); });
+  };
 
   const open = (id?: string) => {
-    run.current++;
     past.current?.close();
     go("/");
-    setDraft(null);
-    setFailed(null);
     setOpening(false);
     setChatId(id);
-    setTurns(chats.find((c) => c.id === id)?.turns ?? []);
   };
   const remove = (id: string) => {
     if (id === chatId) open();
+    change((all) => all.filter((q) => q.chatId !== id));
     mine.dropChat(id);
   };
 
+  const turns: ShownTurn[] = (chats.find((c) => c.id === chatId)?.turns ?? []).map((turn) => (photos.current.has(turn) ? { ...turn, photo: photos.current.get(turn) } : turn));
+  const here = questions.filter((q) => q.chatId === chatId);
+  const busy = opening || here.some((q) => q.state === "asking");
+  const unanswered = questions.filter((q, i) => !chats.some((c) => c.id === q.chatId) && questions.findIndex((x) => x.chatId === q.chatId) === i).map((q) => ({ id: q.chatId, title: q.request.message.slice(0, 80) }));
+  const listed = [...unanswered.reverse(), ...chats];
+
   const pastChats = (
     <ul className="past">
-      {chats.length === 0 && <li className="quiet">Your chats will be here.</li>}
-      {chats.map((c) => (
+      {listed.length === 0 && <li className="quiet">Your chats will be here.</li>}
+      {listed.map((c) => (
         <li key={c.id} aria-current={c.id === chatId || undefined}>
           <button lang={lang(c.title)} onClick={() => open(c.id)}>{c.title}</button>
           <button className="past-drop" aria-label={`Delete chat: ${c.title}`} onClick={() => remove(c.id)}><Icon name="close" /></button>
@@ -125,7 +172,7 @@ function Vesta() {
               {pastChats}
             </div>
             <div className="top-actions">
-              {turns.length > 0 && <button className="button small" onClick={() => open()}>New chat</button>}
+              {(turns.length > 0 || here.length > 0) && <button className="button small" onClick={() => open()}>New chat</button>}
               <button className="round" aria-label="Past chats" onClick={() => past.current!.showModal()}><Icon name="past" /></button>
             </div>
           </header>
@@ -133,9 +180,9 @@ function Vesta() {
             <OfflineNote />
             <Switch>
               <Route path="/fit"><Fit /></Route>
-              <Route path="/closet"><Closet onAsk={ask} busy={Boolean(draft) || opening} /></Route>
+              <Route path="/closet"><Closet onAsk={ask} busy={busy} /></Route>
               <Route path="/saved"><Saved /></Route>
-              <Route><Ask turns={turns} draft={draft} failed={failed} opening={opening} onAsk={ask} /></Route>
+              <Route><Ask turns={turns} questions={here} opening={opening} busy={busy} onAsk={ask} onAgain={again} /></Route>
             </Switch>
           </main>
         </div>

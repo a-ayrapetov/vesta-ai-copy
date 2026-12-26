@@ -19,12 +19,14 @@ async function send(method: string, path: string, body?: unknown, accept = "appl
   throw new Error(message || "Something broke. Try again.");
 }
 
-export const api = async <T,>(method: string, path: string, body?: unknown): Promise<T> => (await send(method, path, body)).json();
+/** The sign-in page of a hotel's or a train's wifi answers everything with a page of its own. That is no connection. */
+export const api = async <T,>(method: string, path: string, body?: unknown): Promise<T> => (await send(method, path, body)).json().catch(() => { throw new Offline(); }) as Promise<T>;
 
 /** The shopper's photo, dressed in these pieces. The caller frees the address when done. */
 export async function wear(photo: string, items: Item[], signal?: AbortSignal): Promise<{ address: string; picture: Blob; note: string }> {
   const res = await send("POST", "tryon", { photo, garments: items.map((i) => ({ name: i.name, image: i.image })) }, "image/*", signal);
-  const blob = await res.blob();
+  const blob = await res.blob().catch(() => { throw new Offline(); });
+  if (!blob.type.startsWith("image/")) throw new Offline();
   return { address: URL.createObjectURL(blob), picture: blob, note: res.headers.get("x-vesta-note") ?? "" };
 }
 
@@ -39,11 +41,12 @@ export async function chat(request: Omit<ChatRequest, "chatId"> & { mine: object
     const lines = waiting.split("\n");
     waiting = lines.pop()!;
     for (const line of lines.filter(Boolean)) {
-      const event: ChatEvent = JSON.parse(line);
+      let event: ChatEvent;
+      try { event = JSON.parse(line); } catch { throw new Offline(); }
       if (event.step === "looking") onLooking(event.labels);
       else if (event.step === "done") {
-        const { ask, reply, rails, seen, you } = event;
-        return { ask, reply, rails, ...(seen ? { seen } : {}), ...(you ? { you } : {}) };
+        const { ask, reply, rails, seen, you, again } = event;
+        return { ask, reply, rails, ...(seen ? { seen } : {}), ...(you ? { you } : {}), ...(again === undefined ? {} : { again }) };
       }
       else throw new Error(event.message);
     }

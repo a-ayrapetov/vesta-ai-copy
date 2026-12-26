@@ -10,6 +10,17 @@ const WAR = /\b(ww ?2|wwii|world war (?:2|ii|two)|193[3-9]|194[0-5])\b/i, GERMAN
 /** Wishes close enough to such goods that the photos are looked at too. */
 export const NEAR_HATE = /\b(nazi\w*|ss|hate symbols?|german\w*|deutsche?\w*|wehrmacht|reich\w*|ww ?2|wwii|world war|third reich|axis|skinheads?)\b/i;
 
+/** What the real thing costs at the very least, second hand too, in cents. Below it a store is selling a copy. */
+const FLOORS: [RegExp, number][] = [
+  [/\b(rolex|rlx|patek philippe|audemars|richard mille|hublot)\b/i, 100_000],
+  [/\b(cartier|breitling|omega (?:speedmaster|seamaster))\b/i, 50_000],
+  [/\b(louis vuitton|chanel|herm[eè]s|goyard)\b|\bLV\b/i, 12_000],
+  [/\b(gucci|prada|dior|balenciaga|fendi|bottega veneta|saint laurent|ysl|moncler|canada goose|givenchy|loewe|versace|burberry)\b/i, 6_000],
+];
+const COPY = /\b(replicas?|dupes?|knock[- ]?offs?|inspired|style|1:1|aaa\+*|super clone|mirror quality)\b/i;
+/** A Rolex for $280 came up on 2026-12-26. Fakes are never shown. */
+export const isFake = (title: string, cents: number) => FLOORS.some(([brand, least]) => brand.test(title) && (cents < least || COPY.test(title)));
+
 export type Audience = "feminine" | "masculine" | "any";
 
 export type Garment = "top" | "bottom" | "dress" | "shoes" | "bag" | "accessory" | "outerwear" | "unknown";

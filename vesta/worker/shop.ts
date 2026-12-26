@@ -4,7 +4,7 @@
  * Without a login it returns ten items a page and two pages at most, and it is rate
  * limited; before a big launch, get a Catalog API key in Shopify's Dev Dashboard.
  */
-import { isHate } from "./words";
+import { isFake, isHate } from "./words";
 import type { Item } from "../shared/types";
 import type { Audience } from "./words";
 
@@ -52,7 +52,7 @@ export function toItem(product: any, currency = "USD"): Item | null {
   // Listings in another currency are dropped, so every price on the page compares
   if (!url || !images[0] || !Number.isInteger(price?.amount) || price.amount <= 0 || price.currency !== currency) return null;
   const name = plain(product.title);
-  if (!name || isHate(String(product.title))) return null;
+  if (!name || isHate(String(product.title)) || isFake(String(product.title), price.amount)) return null;
   const rating = product.rating ?? variant.rating;
   const sizes = (product.options ?? []).find((o: any) => /size/i.test(o?.name ?? ""))?.values ?? [];
   return {

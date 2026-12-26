@@ -42,7 +42,7 @@ export function Closet({ onAsk, busy }: { onAsk: (r: ChatRequest) => void; busy:
           {mine.closet.map((piece) => (
             <Card key={piece.id} item={piece}>
               {/* The key: a name that arrives later has to show up in the box */}
-              <input key={piece.name} className="piece-name" aria-label="Name of this piece" defaultValue={piece.name} lang={lang(piece.name)} maxLength={80} onBlur={(e) => { const name = e.target.value.trim(); if (name && name !== piece.name) mine.renamePiece(piece.id, name); }} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
+              <input key={piece.name} className="piece-name" aria-label="Name of this piece" defaultValue={piece.name} lang={lang(piece.name)} maxLength={80} onBlur={(e) => { const name = e.target.value.trim(); if (name && name !== piece.name) mine.renamePiece(piece.id, name); else e.target.value = piece.name; }} onKeyDown={(e) => e.key === "Enter" && e.currentTarget.blur()} />
               <button className="button small" disabled={busy} onClick={() => void ask(piece)}>What goes with it?</button>
               <button className="link" onClick={() => mine.dropPiece(piece.id)}>Remove<span className="unseen"> {piece.name}</span></button>
             </Card>
