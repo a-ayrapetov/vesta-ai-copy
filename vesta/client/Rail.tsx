@@ -1,4 +1,4 @@
-import { createContext, useContext, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import type { Item, Rail as RailData } from "../shared/types";
 import { lang, money, photoAt } from "./api";
 import { Hook, Icon } from "./icons";
@@ -14,6 +14,12 @@ export const useWear = () => useContext(Wear);
 export function SheetHost({ children }: { children: ReactNode }) {
   const [item, setItem] = useState<Item | null>(null);
   const [look, setLook] = useState<Item[] | null>(null);
+  // Swiping back on an iPhone turns the page underneath; the sheet on top has to go with it. On Android, Back closes the sheet by itself
+  useEffect(() => {
+    const close = () => document.querySelectorAll<HTMLDialogElement>("dialog[open]").forEach((d) => d.close());
+    addEventListener("popstate", close);
+    return () => removeEventListener("popstate", close);
+  }, []);
   return (
     <Open.Provider value={setItem}>
       <Wear.Provider value={setLook}>
