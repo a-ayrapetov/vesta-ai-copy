@@ -23,6 +23,12 @@ Every text, vision and image call now reserves money first. The D1 counter inclu
 
 For an existing installation keep the local site key out of the deployment directory. Confirm the exact database and bucket, both remote secret names, migration status and rollback version before releasing. Verify that the authenticated cookie opens the protected homepage after release. A successful public health response alone proves no access rights.
 
+### Testing the private website
+
+Use the clean homepage and enter the existing password if prompted. The typed password now travels in a POST body. Original one-tap links still contain the password. Never publish them. The shared credential has no renewal clock. A browser may still forget the session, particularly after clearing site data. Keep the same browser for local saved items.
+
+In Ask, use **Search stores directly without AI** for a text-only catalog search. The send arrow and Enter still ask the stylist. Store searches send only the typed words, with no photo, profile or conversation. They require a connection. After an interruption use **Search again**. An unsuccessful search never turns into a stylist request. The catalog currently requests United States results in English and US dollars. Check shipping, stock and prices with the seller.
+
 ## 1. What this is
 
 Vesta is a fashion app by Anisa, Arkadiy's friend. She built a first version (Express, Postgres, Docker, Python, an Anthropic key, 12 demo products). At her request Arkadiy had it rebuilt. Her original is `AnisaAl/vesta-ai-copy`, branch `main`: untouched, stays untouched.
@@ -168,6 +174,7 @@ All under `/api`, all behind the lock except `health`. Switch in `worker/index.t
 |---|---|
 | `GET health` | Open. Status and build time |
 | `POST chat` | Section 7. Limited to 20 a minute per visitor (429) |
+| `POST search {message}` | Text-only store search. Returns a single done event. No AI, server history or automatic replay through chat. Shares the site lock and uses a separate search rate limit. |
 | `POST tryon` | Section 8. Returns the picture bytes |
 | `POST similar {gid, fit}` | "More like this" by the stores' own picture search |
 | `GET ideas?for=masculine\|feminine` | Looks for the first screen, cached |

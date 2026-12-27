@@ -17,7 +17,7 @@ def t(name,c,extra=''):
 def part(name,f):
     c=b.new_context(viewport={'width':384,'height':740},device_scale_factor=2,is_mobile=True,has_touch=True,user_agent=UA); p=c.new_page(); errs=[]
     p.set_default_timeout(9000); p.on('pageerror',lambda e: errs.append(str(e)[:250]))
-    p.goto(B); p.wait_for_selector('.welcome'); p.wait_for_timeout(700)
+    p.goto(B,timeout=30000); p.wait_for_selector('.welcome',timeout=30000); p.wait_for_timeout(700)
     print('--',name)
     try: f(p,c)
     except Exception as e: t(name+': the script got stuck',False,str(e)[:400]); p.screenshot(path=f'shots/S_{name[:12].replace(" ","_")}.png')
@@ -32,6 +32,27 @@ def sent(): return [x for x in g('/_log') if x.startswith('POST chat')]
 
 def nothing(p,c):
     n=len(sent()); t('empty: Send is off',p.locator('button.go').is_disabled()); p.fill('textarea','    \n  '); t('only spaces: Send is off',p.locator('button.go').is_disabled()); p.press('textarea','Enter'); p.wait_for_timeout(300); t('nothing was sent',len(sent())==n)
+def search(p,c):
+    direct=p.get_by_role('button',name='Search stores directly without AI')
+    if not direct.count(): return t('store search is available in the composer',False)
+    t('no empty store search',direct.is_disabled())
+    p.set_input_files('.composer input >> nth=0','man_full.jpg'); p.wait_for_selector('.attached')
+    t('photos are never offered to stores',not direct.is_visible())
+    p.click('[aria-label="Remove photo"]'); ask(p,'earlier question')
+    n=len(g('/_log')); p.fill('textarea','  blue boots  '); p.screenshot(path='shots/S_search.png'); direct.click()
+    p.wait_for_selector('.turn:last-of-type .card-open')
+    calls=lambda:[x for x in g('/_log')[n:] if x.startswith('POST ')]
+    t('store gets only the typed words, no chat or profile',calls()==['POST search {"message":"blue boots"}'],calls())
+    t('results appear in this chat',turns(p)==2 and 'Store results.' in p.inner_text('.ask'))
+    c.set_offline(True); p.fill('textarea','linen shirt'); direct.click(); p.wait_for_selector('.turn .problem')
+    t('offline search offers a manual retry',p.get_by_role('button',name='Search again').is_visible())
+    c.set_offline(False); p.get_by_role('button',name='Search again').click(); p.wait_for_selector('.turn:last-of-type .card-open')
+    t('retry still goes straight to stores',calls()==['POST search {"message":"blue boots"}','POST search {"message":"linen shirt"}'],calls())
+    c.set_offline(True); p.fill('textarea','do not replay'); direct.click(); p.wait_for_selector('.turn .problem')
+    c.set_offline(False); p.reload(); p.wait_for_selector('.turn .card-open'); p.wait_for_timeout(500)
+    t('reconnecting and reopening never turn a search into a paid question',len(calls())==2,calls())
+    ask(p,'what goes with these?')
+    t('Send still asks the stylist',len(calls())==3 and calls()[-1].startswith('POST chat '))
 def double(p,c):
     n=len(sent()); p.fill('textarea','slow double tap'); p.locator('button.go').dblclick(); p.wait_for_timeout(300); p.press('textarea','Enter'); p.wait_for_function("!document.querySelector('.turn [role=status]')"); t('double tap sends once',len(sent())==n+1); t('one turn',turns(p)==1); t('one chat',len(titles(p))==1)
 def triple(p,c):
@@ -133,6 +154,6 @@ def nostore(p,c):
 with sync_playwright() as pw:
     IP=os.environ.get('IPHONE'); b=(pw.webkit if IP else pw.chromium).launch(**({'proxy':{'server':os.environ['HTTPS_PROXY'],'bypass':'localhost'}} if os.environ.get('HTTPS_PROXY') else {}))
     only=sys.argv[1:]
-    for f in(endless,left,closed,nothing,double,triple,back,top,looks,fitsave,names,long,code,typed,switch,overtaken,errors,tunnel,tunnel_closed,files,sheet,tryon,closet,fit,small,history,swipe,many,twotabs,nostore):
+    for f in(endless,left,closed,nothing,search,double,triple,back,top,looks,fitsave,names,long,code,typed,switch,overtaken,errors,tunnel,tunnel_closed,files,sheet,tryon,closet,fit,small,history,swipe,many,twotabs,nostore):
         if not only or f.__name__ in only: part(f.__name__,f)
 print('\nFAILED:',bad or 'nothing')

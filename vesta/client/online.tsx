@@ -13,5 +13,5 @@ export function useOnline(): boolean {
 }
 
 export function OfflineNote() {
-  return useOnline() ? null : <p className="offline" role="status"><strong>Offline.</strong> New questions wait until you're back.</p>;
+  return useOnline() ? null : <p className="offline" role="status"><strong>Offline.</strong> Stylist questions wait until you're back. Store search needs a connection.</p>;
 }

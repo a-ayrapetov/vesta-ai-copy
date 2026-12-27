@@ -33,6 +33,15 @@ export async function wear(photo: string, items: Item[], signal?: AbortSignal): 
 /** Sends a message; `onLooking` runs as soon as Vesta knows what she is searching for. */
 export async function chat(request: Omit<ChatRequest, "chatId"> & { mine: object }, onLooking: (labels: string[]) => void): Promise<Turn> {
   const res = await send("POST", "chat", request, "application/x-ndjson", undefined, 45_000);
+  return readTurn(res, onLooking);
+}
+
+/** Only the typed words go to the store. Never fall back to the stylist. */
+export async function searchStores(message: string): Promise<Turn> {
+  return readTurn(await send("POST", "search", { message }, "application/x-ndjson", undefined, 45_000));
+}
+
+async function readTurn(res: Response, onLooking?: (labels: string[]) => void): Promise<Turn> {
   const reader = res.body!.pipeThrough(new TextDecoderStream()).getReader();
   let waiting = "";
   for (;;) {
@@ -43,7 +52,7 @@ export async function chat(request: Omit<ChatRequest, "chatId"> & { mine: object
     for (const line of lines.filter(Boolean)) {
       let event: ChatEvent;
       try { event = JSON.parse(line); } catch { throw new Offline(); }
-      if (event.step === "looking") onLooking(event.labels);
+      if (event.step === "looking") onLooking?.(event.labels);
       else if (event.step === "done") {
         const { ask, reply, rails, seen, you, again } = event;
         return { ask, reply, rails, ...(seen ? { seen } : {}), ...(you ? { you } : {}), ...(again === undefined ? {} : { again }) };

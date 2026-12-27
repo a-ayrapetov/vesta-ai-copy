@@ -124,6 +124,11 @@ main { min-width: 0; padding-bottom: calc(var(--tabs) + env(safe-area-inset-bott
 .composer { position: sticky; bottom: calc(var(--tabs) + env(safe-area-inset-bottom)); z-index: 4; margin-top: auto; padding: .6rem var(--gutter) .8rem; background: linear-gradient(transparent, var(--chalk) 1.1rem); }
 .composer-row { display: flex; align-items: flex-end; gap: .2rem; max-width: 46rem; padding: .3rem; background: var(--white); border: 2px solid var(--ink); border-radius: 1.9rem; }
 .composer-row:focus-within { outline: 3px solid var(--pink); outline-offset: 2px; }
+.composer:has(.store-search) { padding-bottom: .15rem; }
+.store-search { display: flex; align-items: center; justify-content: center; gap: .4rem; width: 100%; max-width: 46rem; min-height: 2.75rem; padding: .3rem 0; font-size: 1rem; font-weight: 650; color: var(--pink); }
+.store-search .icon { width: 1.15rem; height: 1.15rem; }
+.store-search:enabled:hover { text-decoration: underline; text-underline-offset: .2em; }
+.store-search:disabled { color: var(--quiet); cursor: default; }
 .composer textarea { flex: 1; min-width: 0; padding: .62rem .3rem; border: 0; outline: 0; resize: none; background: none; line-height: 1.6; }
 .composer textarea::placeholder { color: var(--quiet); opacity: 1; }
 .go { background: var(--pink); color: var(--white); padding: 0; }

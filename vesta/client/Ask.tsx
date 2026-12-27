@@ -9,7 +9,8 @@ import { Icon } from "./icons";
 import { PhotoButton } from "./PhotoButton";
 import { EmptyRail, Rail, useWear } from "./Rail";
 
-export interface Sent { id: string; request: ChatRequest; state: "asking" | "waiting" | "failed"; labels?: string[]; message?: string; lostPhoto?: boolean }
+export type QuestionRequest = ChatRequest & { shopOnly?: true };
+export interface Sent { id: string; request: QuestionRequest; state: "asking" | "waiting" | "failed"; labels?: string[]; message?: string; lostPhoto?: boolean }
 /** A photo sent with a question stays on this screen only; it is not stored, so a reopened chat has none. */
 export type ShownTurn = Turn & { photo?: string };
 
@@ -21,7 +22,7 @@ let held: string | undefined;
 const typedBefore = () => { try { return sessionStorage.getItem(TYPED) ?? ""; } catch { return ""; } };
 const holdTyped = (text: string) => { try { text ? sessionStorage.setItem(TYPED, text) : sessionStorage.removeItem(TYPED); } catch { /* private mode: then it is not kept */ } };
 
-interface AskProps { turns: ShownTurn[]; questions: Sent[]; opening: boolean; busy: boolean; onAsk: (r: ChatRequest) => void; onAgain: (id: string) => void }
+interface AskProps { turns: ShownTurn[]; questions: Sent[]; opening: boolean; busy: boolean; onAsk: (r: QuestionRequest) => void; onAgain: (id: string) => void }
 export function Ask({ turns, questions, opening, busy, onAsk, onAgain }: AskProps) {
   const latest = useRef<HTMLElement>(null);
   const started = turns.length > 0 || questions.length > 0 || opening;
@@ -65,13 +66,13 @@ export function Ask({ turns, questions, opening, busy, onAsk, onAgain }: AskProp
           {request.photo && <div className="sent"><img className="sent-photo" src={request.photo} alt="The photo you sent" /></div>}
           {state === "asking" ? (
             <>
-              <p className="reply" role="status">{labels?.length ? `Going through the stores for ${list(labels)}.` : request.photo ? "Looking at your photo." : "Thinking about what works."}</p>
+              <p className="reply" role="status">{request.shopOnly ? "Searching stores." : labels?.length ? `Going through the stores for ${list(labels)}.` : request.photo ? "Looking at your photo." : "Thinking about what works."}</p>
               <EmptyRail />
             </>
           ) : (
             <>
               <p role="alert" className="problem">{message}</p>
-              {!lostPhoto && <button className="button" onClick={() => onAgain(id)}>{state === "waiting" ? "Try now" : "Send it again"}</button>}
+              {!lostPhoto && <button className="button" onClick={() => onAgain(id)}>{request.shopOnly ? "Search again" : state === "waiting" ? "Try now" : "Send it again"}</button>}
             </>
           )}
         </article>
@@ -132,7 +133,7 @@ function Welcome({ onAsk, onPhoto }: { onAsk: (r: ChatRequest) => void; onPhoto:
 }
 
 interface ComposerProps {
-  busy: boolean; first: boolean; onAsk: (r: ChatRequest) => void; box: RefObject<HTMLTextAreaElement>;
+  busy: boolean; first: boolean; onAsk: (r: QuestionRequest) => void; box: RefObject<HTMLTextAreaElement>;
   photo?: string; problem: string; onPhoto: (file?: File) => void; onDrop: () => void;
 }
 function Composer({ busy, first, onAsk, box, photo, problem, onPhoto, onDrop }: ComposerProps) {
@@ -145,10 +146,10 @@ function Composer({ busy, first, onAsk, box, photo, problem, onPhoto, onDrop }: 
     el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
   }, [text]);
 
-  const submit = () => {
+  const submit = (shopOnly = false) => {
     const message = text.trim() || (photo ? "What would suit me?" : "");
-    if (!message || busy) return;
-    onAsk({ message, photo });
+    if (!message || busy || (shopOnly && photo)) return;
+    onAsk(shopOnly ? { message, shopOnly: true } : { message, photo });
     setText("");
     onDrop();
   };
@@ -173,6 +174,9 @@ function Composer({ busy, first, onAsk, box, photo, problem, onPhoto, onDrop }: 
         />
         <button className="round go" aria-label="Send" disabled={busy || (!text.trim() && !photo)}><Icon name="send" /></button>
       </div>
+      {!photo && <button type="button" className="store-search" disabled={busy || !text.trim()} onClick={() => submit(true)}>
+        <Icon name="search" />Search stores directly without AI
+      </button>}
     </form>
   );
 }

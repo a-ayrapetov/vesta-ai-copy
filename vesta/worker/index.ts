@@ -1,6 +1,7 @@
 /** The whole server: the lock, the API, the MCP endpoint, and the web pages behind them. */
 import * as z from "zod";
 import { bodyProfileInputSchema } from "../shared/bodyProfile";
+import { FOR_KIDS, KIDS, priceLimit } from "../shared/asked";
 import type { ChatEvent, Item, Turn } from "../shared/types";
 import { ask } from "./ai";
 import * as data from "./data";
@@ -13,6 +14,7 @@ import { answer, withFitNote, type Past } from "./stylist";
 import { fromStore } from "./eyes";
 import { tryOn } from "./tryon";
 import { lock, OPEN_FILES, renew, sign, visitor } from "./visitor";
+import { isHate, NEAR_HATE } from "./words";
 
 const MAX_BODY = 6 * 1024 * 1024;
 const MAX_PHOTO = 4 * 1024 * 1024;
@@ -196,6 +198,22 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, 
   switch (route) {
     case "GET health": return Response.json({ status: "ok", build: env.BUILD });
     case "POST chat": return chat(request, env, owner, ctx);
+    // Keep basic searches independent of the stylist even on errors or after a client rollback.
+    case "POST search": {
+      const { message } = await body(request, z.strictObject({ message: z.string().trim().min(1).max(2000) }));
+      await throttle(request, env, "search", owner, "Too many searches at once. Try again in a minute.");
+      if (isHate(message) || NEAR_HATE.test(message)) throw new HttpError(400, "Try a different description.");
+      const matches = await searchShops({ query: message, limit: 10, maxPriceCents: priceLimit(message) });
+      const items = FOR_KIDS.test(message) ? matches : matches.filter(item => !KIDS.test(item.name));
+      const turn = {
+        step: "done", chatId: "", by: "store", ask: message,
+        reply: items.length ? "Here's what I found in stores." : "No matches. Try fewer words or a different color.",
+        rails: items.length ? [{ label: "Store results", items }] : [],
+      };
+      return new Response(JSON.stringify(turn) + "\n", {
+        headers: { "content-type": "application/x-ndjson; charset=utf-8", "cache-control": "no-store" },
+      });
+    }
     case "GET chats": return Response.json(await data.listChats(db, owner));
     case "GET chats/:id": {
       const turns = await data.getChat(db, owner, id);

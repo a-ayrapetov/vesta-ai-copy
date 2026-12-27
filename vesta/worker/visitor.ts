@@ -41,7 +41,7 @@ const cookie = (name: string, value: string, age: number, url: URL) =>
 
 const loginPage = (problem = "") => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Vesta</title>
 <style>body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#e9edf4;color:#14213d;font:17px/1.5 system-ui,sans-serif}form{width:min(20rem,88vw)}h1{font-size:2.2rem;line-height:1;margin:0 0 .6rem}label{display:block;margin:1.2rem 0 .35rem}input,button{box-sizing:border-box;width:100%;font:inherit;padding:.75rem .9rem;border-radius:4px;border:2px solid #14213d}button{margin-top:.8rem;background:#14213d;color:#fff;cursor:pointer}:focus-visible{outline:3px solid #c2185b;outline-offset:2px}[role=alert]{color:#a3123f}</style></head>
-<body><form method="get" action="/"><h1>Vesta</h1><p>This is a private test. Open the link you were sent, or type its password.</p>${problem ? `<p role="alert">${problem}</p>` : ""}<label for="key">Password</label><input id="key" name="key" type="password" autocomplete="current-password" required autofocus><button>Open Vesta</button></form></body></html>`;
+<body><form method="post" action="/"><h1>Vesta</h1><p>This is a private test. Open the link you were sent, or type its password.</p>${problem ? `<p role="alert">${problem}</p>` : ""}<label for="key">Password</label><input id="key" name="key" type="password" autocomplete="current-password" required autofocus><button>Open Vesta</button></form></body></html>`;
 
 const page = (html: string, status: number) =>
   new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'" } });
@@ -57,12 +57,34 @@ export async function renew(request: Request, env: Env, url: URL): Promise<strin
   return [cookie("vesta_gate", gate, DAYS_400, url), ...(known ? [cookie("vesta_id", place, DAYS_400, url)] : [])];
 }
 
+/** Typed passwords travel in the body. Cap the stream even when there is no content length. */
+async function formKey(request: Request): Promise<string> {
+  if (!/^application\/x-www-form-urlencoded\b/i.test(request.headers.get("content-type") || "") ||
+      Number(request.headers.get("content-length")) > 1024 || !request.body) return "";
+  const reader = request.body.getReader();
+  const bytes = new Uint8Array(1024);
+  let length = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (length + value.byteLength > bytes.byteLength) {
+      await reader.cancel();
+      return "";
+    }
+    bytes.set(value, length);
+    length += value.byteLength;
+  }
+  const keys = new URLSearchParams(new TextDecoder().decode(bytes.subarray(0, length))).getAll("key");
+  return keys.length === 1 ? keys[0] : "";
+}
+
 /** Undefined when the visitor may pass; otherwise the answer to send. */
 export async function lock(request: Request, env: Env, url: URL): Promise<Response | undefined> {
   if (!env.SITE_KEY || !env.SESSION_SECRET) return page(loginPage("Not set up yet: the site has no password."), 503);
   const pass = await sign(env.SITE_KEY, "vesta-gate");
   const has = cookies(request).vesta_gate;
-  const key = url.searchParams.get("key");
+  const form = request.method === "POST" && url.pathname === "/";
+  const key = form ? await formKey(request) : url.searchParams.get("key");
   if (key === null && has && (await same(has, pass))) return undefined;
   const bearer = /^Bearer\s+(\S+)$/i.exec(request.headers.get("authorization") || "")?.[1];
   const given = key ?? bearer;
@@ -75,7 +97,7 @@ export async function lock(request: Request, env: Env, url: URL): Promise<Respon
       // Their place is given here, not on the first request: a page's first requests go out side by side, and each would get its own
       const who = await visitor(request, env, url);
       if (who.setCookie) headers.append("set-cookie", who.setCookie);
-      return new Response(null, { status: 302, headers });
+      return new Response(null, { status: form ? 303 : 302, headers });
     }
     if (env.LIMITER && !(await env.LIMITER.limit({ key: `key:${ip}` })).success) return page(loginPage("Too many tries. Wait a minute."), 429);
     if (url.pathname === "/mcp" || url.pathname.startsWith("/api/")) return Response.json({ message: "Wrong key." }, { status: 401 });

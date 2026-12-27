@@ -8,6 +8,7 @@ const paths = {
   camera: "M4 7h4l1.5-2h5L16 7h4v12H4zM12 16a3.2 3.2 0 1 0 0-6.4 3.2 3.2 0 0 0 0 6.400Z",
   folder: "M3 6h6l2 2h10v11H3z",
   send: "M12 19V5M6 11l6-6 6 6",
+  search: "M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0ZM15 15l6 6",
   close: "M6 6l12 12M18 6 6 18",
   plus: "M12 5v14M5 12h14",
 } as const;

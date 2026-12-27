@@ -77,6 +77,14 @@ The AI counter holds an upper bound before a call starts. One D1 statement accep
 
 Before changing a model, check [Cloudflare pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/), the model context and completion cap, [clef-2 limits](https://developers.cloudflare.com/workers-ai/models/clef-2/) and the image sizes used in the app. Run the budget tests before release.
 
+### Store searches and charges
+
+The direct search button calls `POST /api/search` and forwards a text query to [Shop MCP](https://shopify.dev/docs/agents/shop-mcp). It makes zero Workers AI calls. Hosting traffic, logs and storage can still cost money. The paid AI path is the send arrow or Enter. The earlier per-question figures are historical examples, not fixed charges.
+
+The daily limit applies only to this application's AI calls with the current price table. At five dollars a day for thirty days it permits up to 150 dollars of estimated AI use before shared allowances. A UTC reset can fall inside a rolling hour. [Cloudflare account spending limits](https://developers.cloudflare.com/billing/manage/spend-management/) for Workers cover requests and CPU across the account. Do not enable an account-wide cutoff for this one app.
+
+The running Worker uses a binding for Workers AI and no client API key for shop search. Browser access uses the existing shared site credential. Any production catalog registration, automated deployment and payments are separate from using the private preview.
+
 ## 3. GitHub
 
 | Thing | Value |

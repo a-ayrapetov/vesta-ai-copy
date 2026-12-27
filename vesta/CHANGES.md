@@ -246,11 +246,15 @@ it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 | A fresh Windows clone needed verification. | Checked the original 198 tests before changes and added 12 budget and picture cases. | Types, 210 tests, build and Worker dry run passed. Local phone fixtures ran 30 scenarios each in Chromium and WebKit, with 115 and 111 checks respectively. No paid AI or physical phone test. |
 | An unattended release could run first-install commands, target the wrong account or accept a stale build. | Added an update-only release script for the existing Worker with a local preview, account and configuration checks, a branch tip check and live verification. The deployment guide records the required environment restriction. | 22 release cases cover the normal path and refusals. The current live build returned ten matching health responses and both locked endpoints returned 401. A preview does not prove a GitHub deployment. |
 | Shopping access and project memory were easy to confuse. | Documented a project-specific connector using the operating system credential store. | The live shopping server listed three tools and a search returned three store links. No paid model or body measurements were needed. |
+| Typing a password put it in the address bar and potentially the browser history. | The form posts the password in the body and redirects to the clean homepage. Existing links still work and must stay private. | Tested the sign-in cookie, clean redirect and rejected wrong, duplicate and oversized passwords. |
+| A shopper looking for one thing had to ask the stylist. | Search stores directly without AI sends just the words to a separate catalog endpoint. It has no model fallback. A direct search cannot enter the automatic stylist retry queue. | Tests check zero AI calls with money available and at the limit, price filtering, bad requests, an empty catalog, a failed catalog and phone retry behavior. |
+| A burst of ordinary requests could use up the allowance. | Added a database test with 1,000 one-cent reservations in groups of 50. | Exactly 500 fit within the five dollar daily limit. The remaining 500 were refused. No billable requests. |
 
 ## Open
 
 | What | Matters when |
 |---|---|
+| Current offers and long-lived offline copies | Before a commercial launch, check the catalog identity and terms, distinguish saved prices from live offers, and limit retention of catalog images and product data. |
 | The Android package on a real Samsung, already signed in, with a photo | Now: Arkadiy is the first. The emulator only saw the password page |
 | Google asks for registered developers for packages outside its store: worldwide in 2027 | Before 2027: register, or put it in the Play Store |
 | iPhone: Apple lets nobody install an app from a file. Safari, Share, Add to Home Screen makes it an app. Tried in Safari's engine, not on a real iPhone | When Anisa opens it |

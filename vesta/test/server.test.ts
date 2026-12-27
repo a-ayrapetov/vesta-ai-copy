@@ -17,6 +17,93 @@ const good = (over: { plan?: object; eyes?: (q: string, n: number) => number; pi
 
 // ---------- who gets in ----------
 
+test("password form submits privately and redirects to a clean address", async () => {
+  const { browser, worker, env } = await server();
+  const locked = await (await browser(false)).send("GET", "/");
+  expect(locked.text).toContain('method="post"');
+  const post = (body: string) => worker.fetch!(new Request(SITE + "/", {
+    method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "content-length": String(body.length) }, body,
+  }) as any, env, { waitUntil() {}, passThroughOnException() {} } as any);
+  const opened = await post("key=" + encodeURIComponent(KEY));
+  expect(opened.status).toBe(303);
+  expect(opened.headers.get("location")).toBe("/");
+  expect(opened.headers.get("cache-control")).toBe("no-store");
+  expect(opened.headers.getSetCookie().some(c => c.startsWith("vesta_gate=") && c.includes("HttpOnly"))).toBe(true);
+  for (const invalid of ["key=wrong", "key=" + KEY + "&key=second", "key=" + "a".repeat(1500)]) {
+    const failed = await post(invalid);
+    expect(failed.status).toBe(401);
+    expect(failed.headers.getSetCookie()).toHaveLength(0);
+    expect(await failed.text()).not.toContain(invalid);
+  }
+});
+
+test("store-only search serves live listings without AI or server history, even when the budget is spent", async () => {
+  const { browser, storeCalls, aiCalls, env } = await server({ ai: good() });
+  const b = await browser();
+  for (const spent of [0, 5_000_000]) {
+    if (spent) await seedSpend(env.DB, spent);
+    const result = await b.send("POST", "/api/search", { message: "  black leather jacket  " }, { accept: "application/x-ndjson" });
+    expect(result.status).toBe(200);
+    expect(result.headers.get("content-type")).toContain("ndjson");
+    expect(result.data).toMatchObject({ step: "done", chatId: "", by: "store", ask: "black leather jacket" });
+    expect(allItems(result.data).length).toBeGreaterThan(0);
+    expect(await balance(env.DB)).toBe(spent);
+  }
+  expect(storeCalls).toHaveLength(1);
+  expect(storeCalls[0].query).toBe("black leather jacket");
+  expect(aiCalls).toHaveLength(0);
+  expect((await b.send("GET", "/api/chats")).data).toEqual([]);
+});
+
+test("store-only search respects a stated price even if the store returns a dearer variant", async () => {
+  const { browser, aiCalls, storeCalls } = await server({ ai: good() });
+  const result = await (await browser()).send("POST", "/api/search", { message: "leather jackets under $1" });
+  expect(storeCalls[0].filters.price.max).toBe(100);
+  expect(allItems(result.data)).toEqual([]);
+  expect(aiCalls).toHaveLength(0);
+});
+
+test("store-only search rejects extra fields and signed-out or cross-site requests", async () => {
+  const { browser, storeCalls, aiCalls } = await server({ ai: good() });
+  const b = await browser();
+  const query = { message: "jacket" };
+  expect((await (await browser(false)).send("POST", "/api/search", query)).status).toBe(401);
+  expect((await b.send("POST", "/api/search", query, { origin: "https://example.invalid" })).status).toBe(403);
+  for (const extra of [{ photo: PHOTO }, { mine: {} }, { history: [] }, { message: "  " }, { message: "a".repeat(2001) }]) {
+    expect((await b.send("POST", "/api/search", { ...query, ...extra })).status).toBe(400);
+  }
+  expect(storeCalls).toHaveLength(0);
+  expect(aiCalls).toHaveLength(0);
+});
+
+test("store-only search never falls back to a model on a catalog error or empty result", async () => {
+  for (const broken of [false, true]) {
+    const { browser, aiCalls } = await server({ ai: good(), store: () => broken
+      ? { error: { message: "unavailable" } } : { result: { structuredContent: { products: [] } } } });
+    const r = await (await browser()).send("POST", "/api/search", { message: "test shoes" });
+    expect(r.status).toBe(broken ? 503 : 200);
+    if (!broken) expect(r.data.rails).toEqual([]);
+    expect(aiCalls).toHaveLength(0);
+  }
+});
+
+test("1000 legitimate requests share one five dollar budget", async () => {
+  const { env } = await server();
+  // 1,000 one-cent reservations, made in bursts on the local database. No real AI calls.
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    let accepted = 0;
+    for (let n = 0; n < 20; n++) {
+      const holds = await Promise.all(Array.from({ length: 50 }, () => reserveAI(env.DB, 5, 10_000)));
+      accepted += holds.filter(Boolean).length;
+    }
+    expect(accepted).toBe(500);
+    expect(await balance(env.DB)).toBe(5_000_000);
+  } finally {
+    vi.useRealTimers();
+  }
+}, 90_000);
+
 test("a stranger gets the password page; the link lets a person in once and for later", async () => {
   const { browser } = await server();
   const stranger = await browser(false);

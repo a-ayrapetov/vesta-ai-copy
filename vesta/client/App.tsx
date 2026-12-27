@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, Route, Switch, useLocation } from "wouter";
-import type { ChatRequest, Turn } from "../shared/types";
-import { chat, lang, Offline } from "./api";
+import type { Turn } from "../shared/types";
+import { chat, lang, Offline, searchStores } from "./api";
 import { rememberMe } from "./TryOn";
-import { Ask, type Sent, type ShownTurn } from "./Ask";
+import { Ask, type QuestionRequest, type Sent, type ShownTurn } from "./Ask";
 import { Closet } from "./Closet";
 import { Fit } from "./Fit";
 import { Icon } from "./icons";
@@ -52,7 +52,8 @@ function Vesta() {
     const list = (now.current.questions = next(now.current.questions));
     setQuestions(list);
     // A phone closes apps as it likes. What waits is kept with its photo until it is sent; what is being answered without
-    const outbox = list.filter((q) => q.state !== "failed").map((q) => (q.state === "waiting" || !q.request.photo ? q : { ...q, request: { ...q.request, photo: undefined }, lostPhoto: true }));
+    // An older app would replay everything in this outbox as a paid stylist question.
+    const outbox = list.filter((q) => !q.request.shopOnly && q.state !== "failed").map((q) => (q.state === "waiting" || !q.request.photo ? q : { ...q, request: { ...q.request, photo: undefined }, lostPhoto: true }));
     void (outbox.length ? store.put("notes", OUTBOX, outbox) : store.drop("notes", OUTBOX)).catch(() => {});
   };
   const set = (id: string, part: Partial<Question>) => change((all) => all.map((q) => (q.id === id ? { ...q, ...part } : q)));
@@ -62,7 +63,9 @@ function Vesta() {
     set(id, { state: "asking", labels: undefined, message: undefined });
     const before = now.current.mine.turnsOf(chatId);
     try {
-      const done = await chat({ ...request, mine: luggage(before, now.current.mine, request.message) }, (labels) => set(id, { labels }));
+      const done = request.shopOnly
+        ? await searchStores(request.message)
+        : await chat({ ...request, mine: luggage(before, now.current.mine, request.message) }, (labels) => set(id, { labels }));
       if (!now.current.questions.some((q) => q.id === id)) return true; // its chat was deleted meanwhile
       // "The first ones again": they are on the phone, the server has kept nothing
       const { again, ...turn } = done;
@@ -74,6 +77,10 @@ function Vesta() {
       return true;
     } catch (e) {
       const offline = e instanceof Offline;
+      if (offline && request.shopOnly) {
+        set(id, { state: "failed", message: "Store search needs a connection. Try again when you're back online." });
+        return false;
+      }
       // Online, and still no answer time after time: then it is the question, and asking for ever only costs money
       const enough = offline && navigator.onLine && tries + 1 >= TRIES;
       set(id, offline && !enough ? { state: "waiting", message: WAITING, tries: navigator.onLine ? tries + 1 : tries } : { state: "failed", message: enough ? "This one doesn't get through. Try again, or ask it in other words." : (e as Error).message });
@@ -112,14 +119,14 @@ function Vesta() {
 
   /** To the chat. Only when it is not open already: every question was a step for the Back button. */
   const toChat = () => { if (location.pathname !== "/") go("/"); };
-  const ask = async (request: ChatRequest) => {
+  const ask = async (request: QuestionRequest) => {
     toChat();
     const id = now.current.chatId ?? crypto.randomUUID();
     // Three taps before the screen has changed once are one question
     if (now.current.questions.some((q) => q.chatId === id && q.state === "asking")) return;
     now.current.chatId = id;
     const question: Question = { id: crypto.randomUUID(), chatId: id, request, state: "asking", at: Date.now(), tries: 0 };
-    const queue = now.current.questions.some((q) => q.chatId === id && q.state === "waiting");
+    const queue = !request.shopOnly && now.current.questions.some((q) => q.chatId === id && q.state === "waiting");
     setChatId(id);
     // Something is waiting in this chat already: it goes first, so the answers come in the order of the questions
     change((all) => [...all.filter((q) => q.chatId !== id || q.state !== "failed"), queue ? { ...question, state: "waiting", message: WAITING } : question]);
