@@ -280,6 +280,29 @@ test("storefront: price limits, children's clothing and empty results stay in th
   expect(aiCalls).toHaveLength(0);
 });
 
+test("storefront: a cheaper in-stock offer for the same size survives the local price filter", async () => {
+  const variant = (id: string, amount: number, available = true) => ({
+    url: "https://shop.example/coat?variant=" + id, options: [{ name: "Size", label: "M" }],
+    price: { currency: "USD", amount }, availability: { available },
+    seller: { name: id }, media: [{ url: "https://cdn.shopify.com/" + id + ".jpg" }],
+  });
+  const sale = variant("sale", 9900);
+  const product = {
+    title: "Linen coat", id: "gid://shopify/Product/64",
+    variants: [variant("featured", 12900), sale, variant("sold", 4500, false), variant("equal", 9900)],
+  };
+  const { browser, aiCalls } = await server({
+    env: { LIMITER: allowSearch }, store: () => ({ result: { structuredContent: { products: [product] } } }),
+  });
+  const [coat] = (await (await browser(false)).send("POST", publicSearch, { message: "linen coats" })).data.items;
+  expect(coat.priceCents).toBe(12900);
+  expect(coat.sizes).toEqual(["M"]);
+  expect(coat.sizeOffers).toEqual([
+    { size: "M", priceCents: 9900, store: "sale", url: sale.url, image: sale.media[0].url },
+  ]);
+  expect(aiCalls).toHaveLength(0);
+});
+
 test("storefront: a selectable size must have its own matching price and URL", async () => {
   const variant = (label: string, amount: number, available = true) => ({
     url: "https://shop.example/products/boots?variant=" + label, options: [{ name: "Size", label }],

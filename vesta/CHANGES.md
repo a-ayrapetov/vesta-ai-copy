@@ -346,6 +346,12 @@ The original 517 tests passed locally. With the three new server cases, 520 pass
 Offline browser fixtures covered public shopping, saving, denied storage, two tabs, interrupted uploads and selected-person crops.
 The laptop had the test kit only. Separate visitor spending limits, new storefront fitting, storage, saved transfers, visitor mode, redesign and denim artwork from the unpublished candidate still need that source. No paid model calls.
 
+## Prices for the same size, 2026-12-27 UTC
+
+| Reproduced issue | Change | Regression coverage |
+|---|---|---|
+| A featured $129 medium coat hid the available $99 medium offer under a $100 filter. A cheaper sold-out offer was also present. | Keep the lowest eligible offer for each size, including its seller, image and URL. Keep the original featured card before filtering. When a filter selects a specific offer, show its size next to its price and include it in the Save description. | The catalog test failed at $129 before the change and now selects the first available $99 offer on a tie. Chromium and WebKit verified size 8 at $89, size 9 at $149, the seller links and the saved choice. Type checking, build and 521 tests passed. |
+
 ## Open
 
 | What | Matters when |

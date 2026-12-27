@@ -20,7 +20,7 @@ function label(tag, text) {
   return node;
 }
 
-function card(item) {
+function card(item, offerSize) {
   const article = document.createElement("article");
   const link = document.createElement("a");
   link.href = item.url;
@@ -41,13 +41,19 @@ function card(item) {
   nextPhoto();
   link.append(frame, label("small", item.store || new URL(item.url).hostname),
     label("h3", item.name), label("strong", money.format(item.priceCents / 100)));
+  const detail = offerSize ? "Size " + offerSize : "";
+  if (detail) {
+    const selectedSize = label("span", detail);
+    selectedSize.className = "offer-size";
+    link.append(selectedSize);
+  }
   const go = label("span", "View in store ↗");
   go.className = "go";
   link.append(go);
   const save = label("button", "Save to outfit"), issue = label("p", "");
   save.className = "save";
   save.setAttribute("aria-label", "Save to outfit");
-  save.setAttribute("aria-description", item.name);
+  save.setAttribute("aria-description", [item.name, detail].filter(Boolean).join(", "));
   issue.hidden = true;
   issue.setAttribute("role", "alert");
   save.addEventListener("click", () => enter(save, item, issue));
@@ -60,20 +66,22 @@ function render() {
   const ceiling = price.value ? Number(price.value) * 100 : Infinity;
   for (const { sizeOffers, ...item } of items) {
     if (size.value && !item.sizes.includes(size.value)) continue;
+    let offerSize;
     if (sizeOffers && (size.value || item.priceCents > ceiling)) {
       const offer = sizeOffers.find(o => (!size.value || o.size === size.value) && o.priceCents <= ceiling);
       if (!offer || !secure(offer.url) || !secure(offer.image) || !(offer.priceCents > 0)) continue;
       // The card, seller link and private save all use this same offer.
+      offerSize = offer.size;
       Object.assign(item, { priceCents: offer.priceCents, url: offer.url, store: offer.store,
         image: offer.image, images: [offer.image], sizes: [offer.size] });
     }
-    if (item.priceCents <= ceiling) visible.push(item);
+    if (item.priceCents <= ceiling) visible.push({ item, offerSize });
   }
-  if (sort.value) visible.sort((a, b) => (sort.value === "low" ? 1 : -1) * (a.priceCents - b.priceCents));
+  if (sort.value) visible.sort((a, b) => (sort.value === "low" ? 1 : -1) * (a.item.priceCents - b.item.priceCents));
   statusLine.textContent = visible.length ? visible.length + (visible.length === 1 ? " result" : " results") : "No matches";
   hint.textContent = visible.length ? "Size filters use priced offers. Check other sizes, stock and final price in store." :
     items.length ? "Try another size or reset the filters." : "Try a broader search, like “boots” or “linen shirt”.";
-  products.replaceChildren(...visible.map(card));
+  products.replaceChildren(...visible.map(({ item, offerSize }) => card(item, offerSize)));
 }
 
 function reset() {
