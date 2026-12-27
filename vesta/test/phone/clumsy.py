@@ -132,15 +132,52 @@ def small(p,c):
     for l in('My fit','Closet','Saved'):
         p.locator(f'nav >> text={l}').evaluate('e=>e.click()'); p.wait_for_timeout(300); w=p.evaluate("[document.documentElement.scrollWidth,[...document.querySelectorAll('main *')].filter(e=>e.getBoundingClientRect().right>386&&!e.closest('.track')).map(e=>e.tagName+'.'+e.className).slice(0,6).join(' ')]"); t(f'big letters on {l}',w[0]<=386,w)
 def endless(p,c):
+    attempts=[]
+    p.on('request',lambda r:'/api/chat' in r.url and r.method=='POST' and attempts.append(r.post_data_json.get('retryWithoutAI',False)))
     n=len(sent()); R=[]; p.on('request',lambda r:'/api/chat' in r.url and r.method=='POST' and R.append(1)); ask(p,'cutoff'); p.wait_for_function("/get through/.test(document.querySelector('.turn .problem')?.innerText||'')",timeout=70000); k=len(R); t('a question that always breaks is given up after five tries, not paid for ever',k==5,(k,'server saw',len(sent())-n)); p.wait_for_timeout(9000); t('and stays quiet',len(R)==k)
+    t('only the first attempt may ask the paid stylist',attempts==[False,True,True,True,True],attempts)
 def left(p,c):
     ask(p,'slow left alone',False); p.wait_for_timeout(300); p.click('text=New chat >> visible=true'); p.wait_for_timeout(200); t('new chat while waiting: a clean page',p.locator('.welcome').count()==1); a=titles(p); t('the question being answered is in the list',a==['slow left alone'],a)
     p.click('[aria-label="Past chats"]'); p.click('dialog[open] >> text=slow left alone'); p.wait_for_timeout(200); t('going back shows it is still thinking',p.locator('.turn [role=status]').count()==1); p.wait_for_function("document.querySelector('.turn .reply:not([role=status])')"); t('and then the answer',turns(p)==1)
     ask(p,'slow deleted',False); p.wait_for_timeout(200); p.click('[aria-label="Past chats"]'); p.click('dialog[open] [aria-label^="Delete chat"]'); p.wait_for_timeout(4500); a=titles(p); t('a chat deleted while it is being answered does not come back',a==['Your chats will be here.'],a)
 def closed(p,c):
+    attempts=[]
+    p.on('request',lambda r:'/api/chat' in r.url and r.method=='POST' and attempts.append(r.post_data_json.get('retryWithoutAI',False)))
+    ask(p,'slow text',False); p.wait_for_selector('.turn [role=status]'); p.wait_for_timeout(400); p.reload()
+    p.wait_for_selector('.turn .reply:not([role=status])',timeout=14000)
+    t('mid-answer reopen cannot ask a second paid question',attempts==[False,True],attempts)
+    p.click('text=New chat >> visible=true'); p.wait_for_selector('.welcome')
     p.set_input_files('.composer input >> nth=0','man_full.jpg'); p.wait_for_selector('.attached'); ask(p,'slow with photo',False); p.wait_for_timeout(500); d=p.evaluate("(async()=>{const d=await new Promise(r=>{const q=indexedDB.open('vesta');q.onsuccess=()=>r(q.result)});return new Promise(r=>{const q=d.transaction('notes').objectStore('notes').get('outbox');q.onsuccess=()=>r(JSON.stringify(q.result||''))})})()"); t('while it is answered the photo is not written to the phone','data:image' not in d and 'slow with photo' in d)
     p.reload(); p.wait_for_timeout(1500); x=p.inner_text('.ask'); said='Add your photo again' in x; t('page closed in the middle of a photo question: says so, or asks again by itself',said or 'Going through' in x or 'Looking at' in x or 'Reply' in x,x[:120]); said or p.wait_for_function("!document.querySelector('.turn [role=status]')",timeout=12000)
     ask(p,'slow no photo',False); p.wait_for_timeout(400); p.reload(); p.wait_for_function("document.querySelector('.turn .reply:not([role=status])')&&!document.querySelector('.turn [role=status]')&&/slow no photo/.test(document.querySelector('.ask').innerText)",timeout=20000); p.wait_for_timeout(400); t('page closed in the middle of a plain question: answered after opening again',True); o=p.evaluate("(async()=>{const d=await new Promise(r=>{const q=indexedDB.open('vesta');q.onsuccess=()=>r(q.result)});return new Promise(r=>{const q=d.transaction('notes').objectStore('notes').get('outbox');q.onsuccess=()=>r(q.result===undefined)})})()"); t('nothing left waiting on the phone',o)
+def upgrade(p,c):
+    attempts=[]
+    c.on('request',lambda r:'/api/chat' in r.url and r.method=='POST' and attempts.append(r.post_data_json))
+    # Older versions could keep a disconnected request marked waiting even after sending it.
+    p.evaluate("""async()=> {
+        const db=await new Promise(resolve=>{const r=indexedDB.open('vesta');r.onsuccess=()=>resolve(r.result)});
+        const tx=db.transaction('notes','readwrite');
+        const entry=(id,extra={})=>({id,chatId:'old',at:Date.now(),tries:0,state:'waiting',request:{message:id,...extra}});
+        tx.objectStore('notes').put([entry('old text'),entry('old photo',{photo:'data:image/jpeg;base64,AQ=='}),entry('old closet',{wardrobeId:'own-abc'})],'outbox');
+        await new Promise(resolve=>tx.oncomplete=resolve);
+    }""")
+    p.reload(); p.wait_for_selector('.turn .reply:not([role=status])'); p.wait_for_timeout(1200)
+    t('upgrade retries ambiguous text without AI',len(attempts)>=1 and attempts[0].get('retryWithoutAI')==True)
+    t('upgrade waits for a tap for old photos and closet requests',len(attempts)==1 and p.get_by_role('button',name='Send it again').count()==2,len(attempts))
+    p.get_by_role('button',name='Send it again').last.click()
+    p.wait_for_function("!document.querySelector('.turn [role=status]')")
+    t('a deliberate retry can use the closet',len(attempts)==2 and attempts[-1].get('wardrobeId')=='own-abc' and not attempts[-1].get('retryWithoutAI'))
+def shared_queue(p,c):
+    attempts=[]
+    c.on('request',lambda r:'/api/chat' in r.url and r.method=='POST' and attempts.append(r.post_data_json.get('retryWithoutAI',False)))
+    # Both tabs have the same offline queue before connectivity resumes.
+    c.add_init_script("Object.defineProperty(navigator,'onLine',{get:()=>!!window.reconnected})")
+    p.reload(); p.wait_for_selector('.welcome'); ask(p,'slow shared boots'); p.wait_for_selector('.turn .problem'); p.wait_for_timeout(300)
+    q=c.new_page(); q.goto(B); q.wait_for_selector('.turn .problem')
+    for tab in [p,q]: tab.evaluate("()=>{window.reconnected=true;window.dispatchEvent(new Event('online'))}")
+    p.wait_for_timeout(4700)
+    t('only one tab sends the queued question to AI',attempts==[False],attempts)
+    t('the queued question gets an answer',any(tab.locator('.turn .reply:not([role=status])').count() for tab in [p,q]))
 def history(p,c):
     ask(p,'boots'); p.click('nav >> text=Saved'); p.click('nav >> text=Closet'); p.go_back(); p.wait_for_timeout(200); t('Back goes to the page before','Saved' in p.inner_text('h1')); p.go_back(); p.wait_for_timeout(300); t('Back to the chat, answer still there',turns(p)==1); p.go_forward(); p.goto(B+'/nonsense/page'); p.wait_for_timeout(600); t('an address that does not exist still shows the app',p.locator('nav').count()==1 and p.locator('textarea').count()==1)
 def swipe(p,c):
@@ -154,6 +191,6 @@ def nostore(p,c):
 with sync_playwright() as pw:
     IP=os.environ.get('IPHONE'); b=(pw.webkit if IP else pw.chromium).launch(**({'proxy':{'server':os.environ['HTTPS_PROXY'],'bypass':'localhost'}} if os.environ.get('HTTPS_PROXY') else {}))
     only=sys.argv[1:]
-    for f in(endless,left,closed,nothing,search,double,triple,back,top,looks,fitsave,names,long,code,typed,switch,overtaken,errors,tunnel,tunnel_closed,files,sheet,tryon,closet,fit,small,history,swipe,many,twotabs,nostore):
+    for f in(upgrade,shared_queue,endless,left,closed,nothing,search,double,triple,back,top,looks,fitsave,names,long,code,typed,switch,overtaken,errors,tunnel,tunnel_closed,files,sheet,tryon,closet,fit,small,history,swipe,many,twotabs,nostore):
         if not only or f.__name__ in only: part(f.__name__,f)
 print('\nFAILED:',bad or 'nothing')

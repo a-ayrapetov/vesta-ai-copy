@@ -26,7 +26,7 @@ const kept = () => { try { return sessionStorage.getItem(KEPT) ?? undefined; } c
 const keep = (id?: string) => { try { id ? sessionStorage.setItem(KEPT, id) : sessionStorage.removeItem(KEPT); } catch { /* private mode: then it is not kept */ } };
 
 /** A question on its way: being answered, waiting for a connection, or not answered. More than one can wait, also in different chats. */
-interface Question extends Sent { chatId: string; at: number; tries: number }
+interface Question extends Sent { chatId: string; at: number; tries: number; unsent?: boolean }
 const OUTBOX = "outbox", TRIES = 5, STALE_MS = 12 * 3600_000;
 const WAITING = "No connection. I'll send this by itself as soon as you're back.";
 
@@ -59,13 +59,22 @@ function Vesta() {
   const set = (id: string, part: Partial<Question>) => change((all) => all.map((q) => (q.id === id ? { ...q, ...part } : q)));
 
   /** Sends one question; false when there is no connection. Its answer goes into its own chat, whatever is open by then. */
-  const send = async ({ id, chatId, request, tries }: Question): Promise<boolean> => {
-    set(id, { state: "asking", labels: undefined, message: undefined });
+  const send = async ({ id, chatId, request, tries, unsent }: Question): Promise<boolean> => {
+    // A question written offline still gets its first full attempt when the connection returns.
+    if (!request.shopOnly && !navigator.onLine) {
+      set(id, { state: "waiting", message: WAITING, tries, unsent: tries === 0 });
+      return false;
+    }
+    set(id, { state: "asking", labels: undefined, message: undefined, tries, unsent: false });
     const before = now.current.mine.turnsOf(chatId);
     try {
+      if (unsent && !await store.claimQueued(id, STALE_MS)) {
+        set(id, { state: "failed", message: "Already sent. Check the other tab for the reply." });
+        return true;
+      }
       const done = request.shopOnly
         ? await searchStores(request.message)
-        : await chat({ ...request, mine: luggage(before, now.current.mine, request.message) }, (labels) => set(id, { labels }));
+        : await chat({ ...request, retryWithoutAI: tries > 0, mine: luggage(before, now.current.mine, request.message) }, (labels) => set(id, { labels }));
       if (!now.current.questions.some((q) => q.id === id)) return true; // its chat was deleted meanwhile
       // "The first ones again": they are on the phone, the server has kept nothing
       const { again, ...turn } = done;
@@ -81,9 +90,12 @@ function Vesta() {
         set(id, { state: "failed", message: "Store search needs a connection. Try again when you're back online." });
         return false;
       }
-      // Online, and still no answer time after time: then it is the question, and asking for ever only costs money
-      const enough = offline && navigator.onLine && tries + 1 >= TRIES;
-      set(id, offline && !enough ? { state: "waiting", message: WAITING, tries: navigator.onLine ? tries + 1 : tries } : { state: "failed", message: enough ? "This one doesn't get through. Try again, or ask it in other words." : (e as Error).message });
+      if (offline && (request.photo || request.wardrobeId)) {
+        set(id, { state: "failed", message: "The reply was interrupted. Your photo won't be sent again unless you ask." });
+        return true;
+      }
+      const enough = offline && tries + 1 >= TRIES;
+      set(id, offline && !enough ? { state: "waiting", message: "The reply was interrupted. I'll retry without AI.", tries: tries + 1 } : { state: "failed", message: enough ? "This one doesn't get through. Try again, or ask it in other words." : (e as Error).message });
       return !offline;
     }
   };
@@ -99,7 +111,18 @@ function Vesta() {
   useEffect(() => {
     if (!mine.ready) return;
     void store.get<Question[]>("notes", OUTBOX).catch(() => undefined).then((old = []) => {
-      if (old.length) change((all) => [...old.map((q): Question => (Date.now() - q.at > STALE_MS || q.lostPhoto ? { ...q, state: "failed", message: q.lostPhoto ? "The app was closed before the answer came. Add your photo again." : "This one never got its answer." } : { ...q, state: "waiting", message: navigator.onLine ? "Asking this one again." : WAITING })), ...all]);
+      if (old.length) change((all) => [...old.map((q): Question => {
+        // The older queue used "waiting" even if the original request had already reached the server.
+        const unsent = q.state === "waiting" && q.unsent === true && q.tries === 0;
+        const tries = unsent ? 0 : Math.max(1, (q.tries ?? 0) + (q.state === "asking" ? 1 : 0));
+        if (Date.now() - q.at > STALE_MS || q.lostPhoto || tries >= TRIES) {
+          return { ...q, state: "failed", message: q.lostPhoto ? "The app was closed before the answer came. Add your photo again." : "This one never got its answer." };
+        }
+        if (!unsent && (q.request.photo || q.request.wardrobeId)) {
+          return { ...q, state: "failed", message: "The reply was interrupted. Your photo won't be sent again unless you ask." };
+        }
+        return { ...q, tries, unsent, state: "waiting", message: tries ? "Trying again without AI." : WAITING };
+      }), ...all]);
       const known = (id?: string) => now.current.mine.turnsOf(id).length > 0 || now.current.questions.some((q) => q.chatId === id);
       if (!known(now.current.chatId)) setChatId(old[old.length - 1]?.chatId);
       setOpening(false);
@@ -129,13 +152,13 @@ function Vesta() {
     const queue = !request.shopOnly && now.current.questions.some((q) => q.chatId === id && q.state === "waiting");
     setChatId(id);
     // Something is waiting in this chat already: it goes first, so the answers come in the order of the questions
-    change((all) => [...all.filter((q) => q.chatId !== id || q.state !== "failed"), queue ? { ...question, state: "waiting", message: WAITING } : question]);
+    change((all) => [...all.filter((q) => q.chatId !== id || q.state !== "failed"), queue ? { ...question, state: "waiting", message: WAITING, unsent: true } : question]);
     if (queue) await flush();
     else if (await send(question)) void flush();
   };
   const again = (id: string) => {
     const q = now.current.questions.find((x) => x.id === id);
-    if (q) void send({ ...q, tries: 0 }).then((through) => { if (through) void flush(); });
+    if (q && q.state !== "asking") void send({ ...q, tries: 0 }).then((through) => { if (through) void flush(); });
   };
 
   const open = (id?: string) => {

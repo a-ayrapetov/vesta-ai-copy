@@ -31,7 +31,7 @@ export async function wear(photo: string, items: Item[], signal?: AbortSignal): 
 }
 
 /** Sends a message; `onLooking` runs as soon as Vesta knows what she is searching for. */
-export async function chat(request: Omit<ChatRequest, "chatId"> & { mine: object }, onLooking: (labels: string[]) => void): Promise<Turn> {
+export async function chat(request: Omit<ChatRequest, "chatId"> & { mine: object; retryWithoutAI?: boolean }, onLooking: (labels: string[]) => void): Promise<Turn> {
   const res = await send("POST", "chat", request, "application/x-ndjson", undefined, 45_000);
   return readTurn(res, onLooking);
 }

@@ -32,4 +32,23 @@ export const all = <T,>(shelf: Shelf) => run<T[]>(shelf, "readonly", (s) => s.ge
 export const get = <T,>(shelf: Shelf, key: string) => run<T | undefined>(shelf, "readonly", (s) => s.get(key), (m) => m.get(key) as T | undefined);
 export const put = (shelf: Shelf, key: string, value: unknown) => run<void>(shelf, "readwrite", (s) => s.put(value, key), (m) => void m.set(key, value));
 export const drop = (shelf: Shelf, key: string) => run<void>(shelf, "readwrite", (s) => s.delete(key), (m) => void m.delete(key));
+
+/** Two tabs can wake up with the same offline question. Claim its first send in one transaction. */
+export async function claimQueued(id: string, lifetime: number): Promise<boolean> {
+  let claimed = false;
+  await run<void>("notes", "readwrite", (s) => {
+    const key = "recent-sends";
+    const request = s.get(key);
+    request.onsuccess = () => {
+      const now = Date.now();
+      const recent = ((request.result ?? []) as { id: string; at: number }[]).filter(entry => now - entry.at < lifetime);
+      if (recent.some(entry => entry.id === id)) return;
+      s.put([...recent, { id, at: now }], key);
+      claimed = true;
+    };
+    return request;
+  }, () => { claimed = true; }); // Without IndexedDB there is no shared queue.
+  return claimed;
+}
+
 export const empty = () => Promise.all(SHELVES.map((shelf) => run<void>(shelf, "readwrite", (s) => s.clear(), (m) => m.clear())));
