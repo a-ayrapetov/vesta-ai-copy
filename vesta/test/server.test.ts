@@ -720,7 +720,7 @@ const garment = (name: string) => ({ name, image: JACKET });
 /** The check, the look for the head, and the picture itself. */
 const dresser = (over: Record<string, number> = {}, head: object | null = { left: 40, top: 5, right: 60, bottom: 25 }) => (call: AiCall) =>
   isTryOn(call) ? { image: PHOTO.split(",")[1] }
-  : isEyes(call) ? { answers: Object.fromEntries(Object.keys(call.input.questions).map((id) => [id, { type: "noul", noul: over[id] ?? (/^(bare|shoes|hat)/.test(id) || ["minor", "undressed", "slim"].includes(id) ? 0.02 : 0.97) }])), usage: { input_tokens: 1000 } }
+  : isEyes(call) ? { answers: Object.fromEntries(Object.keys(call.input.questions).map((id) => [id, { type: "noul", noul: over[id] ?? (/^(bare|shoes|hat)/.test(id) || ["minor", "undressed", "slim", "swim"].includes(id) ? 0.02 : 0.97) }])), usage: { input_tokens: 1000 } }
   : /every hand/i.test(call.input.messages[0].content) ? says({ hands: ["left", "right"] })
   : says({ head, hips: over.hips !== 0, feet: over.feet !== 0 });
 const wear = (over: object = {}) => ({ photo: PHOTO, garments: [garment("Brown jacket")], ...over });
@@ -810,6 +810,84 @@ test.each([
   expect(prompt).toMatch(/fully dressed/);
   expect(/plain white t-shirt/.test(prompt)).toBe(tee);
   expect(/plain straight blue jeans/.test(prompt)).toBe(jeans);
+});
+
+const beach = { undressed: 0.98, swim: 0.97 };
+test.each(["I'm Worth It High Rise Denim Shorts - Light Blue Wash", "Evie Risen Shorts", "Kancan Hazel High Rise Denim Shorts", "Bikini bottoms", "Swim trunks"])("one piece: %s must leave the original swim top alone on both attempts", async (name) => {
+  let n = 0;
+  const { browser, aiCalls } = await server({ ai: (c) => dresser(isEyes(c) && c.input.questions.same && !n++ ? { ...beach, same: 0.15 } : beach)(c) });
+  const result = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment(name)] }));
+  expect(result.status).toBe(200);
+  const forms = await Promise.all(aiCalls.filter(isTryOn).map(sentForm));
+  expect(forms).toHaveLength(2);
+  for (const form of forms) {
+    expect(form.get("prompt")).toMatch(/only.*below the waist/i);
+    expect(form.get("prompt")).toMatch(/keep the original top/i);
+    expect(form.get("prompt")).not.toMatch(/white t-shirt|plain straight blue jeans|fully dressed/i);
+  }
+  const [input, output] = aiCalls.filter(isEyes).map(c => c.input.questions);
+  expect(input.covered2.instructions).toMatch(/opaque swimwear/i);
+  expect(output.preserved.instructions).toMatch(/top/i);
+  expect(output.changed.instructions).toMatch(/below the waist/i);
+});
+
+test.each(["Bikini top", "Swimsuit top"])("one piece: an adult trying a %s keeps the original bottoms", async (name) => {
+  const { browser, aiCalls } = await server({ ai: dresser(beach) });
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment(name)] }));
+  expect(res.status).toBe(200);
+  const prompt = (await sentForm(aiCalls.find(isTryOn)!)).get("prompt");
+  expect(prompt).toMatch(/keep the original bottoms/i);
+  expect(prompt).not.toMatch(/plain straight blue jeans/i);
+});
+
+test.each([
+  ["uncertain swim coverage", { swim: 0.68 }, /coverage/i],
+  ["contradictory swim check", { bareInput: 0.93 }, /coverage/i],
+  ["a transparent product", { covered2: 0.25 }, /underwear/i],
+  ["a young subject", { minor: 0.25 }, /adult/i],
+  ["a hidden torso", { upperBody: 0.1 }, /upper body/i],
+  ["an unclear subject count", { person: 0.1 }, /clearly.*one person/i],
+  ["a cropped one-piece swimsuit", { hips: 0 }, /waist/i],
+] as const)("one piece: stop before drawing for %s", async (_, scores, reason) => {
+  const { browser, aiCalls } = await server({ ai: dresser({ ...beach, ...scores }) });
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment("One-piece swimsuit")] }));
+  expect(res.status).toBe(422);
+  expect(res.data.message).toMatch(reason);
+  expect(aiCalls.some(isTryOn)).toBe(false);
+});
+
+test.each<Record<string, number>>([{ preserved: 0.22 }, { covered: 0.13 }, { changed: 0.1 }, { bare: 0.7 }])("one piece: don't return a bad replacement %j", async (fault) => {
+  const { browser, aiCalls } = await server({ ai: dresser({ ...beach, ...fault }) });
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment("Denim shorts")] }));
+  expect(res.status).toBe(503);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(2);
+  for (const form of await Promise.all(aiCalls.filter(isTryOn).map(sentForm))) {
+    expect(form.get("prompt")).not.toMatch(/old clothes of image 0 must be gone|white t-shirt/i);
+  }
+});
+
+test("one piece: shorts with a belt still have to change", async () => {
+  const { browser } = await server({ ai: dresser({ changed: 0.1 }) });
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment("Denim shorts with belt")] }));
+  expect(res.status).toBe(503);
+});
+
+test("one piece: preserve the cropped preview of a regular dress without checking invisible bottoms", async () => {
+  const { browser, aiCalls } = await server({ ai: dresser({ hips: 0 }) });
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment("Red dress")] }));
+  expect(res.status).toBe(200);
+  expect(aiCalls.filter(isEyes).some(c => c.input.questions.preserved)).toBe(false);
+});
+
+test("one piece: a missing preservation score fails closed for an ordinary outfit too", async () => {
+  const { browser, aiCalls } = await server({ ai: (c) => {
+    const reply = dresser()(c);
+    if ("answers" in reply && reply.answers) delete reply.answers.preserved;
+    return reply;
+  } });
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment("Denim shorts")] }));
+  expect(res.status).toBe(503);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(1);
 });
 
 test("when the model in a store photo takes over, her head is painted out for the second try", async () => {

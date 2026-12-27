@@ -32,9 +32,9 @@ See [CLOUDFLARE.md](CLOUDFLARE.md) before deploying. Keep existing site credenti
    What nobody finds under one name is searched once more under its other name.
 4. **Pick.** DeepSeek chooses, and writes one or two sentences.
 
-Try it on is FLUX.2 klein 4B, and 9B when the check turns the first picture down, after clef-2 has checked that the photo shows one adult and that the clothes are not
-underwear or swimwear. The model only takes small pictures, so the face is sent along as a close-up. Before a picture
-is shown, clef-2 compares it with the original: same person, same hair, not slimmer, clothes really changed. If not, it is made again.
+Try it on uses FLUX.2 klein 4B first and 9B for a retry. Clef-2 checks for one clearly visible adult and suitable clothing, including opaque swimwear.
+Underwear, lingerie and transparent garments are excluded. A close-up helps retain the face. Before showing a result Vesta checks identity, hair, proportions,
+coverage and whether the requested clothing changed. For a single top or bottom in a full photo it checks that the opposite garment stayed the same.
 
 ## Settings, in `wrangler.jsonc`
 

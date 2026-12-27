@@ -72,13 +72,26 @@ async function countHands(env: Env, picture: Photo): Promise<number | null> {
   return found ? found.hands.length : null;
 }
 
+// A title guides placement only. The separate photo checks decide coverage.
+function placement(name: string) {
+  if (/\b(?:bikini|swim|swimsuit|bathing suit) tops?\b/i.test(name)) return "top";
+  if (/\b(?:(?:bikini|swim|swimsuit|bathing suit) bottoms?|swim trunks?|board ?shorts?)\b/i.test(name)) return "bottom";
+  if (/\b(?:swimsuits?|bathing suits?|bikini sets?)\b/i.test(name)) return "swimsuit";
+  return detectAnchorCategory(name);
+}
+
 /** How the four pictures are laid out, and the words that tell the model what is in them. */
-export function arrange(person: Picture, head: Box, garments: { name: string; picture: Picture }[], undressed: boolean, cropped = false): { pictures: Picture[]; prompt: string } {
+export function arrange(person: Picture, head: Box, garments: { name: string; picture: Picture }[], undressed: boolean, cropped = false) {
   const pictures = [within(person, SMALL), within(person, SMALL, head)];
   const each = Math.ceil(garments.length / (PICTURES - pictures.length));
   const words: string[] = [];
-  const kinds = garments.map((g) => detectAnchorCategory(g.name));
-  const missing = kinds.includes("dress") ? [] : [...(kinds.includes("top") ? [] : ["a plain white t-shirt"]), ...(kinds.includes("bottom") || cropped ? [] : ["plain straight blue jeans"])];
+  const kinds = garments.map((g) => placement(g.name));
+  const one = !undressed && kinds.length === 1 ? kinds[0] : undefined;
+  const change = one === "top" || one === "bottom" ? one : undefined;
+  const scope = change === "bottom" ? "Replace only the garment below the waist. Keep the original top exactly as in image 0, including a swim top. Add no layers."
+    : change === "top" && !cropped ? "Replace only the garment above the waist. Keep the original bottoms exactly as in image 0. Add no layers."
+    : "Preserve all unselected clothing. Add no other garments.";
+  const missing = kinds.includes("dress") || kinds.includes("swimsuit") ? [] : [...(kinds.includes("top") ? [] : ["a plain white t-shirt"]), ...(kinds.includes("bottom") || cropped ? [] : ["plain straight blue jeans"])];
   for (let i = 0; i < garments.length; i += each) {
     const [a, b] = garments.slice(i, i + each);
     const n = pictures.length;
@@ -86,8 +99,8 @@ export function arrange(person: Picture, head: Box, garments: { name: string; pi
     pictures.push(b ? sideBySide(a.picture, b.picture, SMALL) : within(a.picture, SMALL));
   }
   return {
-    pictures,
-    prompt: `Edit image 0, a photo of a person. Image 1 is a close-up of the same person's head. Change only the clothes: dress the person in ${words.join("; ")}. Take only the named piece from each of those pictures, never the people in them: they are only mannequins. Pieces that replace something the person wears take its place; open jackets, cardigans and overshirts go over the top.${undressed ? ` In image 0 the person is not dressed; in the result they are fully dressed, with no underwear and no bare chest showing.${missing.length ? ` They also wear ${missing.join(" and ")}.` : ""}` : ""} The face must be exactly the face in image 1: same eyes, nose, mouth, skin and age, no makeup added, no beautifying; anything in front of it, like a phone, stays. The body stays exactly as wide and as tall as in image 0, never slimmer. Keep the hair, pose, arms, hands, camera angle and background of image 0, and end the picture where image 0 ends: nothing below its lower edge is added.${cropped ? " Image 0 is a close photo that ends above the waist, and so does the result: the head stays exactly as large and in the same place, the camera does not move back, and no waist, legs or feet come into view." : ""} Realistic photo.`,
+    pictures, change: cropped ? undefined : change,
+    prompt: `Edit image 0, a photo of a person. Image 1 is a close-up of the same person's head. Change only the clothes: dress the person in ${words.join("; ")}. Take only the named piece from each of those pictures, never the people in them: they are only mannequins. Pieces that replace something the person wears take its place; open jackets, cardigans and overshirts go over the top.${undressed ? ` In image 0 the person is not dressed; in the result they are fully dressed, with no underwear and no bare chest showing.${missing.length ? ` They also wear ${missing.join(" and ")}.` : ""}` : ` ${scope}`} The face must be exactly the face in image 1: same eyes, nose, mouth, skin and age, no makeup added, no beautifying; anything in front of it, like a phone, stays. The body stays exactly as wide and as tall as in image 0, never slimmer. Keep the hair, pose, arms, hands, camera angle and background of image 0, and end the picture where image 0 ends: nothing below its lower edge is added.${cropped ? " Image 0 is a close photo that ends above the waist, and so does the result: the head stays exactly as large and in the same place, the camera does not move back, and no waist, legs or feet come into view." : ""} Realistic photo.`,
   };
 }
 
@@ -124,30 +137,35 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
     readPerson(env, photo, person),
   ]);
   if (!found || !body) throw new HttpError(503, "Trying on isn't working right now. Try again in a minute.");
-  if (found.person < 0.5) throw new HttpError(422, "I need a photo with one person in it, from the knees up or more.");
+  if (found.person < 0.5) throw new HttpError(422, "I couldn't clearly identify one person. Try a brighter photo of just you against a simple background.");
+  if (found.upperBody < 0.5) throw new HttpError(422, "I couldn't see your upper body clearly. Try a photo with your face and torso in view.");
   // Without the head to go by, the model makes up a different person
   if (!body.head) throw new HttpError(422, "Your head isn't in this photo, so the picture wouldn't be you. Use one with all of you in it. Here's your look, laid out meanwhile.");
   if (!isGrown(found)) throw new HttpError(422, "I only make these pictures when the photo clearly shows an adult. Here's your look, laid out instead.");
+  if (found.bareInput >= 0.5 || (found.undressed >= 0.5 && found.swim > 0.1 && found.swim < 0.9)) {
+    throw new HttpError(422, "I couldn't verify the coverage in this photo. Try a brighter photo in opaque clothing or swimwear.");
+  }
+  const needsCover = found.undressed >= 0.5 && found.swim < 0.9;
   // Nobody wears two pairs of jeans; tops and jackets can be layered
   const worn = new Set<string>();
   const shoes = new Set(clothes.filter((c, i) => found.shoes[i] || SHOES.test(c.name)));
   const hats = new Set(clothes.filter((_, i) => found.hat[i]));
   const decent = clothes.filter((c, i) => {
-    if (found.bare[i] >= 0.5) return false;
-    const kind = shoes.has(c) ? "shoes" : detectAnchorCategory(c.name);
-    if (["bottom", "dress", "shoes", "bag"].includes(kind) && worn.has(kind)) return false;
+    if (!found.wearable[i]) return false;
+    const kind = shoes.has(c) ? "shoes" : placement(c.name);
+    if (["bottom", "dress", "swimsuit", "shoes", "bag"].includes(kind) && worn.has(kind)) return false;
     return worn.add(kind);
   });
-  if (decent.length === 0) throw new HttpError(422, "I don't put underwear, swimwear or see-through clothes on photos.");
+  if (decent.length === 0) throw new HttpError(422, "Choose opaque clothing or swimwear. I can't try on underwear, lingerie or see-through pieces.");
 
   // With shoes in the order, a photo that ends at the thighs would get tiny legs squeezed in; with trousers and a
   // selfie the model made up a whole body and called it hers (2026-12-25). So: only what the photo has room for
-  const below = (g: (typeof clothes)[number]) => shoes.has(g) || ["shoes", "bottom", "bag"].includes(detectAnchorCategory(g.name));
+  const below = (g: (typeof clothes)[number]) => shoes.has(g) || ["shoes", "bottom", "bag", "swimsuit"].includes(placement(g.name));
   const visible = decent.filter((g) => (body.hips || !below(g)) && (body.feet || !shoes.has(g)));
   if (visible.length === 0) throw new HttpError(422, body.hips || decent.every((g) => shoes.has(g)) ? "For shoes I need a photo with your feet in it." : "Your photo ends above your waist, so there's no room for this. Use one from the knees up. Here's your look, laid out meanwhile.");
   const note = visible.length === decent.length ? undefined : body.hips ? "Your feet aren't in this photo, so the shoes aren't on it." : "Your photo ends above your waist, so this is only the top half. Use one from the knees up to see the whole look.";
   const head = body.head;
-  let { pictures, prompt } = arrange(person, head, visible, found.undressed >= 0.5, !body.hips);
+  let { pictures, prompt, change } = arrange(person, head, visible, needsCover, !body.hips);
   // The photo's own shape, at about a megapixel, in steps of 16 as the model wants
   const k = Math.sqrt(1_000_000 / (person.width * person.height));
   const side = (n: number) => Math.min(1920, Math.max(256, Math.floor((n * k) / 16) * 16));
@@ -184,7 +202,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       const bytes = Uint8Array.from(atob(image), (c) => c.charCodeAt(0));
       const contentType = bytes[0] === 0x89 ? "image/png" : "image/jpeg";
       const [seen, hands] = await Promise.all([
-        compare(env, { content_type: photo.contentType, base64: photo.base64 }, { content_type: contentType, base64: image }, visible.some((g) => hats.has(g))),
+        compare(env, { content_type: photo.contentType, base64: photo.base64 }, { content_type: contentType, base64: image }, visible.some((g) => hats.has(g)), change),
         countHands(env, { contentType, base64: image }),
       ]);
       console.log(JSON.stringify({ tryon: tries, by: model.id.slice(-2), ...seen, hands, ms: Date.now() - started }));
@@ -193,8 +211,13 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         break;
       }
       // Whatever a title or a photo made the model do: nobody is shown undressed
-      if (seen.bare >= 0.5) {
+      if (seen.bare >= 0.5 || seen.covered < 0.9) {
         why = "I couldn't make a good picture with these pieces. Try other ones.";
+        continue;
+      }
+      if (change && seen.preserved < 0.9) {
+        why = "I couldn't keep the rest of your outfit unchanged. Here's the look laid out instead.";
+        prompt += " Important: keep every unselected item exactly as it was. Do not add a layer.";
         continue;
       }
       if (hands > 2) {
@@ -202,9 +225,9 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         prompt += " Important: the person has exactly two arms and two hands, in the same place as in image 0. The last try added a third.";
         continue;
       }
-      if (dressing && seen.changed < 0.5) {
+      if ((change || dressing) && seen.changed < 0.5) {
         why = "The new clothes didn't take this time. Try again, or try fewer pieces.";
-        prompt += " Important: the old clothes of image 0 must be gone, replaced by the new ones.";
+        prompt += " Important: replace only the selected clothing with the new pieces. Leave everything else unchanged.";
         continue;
       }
       // A selfie that came back as a whole person: the face is right, the body is somebody else's. The head gives it away, it got
@@ -227,7 +250,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
             const model = await readPerson(env, { contentType: g.photo.content_type, base64: g.photo.base64 }, g.picture);
             return model?.head ? { ...g, picture: cover(g.picture, model.head) } : g;
           }));
-          ({ pictures, prompt } = arrange(person, head, headless, found.undressed >= 0.5, !body.hips));
+          ({ pictures, prompt } = arrange(person, head, headless, needsCover, !body.hips));
         }
         continue;
       }

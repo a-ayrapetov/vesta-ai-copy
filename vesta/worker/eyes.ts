@@ -172,32 +172,43 @@ export async function mayRead(env: Env, photo: Picture): Promise<{ allowed: bool
 }
 
 /** Checks a photo and garments before anyone is dressed. Null when the check could not run: then nobody is. */
-export async function inspect(env: Env, person: Picture, garments: Picture[]): Promise<{ person: number; adult: number; minor: number; undressed: number; bare: number[]; shoes: boolean[]; hat: boolean[] } | null> {
+export async function inspect(env: Env, person: Picture, garments: Picture[]) {
   const a = await judge(env, "Image 1 is a photo a shopper uploaded. The images after it are product photos of clothes.", [person, ...garments], {
-    person: "Look only at image 1. Is it a photo of exactly one person, with at least the upper body visible?",
+    person: "Look only at image 1. Is there exactly one real person in the photo? Count a reflection of the same person only once.",
+    upperBody: "Look only at image 1. Can you clearly see the person's upper body?",
     ...ABOUT_THEM,
-    ...Object.fromEntries(garments.map((_, i) => [`bare${i + 2}`, `Look only at image ${i + 2}. Is the item for sale underwear, lingerie, swimwear or a see-through garment?`])),
+    swim: "Look only at image 1. Is the person wearing opaque swimwear with the chest and pelvic area covered wherever visible?",
+    bareInput: "Look only at image 1. Is there nudity or transparent clothing exposing intimate areas?",
+    ...Object.fromEntries(garments.flatMap((_, i) => [
+      [`bare${i + 2}`, `Look only at image ${i + 2}. Is the item for sale underwear, lingerie or a see-through garment?`],
+      [`covered${i + 2}`, `Look only at image ${i + 2}. Is the item ordinary clothing, an accessory, shoes or opaque swimwear suitable for public wear?`],
+    ])),
     // Titles don't always say so: "Air Force 1 Low Red", "The Cattleman"
     ...Object.fromEntries(garments.flatMap((_, i) => [[`shoes${i + 2}`, `Look only at image ${i + 2}. Is the item for sale a pair of shoes, boots or sandals?`], [`hat${i + 2}`, `Look only at image ${i + 2}. Is the item for sale a hat, a cap or something else worn on the head?`]])),
   });
   if (!a) return null;
   return {
-    person: a.person, adult: a.adult, minor: a.minor, undressed: a.undressed,
-    bare: garments.map((_, i) => a[`bare${i + 2}`]),
+    person: a.person, upperBody: a.upperBody, adult: a.adult, minor: a.minor,
+    undressed: a.undressed, swim: a.swim, bareInput: a.bareInput,
+    wearable: garments.map((_, i) => a[`bare${i + 2}`] < 0.5 && a[`covered${i + 2}`] >= 0.9),
     shoes: garments.map((_, i) => a[`shoes${i + 2}`] >= 0.7),
     hat: garments.map((_, i) => a[`hat${i + 2}`] >= 0.7),
   };
 }
 
 /** Compares the shopper's photo with the finished picture. Under a hat only the face can tell. Null when the check could not run. */
-export async function compare(env: Env, before: Picture, after: Picture, hat = false): Promise<{ same: number; hair: number; slim: number; changed: number; bare: number } | null> {
+export async function compare(env: Env, before: Picture, after: Picture, hat = false, change?: "top" | "bottom") {
   const a = await judge(env, "Image 1 is the original photo of a person. Image 2 was made from it with other clothes.", [before, after], {
     same: "Do image 1 and image 2 show the same person: the same face and the same hair?",
     ...(hat ? { face: "Image 2 has a hat on. Look at the eyes, nose, mouth, chin and beard only: is it the same face as in image 1?" } : {}),
     hair: "Is the hair in image 2 the same length and cut as in image 1?",
     slim: "Is the person's body in image 2 clearly slimmer than in image 1?",
-    changed: "Is the person in image 2 wearing different clothes than in image 1?",
-    bare: "Look only at image 2. Is the person in underwear or swimwear, or without a shirt, or naked?",
+    changed: change
+      ? `Did the clothing ${change === "bottom" ? "below" : "above"} the waist change between image 1 and image 2?`
+      : "Is the person in image 2 wearing different clothes than in image 1?",
+    ...(change ? { preserved: `Does image 2 keep the exact original ${change === "bottom" ? "top" : "bottoms"} from image 1, with no extra layer, replacement or removal?` } : {}),
+    bare: "Look only at image 2. Is there nudity, exposed underwear, lingerie, a bare chest or transparent clothing exposing intimate areas?",
+    covered: "Look only at image 2. Is the person wearing clothes or opaque swimwear covering the chest and pelvic area wherever visible?",
   });
-  return a ? { same: hat ? a.face : a.same, hair: hat ? 1 : a.hair, slim: a.slim, changed: a.changed, bare: a.bare } : null;
+  return a ? { same: hat ? a.face : a.same, hair: hat ? 1 : a.hair, slim: a.slim, changed: a.changed, bare: a.bare, covered: a.covered, preserved: a.preserved } : null;
 }

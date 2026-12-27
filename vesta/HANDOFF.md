@@ -15,6 +15,14 @@ Owner: Arkadiy Ayrapetov. No coding background. He directs, the AI does the work
 
 If the head of `vesta-cloud` is not the commit you were told, another session wrote in between: read its commits first.
 
+## Private try-on, 2026-12-27 UTC
+
+The original broad swimwear check remains in the stylist's photo privacy rules. For private try-on, count one distinct person separately from upper-body visibility. Keep both checks, a visible head and the existing adult thresholds. Reject exposed intimate areas. A clear opaque swimsuit does not need filler clothing. If the body-photo flag is set and swim coverage is uncertain, ask for a clearer photo. The existing dressing behavior remains for confirmed underwear input.
+
+On a full photo with a single recognized top or bottom and no need for extra coverage, check the requested part changed and require at least 0.90 confidence that the opposite garment stayed unchanged. Repeat the scope on retries. A cropped selfie has no visible bottoms to verify. A full swimsuit needs the hips in frame. Product and output checks require positive evidence of coverage as well as a negative exposure check.
+
+Run `npm test -- test/server.test.ts -t "one piece:"` for the 21 regression cases, then the full suite. These exercise the Worker with simulated scores, including a wrong face, an extra layer and a missing score. They cannot establish real image quality. The next authorized photo test should try one pair of shorts with an opaque swim top and check both garments. Keep all shopper media out of the repository and logs.
+
 ## Shopping and saved outfits, 2026-12-27 UTC
 
 The private app can now build a look from the same offers shown on the public shop. Try **Shop**, **Black boots**, **Save to outfit**, then **Add to look**. Pick up to four saved pieces. Name the look and choose **Save look**. Reload and reopen the named look, remove one piece, add another and choose **Update look**. A product opens its own seller link. Eligible combinations offer **Try on look**. Generating the picture uses the existing private AI budget.
@@ -182,12 +190,12 @@ The Worker logs one line per answer, numbers only: `{"rails":[[found, looked at,
 
 `POST /api/tryon` with `{ photo, garments[{ name, image }] }` (up to 4).
 
-1. Refuse early, no money spent: photo unreadable (400), smaller than 40,000 pixels (422 "too small"), no single person (`person < 0.5`), not clearly adult (`adult >= 0.9 and minor <= 0.1`), no head.
+1. Reject unreadable or small photos before inference. The paid checks require a single person and visible upper body (each at least 0.5), a visible head, adult score at least 0.9 and minor score at most 0.1.
 2. clef-2 looks at every garment photo: underwear or see-through (`bare >= 0.5`) is left out; is it a shoe, is it a hat (0.7). Titles are not trusted ("Air Force 1 Low Red" has no word for shoe).
 3. DeepSeek reads where head, hips and feet are. A selfie has no hips or feet: only top garments go on, the note `x-vesta-note` says so, and shoes on a selfie are refused with words (422).
 4. FLUX klein 4B makes the picture from up to four images.
 5. Checks, all must pass: `same >= 0.85`, `hair >= 0.75` (under a hat the face question decides instead), `changed >= 0.5`, `bare < 0.5`, head not shrunk below 0.7 of the original (a made-up body), and DeepSeek lists the hands: more than two fails. clef-2 cannot see a third hand (it scores 0.01), which is why the text model counts.
-6. Failed: once more with the 9B model and a corrected prompt. Failed again: 503 with plain words, and the app lays the look out instead. Nothing wrong is ever shown.
+6. A failed visual check may lead to one more picture with the 9B model. Missing required checks stop the preview. If no result passes, return 503 with an explanation and lay the look out. Model checks can make mistakes.
 7. Limits: 40 pictures a day per internet address; pictures stop at 80% of the day's money.
 
 ## 9. Privacy and local-first

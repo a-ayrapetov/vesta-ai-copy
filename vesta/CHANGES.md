@@ -282,12 +282,20 @@ The combined local suite passed 343 tests. Model and merchant responses in these
 
 The first Android 15 run opened the app twice without crashing. Chrome exposed an empty editable field and placed the label on the adjacent Search stores button. The script now recognizes that pair and still checks the typed word on the editable field itself. The captured UI fixture reproduced the miss and verifies the correction. No runtime or package change.
 
+## Single garment try-on, 2026-12-27 UTC
+
+| Problem | Change | Check |
+|---|---|---|
+| Changing shorts over an opaque swim top requested a white shirt too. | Keep the original top or bottoms on a single garment swap, including the second attempt. Check the selected region changed and the opposite garment stayed in place. | All three reported shorts and a belt case, retry, missing and contradictory scores. |
+| Every swimsuit was refused and one message conflated a hidden torso with multiple people. | Recognize opaque adult swimwear separately. Check product and output coverage. Require one adult and separate the two framing messages. | 17 of 18 initial cases failed before the fix. Three more cases failed in review. All 21 now pass in the 366-test suite with simulated models. |
+| The Android login smoke result was out of date. | Record the unchanged package opening the public shop, taking search input and reopening on Android 15. | Emulator run 52077565180 passed. Physical phone still open. |
+
 ## Open
 
 | What | Matters when |
 |---|---|
 | Current offers and long-lived offline copies | Before a commercial launch, check the catalog identity and terms, distinguish saved prices from live offers, and limit retention of catalog images and product data. |
-| The Android package on a real Samsung, already signed in, with a photo | Now: Arkadiy is the first. The emulator only saw the password page |
+| Signed-in try-on on a physical Samsung | Verify a consenting adult's opaque swim top stays unchanged when replacing shorts. The emulator tested the shop only. |
 | Google asks for registered developers for packages outside its store: worldwide in 2027 | Before 2027: register, or put it in the Play Store |
 | iPhone: Apple lets nobody install an app from a file. Safari, Share, Add to Home Screen makes it an app. Tried in Safari's engine, not on a real iPhone | When Anisa opens it |
 | "What suits me?" can still bring one piece close to what they have on | Now and then |
