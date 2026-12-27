@@ -1,0 +1,325 @@
+"""A failed fitting can be reviewed again without resending anything until confirmed."""
+import json
+import os
+from pathlib import Path
+from urllib.parse import urlsplit
+
+from playwright.sync_api import expect, sync_playwright
+from people import DIST, ORIGIN, POLICY, RAILS, check_pixels, fixture
+
+
+def check(browser, case):
+    engine = browser.browser_type.name
+    scope = "a" * 32 if case in ("isolated", "replacement", "offline_switch", "offline_race") else None
+    ctx = browser.new_context(viewport={"width": 384, "height": 740}, is_mobile=True,
+                              has_touch=True, service_workers="block", offline=True)
+    ctx.add_init_script("Object.defineProperty(navigator, 'onLine', {get: () => true})")
+    page = ctx.new_page()
+    page.set_default_timeout(15000)
+    errors, attempts = [], []
+    page.on("pageerror", lambda error: errors.append(error.name))
+    reply = "quality"
+
+    def respond(route):
+        req = route.request
+        if req.url.startswith("blob:" + ORIGIN + "/"):
+            return route.continue_()
+        if not req.url.startswith(ORIGIN + "/"):
+            errors.append("unexpected origin")
+            return route.abort()
+        path = urlsplit(req.url).path
+        if path == "/":
+            html = (DIST / "index.html").read_text(encoding="utf8")
+            if scope:
+                html = html.replace("<html ", f'<html data-vesta-visitor="{scope}" ', 1)
+            return route.fulfill(body=html, content_type="text/html", headers={"Content-Security-Policy": POLICY})
+        if path == "/api/chat":
+            answer = dict(step="done", ask="boots", reply="Sample outfit", rails=RAILS)
+            return route.fulfill(content_type="application/x-ndjson", body=json.dumps(answer) + "\n")
+        if path == "/api/tryon":
+            if req.headers.get("x-vesta-visitor") != scope:
+                errors.append("wrong workspace")
+            attempts.append(req.post_data_json)
+            if reply == "offline":
+                return route.abort()
+            if reply == "success":
+                return route.fulfill(path=DIST / "shop/campaign.webp")
+            status = {"invalid": 422, "limit": 429}.get(reply, 503)
+            headers = {} if reply == "unavailable" else {"X-Vesta-Review": "photo"}
+            return route.fulfill(status=status, headers=headers, json={"message": "Preview unavailable"})
+        if req.method != "GET":
+            errors.append("unexpected write")
+            return route.abort()
+        if path.startswith("/api/"):
+            return route.fulfill(content_type="application/json", body="null" if path == "/api/fit" else "[]")
+        asset = (DIST / path[1:]).resolve()
+        if DIST in asset.parents and asset.is_file():
+            return route.fulfill(path=asset)
+        return route.fulfill(status=404)
+
+    ctx.route("**/*", respond)
+
+    def button(label):
+        return page.get_by_role("button", name=label, exact=True)
+
+    def shot(label):
+        if folder := os.getenv("VESTA_REVIEW_SHOTS"):
+            page.screenshot(path=Path(folder) / f"{engine}-{case}-{label}.png")
+
+    def saved_photo():
+        return page.evaluate("""async name => {
+          const db = await new Promise(ok => {
+            const r = indexedDB.open(name); r.onsuccess = () => ok(r.result);
+          });
+          const tx = db.transaction("notes"), r = tx.objectStore("notes").get("me");
+          await new Promise(ok => tx.oncomplete = ok);
+          db.close(); return r.result ?? null;
+        }""", "vesta-" + scope if scope else "vesta")
+
+    again, offline = button("Review this photo again"), button("Try again")
+    confirm, cancel = button("Use my solo photo"), button("Cancel photo")
+    solo = page.locator(".tryon input[type=file]").first
+    group = page.locator(".tryon .pick-person input").first
+    keep = page.locator(".tryon .keep input")
+    alert = page.locator(".tryon [role=alert]").first
+    review = page.locator("dialog.people[open]")
+    try:
+        page.goto(ORIGIN)
+        page.locator(".composer textarea").fill("boots")
+        button("Send").tap()
+        button("See this look on me").tap()
+        page.locator(".tryon").wait_for()
+        one = fixture(page, 1)
+
+        def send():
+            solo.set_input_files(one)
+            confirm.tap()
+
+        if case in ("solo", "isolated"):
+            if case == "solo":
+                send()
+            else:
+                group.set_input_files(fixture(page, 2))
+                button("Person 2").tap()
+                button("Try it on me").tap()
+            expect(alert).to_have_text("Preview unavailable")
+            shot("failed")
+            expect(again).to_be_visible()
+            assert not offline.count() and len(attempts) == 1
+            if case == "isolated":
+                check_pixels(attempts[0]["photo"], "red")
+            again.tap()
+            confirm.wait_for()
+            expect(cancel).to_be_visible()
+            cancel.scroll_into_view_if_needed()
+            shot("review")
+            assert len(attempts) == 1 and not saved_photo()
+            cancel.tap()
+            expect(review).to_have_count(0)
+            expect(again).to_be_visible()
+            assert len(attempts) == 1
+            again.tap()
+            confirm.wait_for()
+            assert len(attempts) == 1
+            review.locator(".coverage input").check()
+            reply = "success"
+            confirm.tap()
+            page.locator(".tryon .worn").wait_for()
+            assert not again.count() and not offline.count()
+            assert len(attempts) == 2 and attempts[1]["photo"] == attempts[0]["photo"]
+            assert not attempts[0]["allowBasics"] and attempts[1]["allowBasics"]
+            assert not saved_photo()
+        elif case == "different":
+            send()
+            again.wait_for()
+            keep.tap()
+            expect(keep).to_be_checked()
+            group.set_input_files(fixture(page, 2))
+            button("Person 2").tap()
+            button("Try it on me").tap()
+            again.wait_for()
+            assert len(attempts) == 2
+            check_pixels(attempts[1]["photo"], "red")
+            again.tap()
+            confirm.wait_for()
+            reply = "success"
+            confirm.tap()
+            page.locator(".tryon .worn").wait_for()
+            assert len(attempts) == 3
+            assert attempts[2]["photo"] == attempts[1]["photo"] != attempts[0]["photo"]
+            assert saved_photo() == attempts[0]["photo"]
+        elif case == "gates":
+            for reply in ("invalid", "limit", "unavailable", "offline"):
+                send()
+                if reply == "offline":
+                    offline.wait_for()
+                else:
+                    expect(alert).to_have_text("Preview unavailable")
+                    assert not offline.count()
+                assert not again.count()
+            assert len(attempts) == 4
+        elif case == "replacement":
+            send()
+            again.wait_for()
+            solo.set_input_files(dict(name="broken.jpg", mimeType="image/jpeg", buffer=b"not an image"))
+            expect(alert).to_contain_text("JPEG or PNG")
+            assert not again.count() and not offline.count()
+            send()
+            again.wait_for()
+            group.set_input_files(fixture(page, 2))
+            button("Person 1").wait_for()
+            button("Cancel selection").tap()
+            expect(review).to_have_count(0)
+            assert len(attempts) == 2 and not again.count()
+            page.evaluate("""() => {
+              const send=window.fetch;
+              window.fetch=async (url, options) => {
+                const response=await send(url,options);
+                if(url!=="/api/tryon")return response;
+                return new Promise(resolve=>{
+                  window.release=()=>resolve(response);
+                  document.documentElement.dataset.delayed="yes";
+                });
+              };
+            }""")
+            send()
+            page.locator("html[data-delayed=yes]").wait_for()
+            solo.set_input_files(dict(name="broken.jpg", mimeType="image/jpeg", buffer=b"not an image"))
+            expect(alert).to_contain_text("JPEG or PNG")
+            page.evaluate("window.release()")
+            page.wait_for_timeout(200)
+            expect(alert).to_contain_text("JPEG or PNG")
+            assert len(attempts) == 3 and not again.count() and not offline.count()
+        elif case.startswith("offline_"):
+            reply = "offline"
+            send()
+            offline.wait_for()
+            keep.tap()
+            expect(keep).to_be_checked()
+            assert saved_photo() == attempts[0]["photo"]
+            reply = "success"
+            other = ctx.new_page()
+            other.goto(ORIGIN)
+            page.bring_to_front()
+            if case == "offline_current":
+                # A failed lookup must not send, or prevent a later deliberate retry.
+                page.evaluate("""() => {
+                  const proto=IDBObjectStore.prototype, get=proto.get;
+                  proto.get=function(key) {
+                    if(this.name==="notes" && key==="me") {
+                      proto.get=get;
+                      throw new DOMException("Storage unavailable","UnknownError");
+                    }
+                    return get.call(this,key);
+                  };
+                }""")
+                offline.tap()
+                expect(page.locator(".tryon")).to_contain_text("couldn't check this photo")
+                expect(offline).to_be_enabled()
+                assert len(attempts) == 1
+            # Pause after the workspace check, before the saved photo is read.
+            if case != "offline_deleted":
+                page.evaluate("""() => {
+                  const proto=IDBObjectStore.prototype, get=proto.get;
+                  proto.get=function(key) {
+                    const req=get.call(this,key);
+                    if(this.name==="notes" && String(key).startsWith("vesta-reset")) {
+                      proto.get=get;
+                      const tx=this.transaction, done=tx.oncomplete;
+                      tx.oncomplete=event=>{
+                        window.finishCheck=()=>done.call(tx,event);
+                        document.documentElement.dataset.paused="yes";
+                      };
+                    }
+                    return req;
+                  };
+                }""")
+                offline.tap()
+                page.locator("html[data-paused=yes]").wait_for()
+                expect(offline).to_be_disabled()
+                expect(keep).to_be_disabled()
+                expect(solo).to_be_disabled()
+                assert len(attempts) == 1
+            if case != "offline_current":
+                replacement = other.evaluate("""async ([name, replace]) => {
+                  const db=await new Promise(ok=>{const r=indexedDB.open(name);r.onsuccess=()=>ok(r.result)});
+                  const tx=db.transaction("notes","readwrite"), notes=tx.objectStore("notes");
+                  const value=replace ? document.createElement("canvas").toDataURL() : null;
+                  if(replace)notes.put(value,"me");else notes.delete("me");
+                  await new Promise(ok=>tx.oncomplete=ok);db.close();return value;
+                }""", ["vesta-" + scope if scope else "vesta", case == "offline_switch"])
+            if case == "offline_deleted":
+                offline.tap()
+            else:
+                page.evaluate("window.finishCheck()")
+            if case == "offline_current":
+                page.locator(".tryon .worn").wait_for()
+                expect(alert).to_have_count(0)
+                assert len(attempts) == 2 and attempts[0] == attempts[1]
+            else:
+                expect(offline).to_have_count(0)
+                expect(page.locator(".tryon [role=alert]")).to_contain_text("another tab")
+                expect(solo).to_be_enabled()
+                expect(group).to_be_enabled()
+                last = page.locator(".tryon .last-photo img")
+                if replacement:
+                    assert last.get_attribute("src") == replacement
+                else:
+                    expect(last).to_have_count(0)
+                shot("blocked")
+                assert len(attempts) == 1 and saved_photo() == replacement
+        elif case == "deleted":
+            send()
+            again.wait_for()
+            keep.tap()
+            expect(keep).to_be_checked()
+            keep.tap()
+            expect(again).to_have_count(0)
+            assert not saved_photo() and len(attempts) == 1
+            send()
+            again.wait_for()
+            keep.tap()
+            expect(keep).to_be_checked()
+            again.tap()
+            confirm.wait_for()
+            # A different tab removed the saved photo while this review was open.
+            page.evaluate("""async () => {
+              const db=await new Promise(ok=>{const r=indexedDB.open("vesta");r.onsuccess=()=>ok(r.result)});
+              const tx=db.transaction("notes","readwrite");
+              tx.objectStore("notes").delete("me");
+              await new Promise(ok=>tx.oncomplete=ok);db.close();
+            }""")
+            confirm.tap()
+            expect(review).to_have_count(0)
+            expect(again).to_have_count(0)
+            assert len(attempts) == 2 and not saved_photo()
+        elif case == "forgotten":
+            send()
+            again.wait_for()
+            # Simulate another tab clearing this workspace while notifications were missed.
+            page.evaluate("""async () => {
+              const db=await new Promise(ok=>{const r=indexedDB.open("vesta");r.onsuccess=()=>ok(r.result)});
+              const tx=db.transaction([...db.objectStoreNames],"readwrite");
+              for(const name of db.objectStoreNames)tx.objectStore(name).clear();
+              tx.objectStore("notes").put("new-workspace","vesta-reset");
+              await new Promise(ok=>tx.oncomplete=ok);db.close();
+            }""")
+            again.tap()
+            page.locator(".welcome").wait_for()
+            assert len(attempts) == 1 and not review.count() and not saved_photo()
+        assert not errors, errors
+        print(engine, "PASS", case, "explicit fitting requests", len(attempts), flush=True)
+    finally:
+        ctx.close()
+
+
+if __name__ == "__main__":
+    with sync_playwright() as pw:
+        for engine in (pw.chromium, pw.webkit):
+            browser = engine.launch(headless=True)
+            try:
+                for case in ("solo", "isolated", "different", "gates", "replacement", "deleted", "forgotten",
+                             "offline_deleted", "offline_switch", "offline_race", "offline_current"):
+                    check(browser, case)
+            finally:
+                browser.close()

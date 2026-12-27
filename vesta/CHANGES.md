@@ -3,6 +3,16 @@
 Anisa's original is untouched: `AnisaAl/vesta-ai-copy`, and the `main` branch here. Everything below is on
 branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git log -- vesta`.
 
+## 2026-12-27 | Fitting accuracy and photo review
+
+| Shopper problem | Change | Evidence |
+|---|---|---|
+| An editor copied a catalog hand and added a wrap. A second preview showed a pendant absent from the visible original. | Exclude isolated catalog hands from the dress guide. Check the full preview for extra hands, arms and wraps independently. Retry those failures from the original. Compare a reported necklace against the shopper photo seen alone. | Simulated errors and clean controls, plus paid trials with the two stock coats. Both produced red silk dress previews during development. Small details and pose can still change. A navy suit missed the product match threshold. |
+| Retrying a connection failure could send an old saved photo after another tab removed or replaced it. | Verify the current stored photo just before retry. Stop when storage cannot be read. Keep the retry control disabled during the check. | In Chromium and WebKit, both member and guest retries stopped on deletion, replacement or blocked reads. A fast double tap sent only once. |
+| A dress could have the wrong fabric color. A suit could lose the second row of buttons or leave a torso uncovered. | Read a bounded color and suit construction from the original listing photo. Direct the edit to the new garment's coverage and the shopper's original build. Start dresses with Klein 9B, which matched this garment more often in development. Use Dev first for complete suits and swim sets when permitted by the deadline and allowance. | Regressions cover both jacket fronts, trousers and skirts, unknown color text, retry, charge and original photo matching. Paid trials were mixed. A pixel filter that lost garment detail was discarded. |
+| A high confidence score could contradict the reviewer's own descriptions of shoes or jewelry. | Compare visible categories on both sides, including socks and separate belts. Use a larger side-by-side comparison. Require the same identity, body, coverage, item and accessory checks on every retry. | The old decision accepted six contradictions in simulated photos. Tests now cover conflicting and equivalent inventories and a combined shape and accessory error. |
+| A rejected preview forced the shopper to reopen the photo library. | Mark only completed quality failures for fresh review with a private, uncached response. The shopper can review the approved solo photo or isolated crop before choosing whether to send it again. | Offline tests cover opening, cancellation, replacement, forgotten photos, stale replies and one explicit confirmation. Safety, quota and connection failures are handled separately. |
+
 ## 2026-12-27 | Full outfit editor and review
 
 | Problem | Change | Evidence |

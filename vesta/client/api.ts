@@ -7,6 +7,8 @@ import { isCurrentPage, StorageError, whileUnnamed, withQuestion } from "./store
 export class Offline extends Error {
   constructor() { super("No connection. Check your internet and try again."); }
 }
+/** The preview failed its final quality check. A new send needs a fresh review. */
+export class PhotoReviewRequired extends Error {}
 const PATIENCE_MS = 75_000;
 
 async function send(method: string, path: string, body?: unknown, accept?: string, stop?: AbortSignal, patience?: number): Promise<Response> {
@@ -24,6 +26,10 @@ async function dispatch(method: string, path: string, body?: unknown, accept = "
   }
   if (res.ok) return res;
   const { message } = (await res.json().catch(() => ({}))) as { message?: string };
+  if (method === "POST" && path === "tryon" && res.status === 503 && res.headers.get("X-Vesta-Review") === "photo") {
+    if (!await isCurrentPage()) throw new StorageError("Your data was deleted.");
+    throw new PhotoReviewRequired(message || "I couldn't verify the preview.");
+  }
   throw new Error(message || "Something broke. Try again.");
 }
 

@@ -52,7 +52,8 @@ async function run<T>(shelf: Shelf, mode: IDBTransactionMode, work: (s: IDBObjec
   return new Promise((done, fail) => {
     const all = db.transaction(scope ?? (writing && shelf !== "notes" ? [shelf, "notes"] : shelf), mode, { durability });
     let request: IDBRequest<any>;
-    all.oncomplete = () => done(request.result);
+    // A synchronous read failure already rejected the promise, but its empty transaction can complete.
+    all.oncomplete = () => { if (request) done(request.result); };
     all.onerror = all.onabort = () => fail(new StorageError(all.error?.name === "QuotaExceededError" ? "This phone is out of space, so that could not be kept." : "This phone could not keep that."));
     if (!writing) { request = work(all.objectStore(shelf)); return; }
     // A late answer or an old offline queue must never repopulate an erased shelf.

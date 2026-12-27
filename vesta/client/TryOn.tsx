@@ -3,7 +3,7 @@ import type { Item } from "../shared/types";
 import { Icon } from "./icons";
 import { PhotoButton } from "./PhotoButton";
 import { PersonButton, PersonPicker } from "./PersonPicker";
-import { ANDROID_APP, fileFrom, IPHONE, money, Offline, photoAt, shrink, wear } from "./api";
+import { ANDROID_APP, fileFrom, IPHONE, money, Offline, photoAt, PhotoReviewRequired, shrink, wear } from "./api";
 import * as store from "./store";
 
 /** The shopper's photo as a data URL, kept until the page closes, so nobody has to choose it twice. On the phone for longer only if they say so. */
@@ -28,7 +28,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
   const [note, setNote] = useState("");
   const [problem, setProblem] = useState("");
   const [attempt, setAttempt] = useState(0); // choosing the same photo again is a second try
-  const [retry, setRetry] = useState(false);
+  const [retry, setRetry] = useState<"offline" | "review">();
   const [solo, setSolo] = useState<{ original: File; preview: string }>();
   const [reading, setReading] = useState(false);
   const version = useRef(0);
@@ -51,6 +51,13 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     return () => { active = false; };
   }, []);
 
+  const forgetSaved = (latest?: string) => {
+    if (me === saved) me = undefined;
+    if (saved && photo === saved && !picture) retirePhoto();
+    if (latest || last === saved) setLast(latest);
+    setSaved(latest);
+  };
+
   // Consent is for one photo. Only change the checkbox after the storage transaction commits.
   const keepPhoto = async (next?: string) => {
     if (writing || !canSave) return;
@@ -58,18 +65,12 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     setStorageIssue("");
     try {
       if (!await store.replacePhoto(saved, next)) {
-        const latest = await store.get<string>("notes", "me");
-        if (me === saved) me = undefined;
-        setSaved(latest);
-        setLast(latest);
+        forgetSaved(await store.get<string>("notes", "me"));
         setStorageIssue("Your saved photo changed in another tab. Nothing was changed here. Check the new choice before trying again.");
         return;
       }
-      if (!next) {
-        if (me === saved) me = undefined;
-        if (last === saved) setLast(undefined);
-      }
-      setSaved(next);
+      if (next) setSaved(next);
+      else forgetSaved();
     } catch {
       setStorageIssue(next ? "I couldn't save this photo. Try again." :
         "I couldn't remove your photo. It's still saved on this device. Try removing it again.");
@@ -84,7 +85,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     const stop = new AbortController(); // closing the sheet stops the request, so no picture is made for nobody
     setPicture(undefined);
     setProblem("");
-    setRetry(false);
+    setRetry(undefined);
     wear(photo, items, allowBasics, stop.signal).then(
       (done) => {
         address = done.address;
@@ -96,7 +97,8 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
       (e: Error) => {
         if (gone) return;
         // A lost response does not prove the server never received the photo.
-        setRetry(e instanceof Offline);
+        if (e instanceof Offline) setRetry("offline");
+        if (e instanceof PhotoReviewRequired) setRetry("review");
         setProblem(e instanceof Offline ? "The connection broke. I won't send your photo again unless you ask." : e.message);
       },
     );
@@ -120,7 +122,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     setPicture(undefined);
     setMade(undefined);
     setProblem("");
-    setRetry(false);
+    setRetry(undefined);
   };
   const startChoice = () => { if (!picture) retirePhoto(); };
 
@@ -143,15 +145,61 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     }
   };
 
-  const reviewLast = async () => {
-    if (!last || reading) return;
+  // Another tab can remove a saved photo while this review is open.
+  const currentPhoto = async (source: string, current: number) => {
+    if (!await store.isCurrentPage()) return false;
+    if (saved === source) {
+      const latest = await store.get<string>("notes", "me");
+      if (version.current !== current) return false;
+      if (latest !== source) {
+        forgetSaved(latest);
+        setStorageIssue("Your saved photo changed in another tab. Choose a photo again.");
+        return false;
+      }
+    }
+    return version.current === current;
+  };
+
+  const retryOffline = async () => {
+    if (!photo || retry !== "offline" || reading || writing) return;
     const current = ++version.current;
     setReading(true);
     try {
-      const blob = await fileFrom(last);
-      if (version.current === current) setSolo({ original: new File([blob], "last-photo", { type: blob.type }), preview: last });
+      if (!await currentPhoto(photo, current)) return;
+      setRetry(undefined);
+      setAttempt(n => n + 1);
+    } catch {
+      if (version.current === current) setProblem("I couldn't check this photo. Nothing was sent this time. Try again or choose a photo.");
+    } finally {
+      if (version.current === current) setReading(false);
+    }
+  };
+
+  const reviewPhoto = async (source: string) => {
+    if (reading || writing) return;
+    const current = ++version.current;
+    setReading(true);
+    try {
+      const blob = await fileFrom(source);
+      if (await currentPhoto(source, current)) setSolo({ original: new File([blob], "review-photo", { type: blob.type }), preview: source });
     } catch {
       if (version.current === current) setProblem("I couldn't open that photo. Choose a different one.");
+    } finally {
+      if (version.current === current) setReading(false);
+    }
+  };
+
+  const confirmReview = async (selection?: File, basics = false) => {
+    if (!solo || reading) return;
+    setSolo(undefined);
+    const current = ++version.current;
+    setReading(true);
+    try {
+      if (!await currentPhoto(solo.preview, current)) return;
+      if (selection) void choose(selection, true, basics);
+      else usePhoto(solo.preview, basics);
+    } catch {
+      if (version.current === current) setStorageIssue("I couldn't check this photo. Choose a photo again.");
     } finally {
       if (version.current === current) setReading(false);
     }
@@ -192,25 +240,28 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
       )}
       {!photo && <p>Choose a clear photo from head to knees. You’ll review it before sending.</p>}
       <div className="actions">
-        {!photo && last && <button type="button" className="button last-photo" disabled={reading} onClick={() => void reviewLast()}>
+        {!photo && last && <button type="button" className="button last-photo" disabled={reading || writing} onClick={() => void reviewPhoto(last)}>
           <img src={last} alt="" />Review last photo
         </button>}
         {/* On an iPhone a download goes to Files, or nowhere from a Home Screen app; its share sheet has Save Image */}
         {picture && made && !ANDROID_APP && (IPHONE && navigator.canShare?.({ files: [made] })
           ? <button className="button main" onClick={() => void navigator.share({ files: [made] }).catch(() => {})}>Save or share the picture</button>
           : <a tabIndex={0} className="button main" href={picture} download={made.name}>Save the picture</a>)}
-        {retry && <button type="button" className="button" disabled={reading} onClick={() => setAttempt(n => n + 1)}>Try again</button>}
+        {retry === "offline" && photo && <button type="button" className="button" disabled={reading || writing}
+          onClick={() => void retryOffline()}>Try again</button>}
+        {retry === "review" && photo && <button type="button" className="button main" disabled={reading || writing}
+          onClick={() => void reviewPhoto(photo)}>Review this photo again</button>}
         <PhotoButton className={photo ? "button" : "button main"} disabled={reading} onFiles={([file]) => void choose(file)}><Icon name="camera" />{photo ? "Use another solo photo" : "Choose a photo of just you"}</PhotoButton>
         <PersonButton mode="tryon" disabled={reading} onStart={startChoice} onPick={(file, _, basics) => void choose(file, true, basics)} />
         {solo && <PersonPicker mode="tryon" file={solo.original} close={() => setSolo(undefined)}
-          onPick={(file, _, basics) => void choose(file, true, basics)} onSolo={(_, basics) => usePhoto(solo.preview, basics)} />}
+          onPick={(file, _, basics) => void confirmReview(file, basics)} onSolo={(_, basics) => void confirmReview(undefined, basics)} />}
         {onBack && <button className="button" onClick={onBack}>Back to the item</button>}
       </div>
       {photo && canSave && <label className="keep">
-        <input type="checkbox" disabled={writing} checked={saved === photo} onChange={e => void keepPhoto(e.target.checked ? photo : undefined)} />
+        <input type="checkbox" disabled={writing || reading} checked={saved === photo} onChange={e => void keepPhoto(e.target.checked ? photo : undefined)} />
         {saved && saved !== photo ? "Replace my saved photo with this one" : "Keep my photo on this phone for next time"}
       </label>}
-      {saved && saved !== photo && <button type="button" className="link" disabled={writing} onClick={() => void keepPhoto()}>Remove saved photo</button>}
+      {saved && saved !== photo && <button type="button" className="link" disabled={writing || reading} onClick={() => void keepPhoto()}>Remove saved photo</button>}
       {storageIssue && <p role="alert" className="problem">{storageIssue}</p>}
       {items.length === 1 && <a tabIndex={0} className="seller-link" href={items[0].url} target="_blank" rel="noopener noreferrer">
         View at {items[0].store || "the store"} ↗

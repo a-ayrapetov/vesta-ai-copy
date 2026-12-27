@@ -14,7 +14,7 @@ import { railsForFit } from "./rules";
 import { searchShops, ShopError, type ShopQuery } from "./shop";
 import { answer, withFitNote, type Past } from "./stylist";
 import { fromStore } from "./eyes";
-import { tryOn } from "./tryon";
+import { PreviewMismatch, tryOn } from "./tryon";
 import { issueVisit, lock, OPEN_FILES, renew, sign, visitor, visitingEnabled, type LocalVisitor } from "./visitor";
 import { isHate, NEAR_HATE } from "./words";
 
@@ -535,7 +535,10 @@ export default {
       result.headers.set("cache-control", "private, no-store");
       return result;
     } catch (error) {
-      if (error instanceof HttpError) return finish(Response.json({ message: error.message }, { status: error.status }));
+      if (error instanceof HttpError) return finish(Response.json({ message: error.message }, {
+        status: error.status,
+        headers: error instanceof PreviewMismatch ? { "X-Vesta-Review": "photo", "Cache-Control": "private, no-store" } : undefined,
+      }));
       if (error instanceof ShopError) return finish(Response.json({ message: "The stores are not answering right now. Try again in a minute." }, { status: 503 }));
       console.error(`${request.method} request failed`);
       return finish(Response.json({ message: "Something broke on my side. Try again." }, { status: 500 }));

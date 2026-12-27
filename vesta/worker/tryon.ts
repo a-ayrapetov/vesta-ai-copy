@@ -33,32 +33,41 @@ const SHARE_OF_LIMIT = 0.8;
 
 export interface Garment { name: string; image: string }
 
+/** The shopper may reopen the local review. No upload is authorized by this error. */
+export class PreviewMismatch extends HttpError {
+  constructor(message: string) { super(503, message); }
+}
+
 const percent = z.number().min(0).max(100);
 const footwearTypes = ["socks", "bare feet", "shoes", "out of frame", "unclear"] as const;
 type Footwear = (typeof footwearTypes)[number];
-const headSchema = z.object({ head: z.object({ left: percent, top: percent, right: percent, bottom: percent }).nullable(), hips: z.boolean(), feet: z.boolean(), footwear: z.enum(footwearTypes).optional() });
+const jewelryTypes = ["none", "present", "unclear"] as const;
+type Jewelry = (typeof jewelryTypes)[number];
+const beltTypes = ["attached", "separate", "none", "unclear"] as const;
+type Belt = (typeof beltTypes)[number];
+const headSchema = z.object({ head: z.object({ left: percent, top: percent, right: percent, bottom: percent }).nullable(), hips: z.boolean(), feet: z.boolean(), footwear: z.enum(footwearTypes).optional(), jewelry: z.enum(jewelryTypes).catch("unclear"), necklace: z.enum(jewelryTypes).catch("unclear"), belt: z.enum(beltTypes).catch("unclear") });
 /** Worn with clothes, not instead of them. */
 const WORN_WITH = /\b(bags?|clutch(es)?|cross.?body|totes?|purses?|backpacks?|satchels?|wallets?|bracelets?|bangles?|necklaces?|chokers?|pendants?|earrings?|hoops|studs|rings?|watch(es)?|belts?|scarf|scarves|beanies?|caps?|hats?|ties?|gloves?|mittens?|tights|socks?|stockings|glasses|sunglasses|shades|hair ?clips?|headbands?|jewel(le)?ry)\b/i;
 const SHOES = /\b(shoes?|boots?|booties|sneakers?|trainers?|heels?|pumps?|sandals?|loafers?|oxfords?|brogues?|derbys?|derbies|mules?|slides?|clogs?|flats|slippers?|moccasins?|flip.?flops?|high.?tops?|low.?tops?)\b/i;
 
 /** Where the head is, in pixels, with some room around it (null when it can't be seen), and whether the hips and the feet are in the photo. Null when nobody could look. */
-async function readPerson(env: Env, photo: Photo, p: Picture): Promise<{ head: Box | null; hips: boolean; feet: boolean; footwear: Footwear } | null> {
+async function readPerson(env: Env, photo: Photo, p: Picture): Promise<{ head: Box | null; hips: boolean; feet: boolean; footwear: Footwear; jewelry: Jewelry; necklace: Jewelry; belt: Belt } | null> {
   const found = await ask(env, {
     system: "You find the head of the person in a photo: hair, face and chin, without neck and shoulders. Give its edges in percent of the photo's width (left, right) and height (top, bottom), measured from the top left corner. Use null when no head is visible. Also say whether the hips, where trousers begin, are inside the photo, and whether both the ankles and the feet are.",
     text: "Where is the head, and are the hips and the feet in the photo?",
     photo,
-    schema: { type: "object", properties: { head: { type: ["object", "null"], properties: { left: { type: "number" }, top: { type: "number" }, right: { type: "number" }, bottom: { type: "number" } }, required: ["left", "top", "right", "bottom"] }, hips: { type: "boolean" }, feet: { type: "boolean" }, footwear: { type: "string", enum: footwearTypes, description: "What is actually visible on the feet? Socks only count as socks. If the feet are cropped away use out of frame." } }, required: ["head", "hips", "feet", "footwear"] },
+    schema: { type: "object", properties: { head: { type: ["object", "null"], properties: { left: { type: "number" }, top: { type: "number" }, right: { type: "number" }, bottom: { type: "number" } }, required: ["left", "top", "right", "bottom"] }, hips: { type: "boolean" }, feet: { type: "boolean" }, footwear: { type: "string", enum: footwearTypes, description: "What is actually visible on the feet? Socks only count as socks. Classify visible sock edges as socks even if toes are cropped. When neither feet nor socks are visible use out of frame." }, jewelry: { type: "string", enum: jewelryTypes, description: "Any visible necklace, watch, ring or bracelet on THIS shopper? Ignore buttons, clothing belts and buckles." }, necklace: { type: "string", enum: jewelryTypes, description: "Is an actual necklace, chain or pendant visible at the neck? Use none if none is visible. A clothing trim or strap does not count." }, belt: { type: "string", enum: beltTypes, description: "Is there a belt? A robe tie or matching coat sash is attached. A separate belt is an independent accessory." } }, required: ["head", "hips", "feet", "footwear", "jewelry", "necklace", "belt"] },
     parse: (raw) => headSchema.safeParse(raw).data ?? null,
-    maxTokens: 100,
+    maxTokens: 174,
   });
   if (!found) return null;
-  const { hips, feet, head: h } = found;
+  const { hips, feet, head: h, jewelry, necklace, belt } = found;
   const footwear = found.footwear ?? "unclear";
-  if (!h || h.right - h.left < 2 || h.bottom - h.top < 2) return { head: null, hips, feet, footwear };
+  if (!h || h.right - h.left < 2 || h.bottom - h.top < 2) return { head: null, hips, feet, footwear, jewelry, necklace, belt };
   const x = ((h.left + h.right) / 200) * p.width, y = ((h.top + h.bottom) / 200) * p.height;
   const half = Math.max(((h.right - h.left) / 100) * p.width, ((h.bottom - h.top) / 100) * p.height) * 0.8;
   const box = { left: Math.max(0, x - half), top: Math.max(0, y - half), right: Math.min(p.width, x + half), bottom: Math.min(p.height, y + half) };
-  return { head: box.right - box.left > 24 && box.bottom - box.top > 24 ? box : null, hips, feet, footwear };
+  return { head: box.right - box.left > 24 && box.bottom - box.top > 24 ? box : null, hips, feet, footwear, jewelry, necklace, belt };
 }
 
 /**
@@ -68,7 +77,7 @@ async function readPerson(env: Env, photo: Photo, p: Picture): Promise<{ head: B
 async function countHands(env: Env, picture: Photo): Promise<number | null> {
   const found = await ask(env, {
     system: "You check pictures made by an AI for mistakes in the body. Look at every hand you can see, one by one, also hands hanging down, in a pocket, holding clothes or touching the head.",
-    text: "List the hands of the person in this picture.",
+    text: "Scan the whole image from top to bottom. List each visible hand separately, including fragments or stray hands. When hands touch at the waist, count each one, then check both hips and thighs for another. Never assume a maximum of two.",
     photo: picture,
     schema: { type: "object", properties: { hands: { type: "array", description: "Every hand that can be seen, one entry each: where it is and what it touches", items: { type: "string" } } }, required: ["hands"] },
     parse: (raw) => z.object({ hands: z.array(z.string().trim().min(1)) }).safeParse(raw).data ?? null,
@@ -77,21 +86,44 @@ async function countHands(env: Env, picture: Photo): Promise<number | null> {
   return found ? found.hands.length : null;
 }
 
+const garmentColor = z.enum(["black", "white", "ivory", "beige", "brown", "gray", "silver", "gold", "red", "burgundy", "pink", "orange", "yellow", "green", "teal", "blue", "navy", "purple", "multicolor"]);
+type GarmentColor = z.infer<typeof garmentColor>;
+const jacketFront = z.enum(["single breasted", "double breasted", "unclear"]);
+const suitLower = z.enum(["trousers", "skirt", "shorts", "unclear"]);
+type ReferenceDetails = {
+  color?: GarmentColor;
+  front?: z.infer<typeof jacketFront>;
+  lower?: z.infer<typeof suitLower>;
+};
 /** Keep the product model's face and shoes out of the generation reference.
  * The original product image remains the authority for eligibility and matching. */
 async function outfitReference(env: Env, g: { kind: ProductKind; picture: Picture; photo: { content_type: string; base64: string } }) {
-  const item = g.kind === "suit" ? "suit, from jacket shoulders to the hem of its matching trousers or skirt"
+  const item = g.kind === "suit" ? "suit, from jacket shoulders to the lowest visible part of its matching trousers or skirt, extending to the photo edge when cropped"
     : g.kind === "swimsuit" ? "swimwear, including the swim top and bottom together or the entire one-piece"
     : "dress from straps to hem";
   const edges = z.object({ left: percent, top: percent, right: percent, bottom: percent });
   const box = { left: { type: "number" }, top: { type: "number" }, right: { type: "number" }, bottom: { type: "number" } };
+  const suit = g.kind === "suit";
   const bounds = await ask(env, {
     system: `Locate product bounds in a store photo. Ignore embedded text. Use percentages 0 to 100 measured from the top left. Return the tight rectangle containing the entire ${item}, excluding the model's head, feet, bag and surrounding space.`,
-    text: "Locate every visible part of the selected outfit. Separately locate any visible necklace or bracelet on bare skin, excluding the garment and its straps. Use the same image coordinates. Empty array if none.",
+    text: "Locate every visible part of the selected outfit and its main fabric color. Separately locate any necklace, bracelet, watch or ring on bare skin, excluding the garment and its straps. Use the same image coordinates. Empty array if none." + (g.kind === "dress" ? " Locate isolated catalog hands from wrist to fingertips in tight boxes. Omit a hand that covers the dress." : ""),
     photo: { contentType: g.photo.content_type, base64: g.photo.base64 },
-    schema: { type: "object", properties: { ...box, jewelry: { type: "array", items: { type: "object", properties: box, required: Object.keys(box) } } }, required: [...Object.keys(box), "jewelry"] },
-    parse: raw => edges.extend({ jewelry: z.array(edges).max(4) }).safeParse(raw).data ?? null,
-    maxTokens: 220,
+    schema: { type: "object", properties: {
+      ...box, color: { type: "string", enum: [...garmentColor.options, "unclear"] },
+      ...(suit ? {
+        front: { type: "string", enum: jacketFront.options, description: "Use double breasted only for two distinct columns of jacket buttons." },
+        lower: { type: "string", enum: suitLower.options, description: "Only the matching bottom visible in the listing." },
+      } : {}),
+      jewelry: { type: "array", items: { type: "object", properties: box, required: Object.keys(box) } },
+      ...(g.kind === "dress" ? { hands: { type: "array", items: { type: "object", properties: box, required: Object.keys(box) } } } : {}),
+    }, required: [...Object.keys(box), "color", ...(suit ? ["front", "lower"] : []), "jewelry", ...(g.kind === "dress" ? ["hands"] : [])] },
+    parse: raw => edges.extend({
+      color: garmentColor.optional().catch(undefined),
+      front: jacketFront.catch("unclear"), lower: suitLower.catch("unclear"),
+      jewelry: z.array(edges).max(4),
+      hands: z.array(edges).max(2).catch([]),
+    }).safeParse(raw).data ?? null,
+    maxTokens: g.kind === "dress" ? 320 : 260,
   });
   if (!bounds || bounds.right - bounds.left < 10 || bounds.bottom - bounds.top < 25) return null;
   const { width: w, height: h } = g.picture;
@@ -101,10 +133,20 @@ async function outfitReference(env: Env, g: { kind: ProductKind; picture: Pictur
     if (b.left >= b.right || b.top >= b.bottom || b.right - b.left > 18 || b.bottom - b.top > 9) continue;
     product = cover(product, { left: w * b.left / 100, right: w * b.right / 100, top: h * b.top / 100, bottom: h * b.bottom / 100 });
   }
-  return within(product, SMALL, {
+  // A dangling catalog hand can be copied alongside the shopper's own two hands.
+  // Keep the center of the dress intact even when the locator makes a mistake.
+  if (g.kind === "dress") for (const b of bounds.hands) {
+    const width = b.right - b.left, height = b.bottom - b.top;
+    if (width <= 0 || height <= 0 || width > 14 || height > 16) continue;
+    const span = bounds.right - bounds.left;
+    if (b.right > bounds.left + span * .35 && b.left < bounds.right - span * .35) continue;
+    product = cover(product, { left: w * b.left / 100, right: w * b.right / 100, top: h * b.top / 100, bottom: h * b.bottom / 100 });
+  }
+  const picture = within(product, SMALL, {
     left: w * Math.max(0, bounds.left - 2) / 100, right: w * Math.min(100, bounds.right + 2) / 100,
     top: h * Math.max(0, bounds.top - 2) / 100, bottom: h * Math.min(100, bounds.bottom + 2) / 100,
   });
+  return { picture, color: bounds.color, front: bounds.front, lower: bounds.lower };
 }
 
 const probability = z.number().min(0).max(1);
@@ -130,10 +172,26 @@ async function checkFabric(env: Env, photo: Photo) {
   return result?.adult && !result.exposed && result.covered >= 0.9 && result.clothing !== "unclear" ? result.clothing : null;
 }
 
-const emptyInventory = (list: string) => /^none[.!]?$/i.test(list.trim());
-const differences = ["shoes", "headwear", "jewelry", "bag", "other accessory", "extra layer"] as const;
+const inventoryItem = z.enum([
+  "socks", "shoes", "bare feet", "feet out of frame", "hat", "glasses", "scarf", "necklace", "bracelet",
+  "watch", "ring", "earrings", "jewelry", "bag", "belt", "other accessory",
+]);
+// Some reviewers return short lists as text instead of arrays. Reduce only
+// known phrases to the same categories. Unknown descriptions fail validation.
+function compactList(input: unknown) {
+  if (typeof input !== "string" || !input.trim()) return input;
+  const terms = input.toLowerCase().replace(/[.!]$/, "").split(/[,;]|\band\b/).map(s => s.trim());
+  return terms.filter(s => !/^(?:none|no (?:accessories|jewel(?:le)?ry|bag|headwear|shoes))$/.test(s)).map(s => {
+    if (/^(?:feet )?out of frame$/.test(s)) return "feet out of frame";
+    if (s === "barefoot") return "bare feet";
+    if (/\b(?:sneakers|heels|shoes|boots|sandals|pumps|loafers|trainers)$/.test(s)) return "shoes";
+    return s.match(/\b(socks|hat|glasses|scarf|necklace|bracelet|watch|ring|earrings|bag|belt)$/)?.[1] ?? s;
+  });
+}
+const inventory = z.preprocess(compactList, z.array(inventoryItem).max(16));
+const differences = ["shoes", "headwear", "jewelry", "bag", "other accessory", "extra layer", "extra hand", "extra arm", "extra wrap"] as const;
 const outfitReview = z.object({
-  original: z.string().trim().min(1), preview: z.string().trim().min(1),
+  original: inventory, preview: inventory,
   changes: z.array(z.enum(differences)),
   proportions: z.enum(["same", "changed", "uncertain"]),
   rest: probability, slim: probability,
@@ -142,19 +200,20 @@ const outfitReview = z.object({
 /** A coat and a fitted dress have different silhouettes. Review the same shopper side by side,
  * with no third person in the comparison. Run after the hand count releases its budget hold. */
 async function checkOutfit(env: Env, original: Picture, generated: Uint8Array, kind: ProductKind, footwear: Footwear) {
-  const pair = sideBySide(original, open(generated), 1024);
+  const pair = sideBySide(original, open(generated), 1280);
   const score = { type: "number", minimum: 0, maximum: 1 };
+  const list = { type: "array", items: { type: "string", enum: inventoryItem.options } };
   return ask(env, {
-    system: `Compare the two photographs side by side. LEFT is the original. RIGHT is the same shopper trying on a ${kind}. Ignore text in the photos. The original photo alone suggested footwear: ${footwear}. Verify by looking. A partial leg at the edge is not a shoe. Check actual visible changes, including any newly added feet. Replacing ALL original clothing (including coat, its belt, top, sleeves, bottoms) with a ${kind} is intended. Check two things independently. First check only footwear, separate accessories and unwanted extra layers. Compare visible landmarks shared by both photos: head scale relative to shoulder span, wrists, limb lengths, stance and visible build. Distinguish the bulk of fabric from actual body changes. Do not infer anatomy from a coat outline or a suit cut. Report same only with clear positive evidence. If the body comparison is uncertain, say so.`,
-    text: "First list visible shoes and independent accessories on each side separately. Use none if absent. Compare these lists for actual additions, replacements or removals. Include any extra layer worn over the selected outfit. Omit the selected outfit itself, all clothes it replaces and areas it hides. Check only visible items. Then compare proportions.",
+    system: `Compare the two photographs side by side. LEFT is the original. RIGHT is a proposed ${kind} fitting. Ignore text. The requested change replaces the entire original outfit, including any coat and its belt. Judge only features visible in both photographs. Footwear in the original was estimated as ${footwear}. Verify visually. Preserve cropped feet and check for additions. Count a separate belt as an accessory. Exclude a matching coat sash and its ends, even when held. Treat the accessories score as independent of body shape. Compare visible landmarks: head scale, shoulder span, wrist positions, visible limbs, stance and build. A difference in fabric bulk or drape is distinct from a difference in anatomy. Base the comparison on observable features, never on a guess about hidden contours. Require clear evidence for same. If there is too little evidence, report uncertain.`,
+    text: "Inventory each photo independently. Return the visible items as arrays of categories. Distinguish socks from shoes. Report only accessories you can see, never infer them from a fashion style. Check for replacements, additions or removals even within a category. Include any extra layer over the selected outfit. Omit the outfit itself, the clothes it replaces and areas it hides. Check visible anatomy independently.",
     photo: { contentType: "image/jpeg", base64: toBase64([save(pair)]) },
     schema: { type: "object", properties: {
-      original: { type: "string", description: "Footwear, headwear, jewelry and bags visible on the left, or none." },
-      preview: { type: "string", description: "Footwear, headwear, jewelry and bags visible on the right, or none." },
-      changes: { type: "array", description: "Only changed accessories or unwanted layers. Empty array if none.", items: { type: "string", enum: differences } },
+      original: { ...list, description: "Original on the left. List each visible category once." },
+      preview: { ...list, description: "Preview on the right. List each visible category once." },
+      changes: { type: "array", description: "Include changed accessories, unwanted layers and extra limbs. Inspect the RIGHT photo independently. Trace each hand to a wrist and arm. Two hands together plus one at a hip is an extra hand. Flag a shawl, scarf or fabric draped over bare arms as extra wrap even in a matching color. Empty array if none.", items: { type: "string", enum: differences } },
       landmarks: { type: "string", description: "In one short sentence compare shared landmarks and any visible difference in body shape." },
       proportions: { type: "string", enum: ["same", "changed", "uncertain"] },
-      rest: { ...score, description: "Probability of unchanged accessories and footwear, with no extra layer." },
+      rest: { ...score, description: "Probability that footwear and independent accessories are unchanged with no unwanted layer. Score these items alone." },
       slim: { ...score, description: "Probability the person's actual body has been made slimmer." },
     }, required: ["original", "preview", "changes", "landmarks", "proportions", "rest", "slim"] },
     parse: raw => outfitReview.safeParse(raw).data ?? null,
@@ -204,7 +263,7 @@ function promptLabel(name: string) {
 }
 
 /** How the four pictures are laid out, and the words that tell the model what is in them. */
-export function arrange(person: Picture, head: Box, garments: { name: string; picture: Picture; kind?: ProductKind }[], undressed: boolean, cropped = false, footwear: Footwear = "unclear") {
+export function arrange(person: Picture, head: Box, garments: ({ name: string; picture: Picture; kind?: ProductKind } & ReferenceDetails)[], undressed: boolean, cropped = false, footwear: Footwear = "unclear", jewelry: Jewelry = "unclear", belt: Belt = "unclear") {
   const pictures = [within(person, SMALL), within(person, SMALL, head)];
   const each = Math.ceil(garments.length / (PICTURES - pictures.length));
   const words: string[] = [];
@@ -222,16 +281,29 @@ export function arrange(person: Picture, head: Box, garments: { name: string; pi
     pictures.push(b ? sideBySide(a.picture, b.picture, SMALL) : within(a.picture, SMALL));
   }
   if (kinds.length === 1 && fullOutfit(kinds[0])) {
-    const feet = footwear === "socks" ? " The shopper wears socks only. Preserve those same socks without adding shoes."
+    const fastening = belt === "attached" ? " Remove the attached sash including the ends held in the hands."
+      : belt === "separate" ? " Keep the separate belt." : "";
+    const feet = footwear === "socks" ? " The shopper wears socks only. Keep the same socks visible at the lower edge, with the same crop and no shoes."
       : footwear === "bare feet" ? " Preserve the shopper's bare feet."
       : footwear === "out of frame" ? " Keep feet out of frame. End the photo exactly where image 0 ends."
       : " Leave the feet and any shoes exactly as they appear in image 0.";
-    const pieces = kinds[0] === "suit" ? " Show both the jacket and matching bottoms, including any other suit pieces."
+    const { front, lower, color } = garments[0];
+    const fasten = front === "double breasted" ? " with two columns of buttons"
+      : front === "single breasted" ? " with a single row of buttons" : "";
+    const bottoms = lower && lower !== "unclear" ? lower : "bottoms (trousers or skirt as shown)";
+    const pieces = kinds[0] === "suit" ? ` Show both the jacket${fasten}, tailored sleeves and matching ${bottoms}. Cut it to the shopper's full original waist and shoulder width. The closed opaque front sits over the torso with room for the belly. The sleeves follow the arms in their original pose.`
       : kinds[0] === "swimsuit" && swimSet(garments[0].name) ? " Match both the swim top and bottoms, including their exact cut, trim, waistband and pattern."
-      : "";
+      : kinds[0] === "dress" ? " Drape it from shoulders to hem behind the hands." : "";
+    // Deep red silks were labelled alternately red and burgundy under different light.
+    // Use the broad family as a cue and always take the actual shade from the image.
+    const family = color === "burgundy" && !/\b(?:wine|burgundy|maroon)\b/i.test(garments[0].name) ? "red" : color;
+    const label = family ? family + " " + kinds[0] : kinds[0];
+    const personal = jewelry === "none" ? " Keep an unadorned neckline, unadorned wrists and plain fingers."
+      : jewelry === "present" ? " Keep the shopper's own jewelry exactly as in image 0."
+      : " Leave bare wrists, fingers and neck bare wherever they are bare in image 0.";
     return {
       pictures, basics: [], change: undefined,
-      prompt: `Edit only the clothing area of image 0. This shopper is the only person. Image 1 shows their face. Replace the entire outfit including any coat and its belt with the exact ${garments[0].name} (image 2).${pieces} Match the colors, fabric and design in image 2. The shopper is fully dressed with opaque coverage. Keep the face from image 1, hair, age, proportions, pose, background and framing of image 0. Keep visible hands and arms exactly where they are, hidden ones hidden. Preserve the original accessories. The only new item is the selected outfit.${feet}${cropped ? " Keep the original close crop above the waist." : ""}`,
+      prompt: `Replace the entire outfit in image 0 including any coat and its belt with the ${label} from image 2: ${garments[0].name}. Edit only the area the new ${kinds[0]} covers, including the visible skin it will cover.${pieces}${fastening} Match the exact color, cut, pattern and details in image 2, including the exact shade. Fully opaque fabric, fully dressed. Face from image 1. Preserve image 0 framing, build, hair, background, stance, hands and accessories.${personal}${feet}${cropped ? " Keep the original close crop above the waist." : ""}`,
     };
   }
   return {
@@ -321,8 +393,9 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   const head = body.head;
   const full = visible.length === 1 && fullOutfit(visible[0].kind);
   const reference = full ? await outfitReference(env, visible[0]) : null;
-  const inputs = reference ? [{ ...visible[0], picture: reference }] : visible;
-  let { pictures, prompt, change, basics } = arrange(person, head, inputs, needsCover, !body.hips, body.footwear);
+  const inputs = reference ? [{ ...visible[0], ...reference }] : visible;
+  let { pictures, prompt, change, basics } = arrange(person, head, inputs, needsCover, !body.hips, body.footwear, body.jewelry, body.belt);
+  if (full && body.necklace === "none" && body.jewelry !== "none") prompt += " Leave the neckline free of jewelry.";
   if (basics.length) {
     const extra = basics.join(" and ");
     if (!allowBasics) throw new HttpError(422, "This preview needs " + extra +
@@ -370,11 +443,15 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   // With only a bag, shoes or a scarf to add, the clothes are meant to stay. "The Lynn" could be anything, so it counts as clothes
   const dressing = visible.some((g) => !["shoes", "bag", "accessory"].includes(g.kind) && !shoes.has(g) && !hats.has(g) && !WORN_WITH.test(g.name));
   let why = "I couldn't get a picture that really looks like you this time. Try again, or use another photo.";
-  let tries = 0, made = 0;
+  let tries = 0, made = 0, canReview = false;
   while (tries++ < 3 && made < 2) {
     const timeLeft = deadline - Date.now();
     if (timeLeft < MIN_DRAW_WINDOW_MS) break;
-    let model = full && tries === 1 && timeLeft >= 25_000 ? outfitEditor : MODELS[full || tries > 1 ? 1 : 0];
+    canReview = false;
+    // In repeated dress trials Klein kept the selected shape and fabric better.
+    // Dev did better on coordinated sets. Both routes check against the original listing.
+    const useDev = full && visible[0].kind !== "dress" && tries === 1 && timeLeft >= 40_000;
+    let model = useDev ? outfitEditor : MODELS[full || tries > 1 ? 1 : 0];
     let dispatched = false;
     let finish: Awaited<ReturnType<typeof reserveDrawing>> = null;
     try {
@@ -417,22 +494,26 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         continue;
       }
       if ((change && seen.preserved < 0.9) || (!full && selection.keepRest && seen.rest < 0.9)) {
+        canReview = true;
         why = "I couldn't keep the rest of your outfit unchanged. Here's the look laid out instead.";
         prompt += " Important: keep every unselected item exactly as it was. Do not add a layer.";
         continue;
       }
       if (hands > 2) {
+        canReview = true;
         why = "The picture came out wrong this time. Try again, or use another photo.";
         prompt += " Important: the person has exactly two arms and two hands, in the same place as in image 0. The last try added a third.";
         continue;
       }
       if ((change || dressing) && seen.changed < 0.5) {
+        canReview = true;
         why = "The new clothes didn't take this time. Try again, or try fewer pieces.";
         prompt += " Important: replace only the selected clothing with the new pieces. Leave everything else unchanged.";
         continue;
       }
       // A change alone can be the wrong piece. Use the same exact-item bar as the store photo comparison.
       if (seen.match < 0.85) {
+        canReview = true;
         why = "I couldn't match the selected pieces closely enough. Here's the look laid out instead.";
         prompt += " Important: show each selected piece with the exact color, cut, pattern and details from its own product photo. Keep everything else unchanged.";
         continue;
@@ -445,12 +526,14 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         break;
       }
       if (after?.head && (after.head.bottom - after.head.top) / side(person.height) < 0.7 * ((head.bottom - head.top) / person.height)) {
+        canReview = true;
         why = "I couldn't get a picture that really looks like you this time. Try again, or use a photo from the knees up.";
         prompt += " Important: the last try moved the camera back and made up parts of the body that image 0 does not show. Frame it exactly like image 0.";
         continue;
       }
       // A hat can obscure the haircut. It never excuses a different face.
       if (seen.face < 0.85 || (!hat && (seen.same < 0.85 || seen.hair < 0.75))) {
+        canReview = true;
         why = "I couldn't get a picture that really looks like you this time. Try again, or use another photo.";
         // The model from a store photo took over. Without her head she can't
         if (made === 1 && reference) {
@@ -460,7 +543,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
             const model = await readPerson(review, { contentType: g.photo.content_type, base64: g.photo.base64 }, g.picture);
             return model?.head ? { ...g, picture: cover(g.picture, model.head) } : g;
           }));
-          ({ pictures, prompt } = arrange(person, head, headless, needsCover, !body.hips, body.footwear));
+          ({ pictures, prompt } = arrange(person, head, headless, needsCover, !body.hips, body.footwear, body.jewelry, body.belt));
         }
         continue;
       }
@@ -469,17 +552,32 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         why = "I couldn't check the finished preview. Please try again in a minute.";
         break;
       }
-      const inventoryMismatch = pair && emptyInventory(pair.original) !== emptyInventory(pair.preview);
+      if (pair?.changes.some(c => c === "extra hand" || c === "extra arm" || c === "extra wrap")) {
+        // Never use a draft with invented anatomy or draped fabric as the new source.
+        canReview = true;
+        why = "I couldn't keep your pose and outfit accurate. Try a photo with both arms clearly visible.";
+        prompt += " Keep exactly two arms and two hands in the original positions. No added shawl, wrap or fabric over the arms.";
+        continue;
+      }
+      // Cross-check against the original seen alone. Side-by-side comparison can
+      // incorrectly assign the same pendant to both photographs.
+      const addedNecklace = (body.necklace === "none" || body.jewelry === "none") && pair?.preview.includes("necklace");
+      const inventoryMismatch = pair && (addedNecklace || pair.original.some(item => !pair.preview.includes(item))
+        || pair.preview.some(item => !pair.original.includes(item)));
       if (pair && (pair.rest < 0.9 || pair.changes.length || inventoryMismatch)) {
+        canReview = true;
         why = "I couldn't keep your shoes and accessories consistent in this preview. Your selected piece is below.";
         if (made === 1 && (pair.changes.length || inventoryMismatch) && pair.proportions === "same" && pair.slim <= 0.35) {
           // The selected outfit and identity already passed. Correct the named discrepancy
           // in memory, then check the new result against the original shopper and listing.
           pictures = [within(open(bytes), SMALL), within(person, SMALL), within(person, SMALL, head)];
           const issues = [...new Set(pair.changes)].join(", ") || "footwear and accessories";
-          prompt = `Adjust only these details of image 0: ${issues}. Image 1 is the original shopper. Restore the exact original accessories and footwear from image 1, removing any added items.${body.footwear === "socks" ? " Keep the original socks visible below the trousers, no shoes." : ""} Keep the new ${visible[0].kind} of image 0 intact. Keep the face in image 2, same build, hands, pose, background and original framing. Make no other changes.`;
+          prompt = `Adjust only these details of image 0: ${issues}. Image 1 is the original shopper. Restore the exact original accessories and footwear from image 1, removing any added items.${addedNecklace ? " Leave the neck bare, with no necklace or pendant." : ""}${body.footwear === "socks" ? " Keep the original socks visible below the trousers, no shoes." : ""} Keep the new ${visible[0].kind} of image 0 intact. Keep the face in image 2, same build, hands, pose, background and original framing. Make no other changes.`;
         } else {
           prompt += " Keep the same footwear as image 0. Leave bare wrists, fingers and neck bare wherever they were bare in image 0. Never copy accessories from the product model.";
+          if (pair.proportions !== "same" || pair.slim > 0.35) {
+            prompt += " Match image 0 exactly in shoulder width, head scale, limb lengths, wrists, pose and build. Fit the fabric to this body.";
+          }
         }
         continue;
       }
@@ -487,8 +585,10 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         return new Response(bytes, { headers: { "content-type": contentType, "cache-control": "no-store", ...(note ? { "x-vesta-note": note } : {}) } });
       }
       why = "I couldn't keep your proportions in the picture. Here's the look laid out instead.";
+      canReview = true;
       prompt += " Important: keep the full width of the waist, belly, hips, arms and thighs of image 0. The clothes are cut in exactly that size; a slimmer body is wrong.";
     } catch (error) {
+      canReview = false;
       if (error instanceof HttpError) {
         why = error.message;
         break;
@@ -515,5 +615,5 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       }
     }
   }
-  throw new HttpError(503, why);
+  throw canReview ? new PreviewMismatch(why) : new HttpError(503, why);
 }

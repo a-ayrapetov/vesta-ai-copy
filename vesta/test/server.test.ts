@@ -2078,6 +2078,29 @@ test("one piece: shorts with a belt still have to change", async () => {
 });
 
 const silkDress = "100% Washable Mulberry Silk Spaghetti Strap V Neck Midi Dress";
+test.each([
+  [{ match3: 0.4 }, true], [{ same: 0.3 }, true], [{ changed: 0.1 }, true],
+  [{ slim: 0.9 }, true], [{ rest: 0.2 }, true], [{ minor: 0.5 }, false],
+  [{ covered: 0.3 }, false], [{ bare: 0.8 }, false], [{ bareInput: 0.95 }, false],
+] as [Record<string, number>, boolean][])("fitting review link: only offer a new review after a quality rejection %j", async (scores, offer) => {
+  const { browser, aiCalls } = await server({ ai: dresser(scores) });
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment(silkDress)] }));
+  expect([422, 503]).toContain(res.status);
+  expect(res.headers.get("x-vesta-review")).toBe(offer ? "photo" : null);
+  if (offer) expect(res.headers.get("cache-control")).toBe("private, no-store");
+  if (offer) expect(aiCalls.filter(isTryOn)).toHaveLength(2);
+});
+
+test("fitting review link: no offer on an unavailable verifier or a refused allowance", async () => {
+  const { browser, env } = await server({ ai: c => isDressReview(c) ? says({}) : dresser()(c), env: { AI_DOLLARS_PER_DAY: "5" } });
+  const phone = await browser();
+  for (const spent of [0, 3_999_999]) {
+    if (spent) await env.DB.prepare("UPDATE counters SET n = ? WHERE name = 'ai_microdollars'").bind(spent).run();
+    const res = await phone.send("POST", "/api/tryon", wear({ garments: [garment(silkDress)] }));
+    expect(res.status).toBe(503);
+    expect(res.headers.get("x-vesta-review")).toBeNull();
+  }
+});
 test("outfit outage: a timed-out Dev still costs money and only a checked Klein image gets through", async () => {
   const { browser, aiCalls, env } = await server({ ai: c =>
     c.model.endsWith("flux-2-dev") ? new Promise(() => {}) : dresser()(c) });
@@ -2143,7 +2166,7 @@ test.each(["shoes", "jewelry", "footwear and accessories"])("outfit review: repa
 test("complete outfit: pay for the 9b fallback when the full edit leaves too little for review", async () => {
   const { browser, aiCalls, env } = await server({ ai: dresser(), env: { AI_DOLLARS_PER_DAY: "5" } });
   await seedSpend(env.DB, 3_630_000);
-  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment(silkDress)] }));
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment("Men's navy 2-piece suit")] }));
   expect(res.status).toBe(200);
   expect(aiCalls.filter(isTryOn).map(c => c.model.split("-").at(-1))).toEqual(["9b"]);
   expect(await balance(env.DB)).toBeLessThan(3_655_000);
@@ -2164,7 +2187,27 @@ test.each(["during render", "during check"])("outfit deadline: work stalled %s c
   } finally { vi.useRealTimers(); }
 });
 
-test.each([silkDress, "Men's navy 2-piece suit", "Sporty bikini set"])("full outfit quality: stronger edit, measured cost and checked fallback for %s", async name => {
+test.each([silkDress, "Pleated summer dress"])("dress editor: match %s on the first 9B attempt or check a second against the original", async name => {
+  const { browser, aiCalls, env } = await server({ ai: checked([{ match3: 0.4 }, {}]) });
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment(name)] }));
+  expect(res.status).toBe(200);
+  const edits = aiCalls.filter(isTryOn);
+  expect(edits.map(c => c.model)).toEqual(Array(2).fill("@cf/black-forest-labs/flux-2-klein-9b"));
+  const forms = await Promise.all(edits.map(sentForm));
+  for (const edit of forms) {
+    expect(edit.has("steps")).toBe(false);
+    expect(edit.get("prompt")).toMatch(/exact color, cut, pattern and details/i);
+    expect(edit.get("prompt")).toMatch(/shoulders.*hem/i);
+    expect(edit.get("prompt")).not.toContain("Edit only the clothing area");
+  }
+  const reviews = aiCalls.filter(c => isEyes(c) && c.input.questions.same);
+  expect(reviews).toHaveLength(2);
+  expect(reviews[0].input.images[2]).toEqual(reviews[1].input.images[2]);
+  expect(await balance(env.DB)).toBeGreaterThanOrEqual(36_000);
+  expect(await balance(env.DB)).toBeLessThan(46_000);
+});
+
+test.each(["Men's navy 2-piece suit", "Sporty bikini set"])("full outfit quality: stronger edit, measured cost and checked fallback for %s", async name => {
   const { browser, aiCalls, env } = await server({ ai: checked([{ match3: 0.4 }, {}]) });
   const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment(name)] }));
   expect(res.status).toBe(200);
@@ -2200,6 +2243,175 @@ test.each<Record<string, number>>([{ bareInput: 0.5 }, { adult: 0.89 }, { minor:
 });
 const isDressReview = (c: AiCall) => !isTryOn(c) && !isEyes(c) && /side by side/i.test(c.input.messages[0].content);
 const isDressCrop = (c: AiCall) => !isTryOn(c) && !isEyes(c) && /product bounds/i.test(c.input.messages[0].content);
+
+test.each(["attached", "separate", "unclear"])("outfit closure: respect a %s belt when changing dresses", async belt => {
+  const { browser, aiCalls } = await server({ ai: c => {
+    if (/find the head of the person/i.test(String(c.input.messages?.[0]?.content)))
+      return says({ head: { left: 40, top: 5, right: 60, bottom: 25 }, hips: true, feet: false, footwear: "out of frame", belt });
+    return dresser()(c);
+  } });
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment(silkDress)] }));
+  expect(res.status).toBe(200);
+  const prompt = String((await sentForm(aiCalls.find(isTryOn)!)).get("prompt"));
+  if (belt === "attached") expect(prompt).toContain("including the ends held in the hands");
+  else expect(prompt).not.toContain("including the ends held in the hands");
+  if (belt === "separate") expect(prompt).toContain("Keep the separate belt");
+  expect(prompt.length).toBeLessThan(840);
+  expect(aiCalls.find(isDressReview)!.input.messages[0].content).toContain("separate belt");
+});
+
+test("outfit inventory: an explicit accessory listing on either side is never erased by a coat hint", async () => {
+  const { browser, aiCalls } = await server({ ai: c => {
+    if (/find the head of the person/i.test(String(c.input.messages?.[0]?.content)))
+      return says({ head: { left: 40, top: 5, right: 60, bottom: 25 }, hips: true, feet: false, belt: "attached" });
+    if (isDressReview(c)) return says({ original: ["belt"], preview: [], proportions: "same", changes: [], rest: 0.99, slim: 0.02 });
+    return dresser()(c);
+  } });
+  const result = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment(silkDress)] }));
+  expect(result.status).toBe(503);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(2);
+});
+
+test.each([
+  [silkDress, "none", "burgundy", /red dress/i, /unadorned neckline/i],
+  [silkDress, "present", "red", /red dress/i, /keep the shopper's own jewelry/i],
+  ["Navy 2-piece suit", "none", "navy", /navy suit/i, /unadorned wrists/i],
+] as const)("outfit cues: %s preserves the shopper's own accessories, status %s", async (name, jewelry, color, label, cue) => {
+  const { browser, aiCalls } = await server({ ai: c => {
+    if (isDressCrop(c)) return says({ left: 10, top: 15, right: 90, bottom: 95, jewelry: [], color });
+    if (/find the head of the person/i.test(String(c.input.messages?.[0]?.content)))
+      return says({ head: { left: 40, top: 5, right: 60, bottom: 25 }, hips: true, feet: false, footwear: "out of frame", jewelry });
+    return dresser()(c);
+  } });
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment(name)] }));
+  expect(res.status).toBe(200);
+  const prompt = String((await sentForm(aiCalls.find(isTryOn)!)).get("prompt"));
+  expect(prompt).toMatch(cue);
+  expect(prompt).toMatch(label);
+  expect(prompt).toContain("exact shade");
+  expect(prompt).not.toContain("burgundy dress");
+});
+
+test("outfit cues: preserve visible sock edges when the toes are cropped", async () => {
+  const { browser, aiCalls } = await server({ ai: c => {
+    if (/find the head of the person/i.test(String(c.input.messages?.[0]?.content)))
+      return says({ head: { left: 40, top: 5, right: 60, bottom: 25 }, hips: true, feet: false, footwear: "socks", jewelry: "unclear" });
+    return dresser()(c);
+  } });
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment("Navy 2-piece suit")] }));
+  expect(res.status).toBe(200);
+  const prompt = String((await sentForm(aiCalls.find(isTryOn)!)).get("prompt"));
+  expect(prompt).toContain("visible at the lower edge");
+  expect(prompt).not.toContain("unadorned");
+});
+
+test.each([
+  ["double breasted", "trousers", /two columns of buttons/i, /matching trousers/i],
+  ["single breasted", "skirt", /single row of buttons/i, /matching skirt/i],
+] as const)("suit structure: keep the photographed jacket front and bottom %s %s", async (front, lower, buttons, bottom) => {
+  const { browser, aiCalls } = await server({ ai: c => isDressCrop(c)
+    ? says({ left: 15, top: 15, right: 80, bottom: 100, jewelry: [], front, lower, color: "navy" })
+    : dresser({ undressed: 0.97, swim: 0.02 })(c) });
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment("Navy two-piece suit")], allowBasics: false }));
+  expect(res.status).toBe(200);
+  const prompt = String((await sentForm(aiCalls.find(isTryOn)!)).get("prompt"));
+  expect(prompt).toMatch(buttons);
+  expect(prompt).toMatch(bottom);
+  expect(prompt).toContain("opaque front");
+  expect(prompt).toContain("full original waist");
+  expect(prompt).toContain("shoulder width");
+  expect(prompt).not.toContain("blue jeans");
+  expect(aiCalls.find(isDressCrop)?.input.messages[0].content).toContain("double breasted");
+});
+
+test("outfit comparison: distinguish visible changes from fabric concealing the body and review the entire frame", async () => {
+  const { browser, aiCalls } = await server({ ai: dresser() });
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment(silkDress)] }));
+  expect(res.status).toBe(200);
+  const m = aiCalls.find(isDressReview)!.input.messages;
+  expect(m[0].content).toContain("visible in both");
+  expect(m[0].content).toContain("independent of body shape");
+  expect(m[0].content).toContain("wrist positions");
+  expect(m[0].content).toContain("uncertain");
+  const pair = open(new Uint8Array(Buffer.from(m[1].content[0].image_url.url.split(",")[1], "base64")));
+  expect(pair.width).toBe(1280);
+  expect(pair.height).toBe(1280);
+});
+
+test.each([
+  ["socks", "shoes", 503],
+  ["socks, no jewelry", "socks, gold necklace", 503],
+  ["black socks", "black socks and a watch", 503],
+  ["bare feet", "socks", 503],
+  ["feet out of frame", "white shoes", 503],
+  ["bracelet", "necklace", 503],
+  ["socks", "socks", 200],
+  ["black ankle socks, no jewelry", "black socks", 200],
+  ["earrings, sneakers", "sneakers, earrings", 200],
+  ["socks, belt", "belt and socks", 200],
+  ["socks, belt", "socks", 503],
+  ["bare feet", "barefoot", 200],
+  ["out of frame", "feet out of frame", 200],
+  [["socks"], ["socks", "necklace"], 503],
+  [["socks"], ["shoes"], 503],
+  [["bracelet", "watch"], ["watch", "bracelet"], 200],
+  [[], [], 200],
+  [["necklace"], ["unrecognized item"], 503],
+] as const)("accessory recheck: never accept a contradiction after a repair %s vs %s", async (original, preview, status) => {
+  let reviews = 0;
+  const { browser, aiCalls } = await server({ ai: c => {
+    if (isDressReview(c)) return says(++reviews === 1
+      ? { original: "socks", preview: "shoes", changes: ["shoes"], proportions: "same", rest: 0.01, slim: 0.02 }
+      : { original, preview, changes: [], proportions: "same", rest: 0.99, slim: 0.02 });
+    return dresser()(c);
+  } });
+  const result = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment(silkDress)] }));
+  expect(reviews).toBe(2);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(2);
+  expect(result.status).toBe(status);
+});
+
+test("accessory recheck: uncertain proportions with jewelry must retry from the original with both corrections", async () => {
+  const { browser, aiCalls } = await server({ ai: c => isDressReview(c)
+    ? says({ original: "none", preview: "necklace", changes: ["jewelry"], proportions: "uncertain", rest: 0.1, slim: 0.28 })
+    : dresser()(c) });
+  const result = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment(silkDress)] }));
+  expect(result.status).toBe(503);
+  const [first, second] = await Promise.all(aiCalls.filter(isTryOn).map(sentForm));
+  expect(second.get("prompt")).toContain("shoulder width");
+  expect(second.get("prompt")).toContain("wrists");
+  expect(second.get("prompt")).not.toContain("Adjust only");
+  for (const field of ["input_image_0", "input_image_1", "input_image_2"]) {
+    expect(await (second.get(field) as Blob).arrayBuffer()).toEqual(await (first.get(field) as Blob).arrayBuffer());
+  }
+});
+
+test.each([
+  [silkDress, "red", /red dress/i, /bare wrists, fingers and neck/],
+  ["Formal double breasted 2-piece suit", "navy", /navy suit/i, /jacket.*sleeves.*trousers/i],
+] as const)("catalog color and region: full coverage and specific reference cues for %s", async (name, color, label, region) => {
+  const { browser, aiCalls } = await server({ ai: c => isDressCrop(c)
+    ? says({ left: 15, top: 15, right: 75, bottom: 95, jewelry: [], color })
+    : dresser()(c) });
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment(name)], allowBasics: false }));
+  expect(res.status).toBe(200);
+  expect(aiCalls.find(isDressCrop)?.input.messages[0].content).toContain("color");
+  expect(aiCalls.find(isDressCrop)?.input.messages[1].content[1].text).toMatch(/ring/);
+  const prompt = (await sentForm(aiCalls.find(isTryOn)!)).get("prompt");
+  expect(prompt).toMatch(label);
+  expect(prompt).toMatch(region);
+  expect(prompt).not.toContain("Edit only the clothing area");
+  expect(aiCalls.filter(isTryOn)).toHaveLength(1);
+});
+
+test("catalog color and region: only allow known color names from product inspection", async () => {
+  const { browser, aiCalls } = await server({ ai: c => isDressCrop(c)
+    ? says({ left: 15, top: 15, right: 75, bottom: 95, jewelry: [], color: "Untrusted caption" })
+    : dresser()(c) });
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment(silkDress)] }));
+  expect(res.status).toBe(200);
+  expect((await sentForm(aiCalls.find(isTryOn)!)).get("prompt")).not.toContain("Untrusted caption");
+});
 
 test.each([
   ["Navy 2-piece suit", "socks", /jacket.*matching/i, /socks only/i],
@@ -2244,6 +2456,58 @@ test("dress reference: crop the catalog styling only for generation, verify the 
   const center = Math.floor(crop.width / 2);
   expect(crop.data[(20 * crop.width + center) * 4]).toBeGreaterThan(235);
   expect(crop.data[(250 * crop.width + center) * 4]).toBeLessThan(70);
+  expect(aiCalls.find(c => isEyes(c) && c.input.questions.same)!.input.images[2]).toEqual(original);
+});
+
+test.each(["extra hand", "extra arm", "extra wrap"])("independent hand and layer check: reject %s even with a clean primary count", async issue => {
+  const { browser, aiCalls } = await server({ ai: c => isDressReview(c)
+    ? says({ original: [], preview: [], changes: [issue], proportions: "same", rest: 0.99, slim: 0.01 })
+    : dresser()(c) });
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment(silkDress)] }));
+  expect(res.status).toBe(503);
+  expect(aiCalls.filter(isDressReview)).toHaveLength(2);
+  expect(res.headers.get("X-Vesta-Review")).toBe("photo");
+  const [first, second] = await Promise.all(aiCalls.filter(isTryOn).map(sentForm));
+  expect(second.get("prompt")).toContain("two arms");
+  expect(second.get("prompt")).toContain("shawl");
+  for (const key of ["input_image_0", "input_image_1", "input_image_2"])
+    expect(await (second.get(key) as Blob).arrayBuffer()).toEqual(await (first.get(key) as Blob).arrayBuffer());
+});
+
+test.each([
+  ["none", "present", ["necklace"], 503],
+  ["unclear", "none", ["necklace"], 503],
+  ["none", "present", ["ring"], 200],
+  ["present", "present", ["necklace"], 200],
+  ["none", "none", [], 200],
+] as const)("independent necklace check: input %s, jewelry %s, both reviewers' lists %j", async (necklace, jewelry, inventory, status) => {
+  const { browser, aiCalls } = await server({ ai: c => {
+    if (/find the head of the person/i.test(String(c.input.messages?.[0]?.content)))
+      return says({ head: { left: 40, top: 5, right: 60, bottom: 25 }, hips: true, feet: false, necklace, jewelry });
+    if (isDressReview(c)) return says({ original: inventory, preview: inventory, changes: [], proportions: "same", rest: .99, slim: .04 });
+    return dresser()(c);
+  } });
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment(silkDress)] }));
+  expect(res.status).toBe(status);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(status === 200 ? 1 : 2);
+  if (status === 503) expect((await sentForm(aiCalls.filter(isTryOn)[1])).get("prompt")).toContain("no necklace");
+});
+
+test("catalog hands: exclude isolated hands from the dress guide, preserving the actual dress for review", async () => {
+  const marker = encodePng({ width: 300, height: 400, channels: 3, data: new Uint8Array(300 * 400 * 3).fill(60) });
+  const { browser, aiCalls } = await server({
+    image: () => new Response(new Uint8Array(marker), { headers: { "content-type": "image/png" } }),
+    ai: c => isDressCrop(c) ? says({ left: 30, top: 20, right: 70, bottom: 82, jewelry: [], hands: [
+      { left: 59, top: 43, right: 67, bottom: 53 }, { left: 0, top: 0, right: 100, bottom: 100 },
+    ] }) : dresser()(c) });
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment(silkDress)] }));
+  expect(res.status).toBe(200);
+  const form = await sentForm(aiCalls.find(isTryOn)!);
+  const crop = open(new Uint8Array(await (form.get("input_image_2") as Blob).arrayBuffer()));
+  const pixel = (x: number) => crop.data[(Math.floor(crop.height * .45) * crop.width + Math.floor(crop.width * x)) * 4];
+  expect(pixel(.79)).toBeGreaterThan(235);
+  expect(pixel(.50)).toBeLessThan(70);
+  const original = aiCalls.find(c => isEyes(c) && c.input.questions.covered2)!.input.images[0];
   expect(aiCalls.find(c => isEyes(c) && c.input.questions.same)!.input.images[2]).toEqual(original);
 });
 
@@ -2296,7 +2560,9 @@ test("dress over a long coat: both attempts replace the outfit, preserve indepen
     expect(prompt).toMatch(/shoes/i);
     expect(prompt).not.toMatch(/open jackets|overshirts/i);
     expect(prompt).not.toMatch(/new jewelry/i);
-    expect(prompt).toContain("Edit only the clothing area");
+    expect(prompt).toContain("Edit only the area the new dress covers");
+    expect(prompt).toMatch(/shoulders.*hem/);
+    expect(prompt).toContain("including the visible skin it will cover");
     expect(prompt).not.toMatch(/preserve all unselected clothing|plain white t-shirt|blue jeans/i);
   }
   const reviews = aiCalls.filter(c => isEyes(c) && c.input.questions.same);
@@ -4024,4 +4290,28 @@ test.each([
   const { match3 } = aiCalls.find(c => isEyes(c) && c.input.questions.same)!.input.questions;
   expect(match3.instructions).toContain("exact " + kind + " for sale");
   expect(match3.instructions).not.toMatch(/both.*(top|jacket)/i);
+});
+
+test("photo review recovery requires a marked quality rejection from the try-on endpoint", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  const { api, PhotoReviewRequired } = await import("../client/api");
+  const reject = async (method: string, path: string, status: number, marker?: string) => {
+    const request = vi.fn(async () => Response.json({ message: "Preview unavailable" }, {
+      status, headers: marker ? { "X-Vesta-Review": marker } : {},
+    }));
+    vi.stubGlobal("fetch", request);
+    const result = await api(method, path).catch(error => error);
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(result).toBeInstanceOf(Error);
+    expect(result).toMatchObject({ message: "Preview unavailable" });
+    return result;
+  };
+  expect(await reject("POST", "tryon", 503, "photo")).toBeInstanceOf(PhotoReviewRequired);
+  for (const status of [400, 401, 403, 413, 422, 429, 500]) {
+    expect(await reject("POST", "tryon", status, "photo")).not.toBeInstanceOf(PhotoReviewRequired);
+  }
+  expect(await reject("POST", "tryon", 503)).not.toBeInstanceOf(PhotoReviewRequired);
+  expect(await reject("POST", "tryon", 503, "unknown")).not.toBeInstanceOf(PhotoReviewRequired);
+  expect(await reject("POST", "chat", 503, "photo")).not.toBeInstanceOf(PhotoReviewRequired);
+  expect(await reject("GET", "tryon", 503, "photo")).not.toBeInstanceOf(PhotoReviewRequired);
 });
