@@ -3,6 +3,14 @@
 Anisa's original is untouched: `AnisaAl/vesta-ai-copy`, and the `main` branch here. Everything below is on
 branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git log -- vesta`.
 
+## 2026-12-27 | Fitting a complete outfit
+
+| Problem | Change | Evidence |
+|---|---|---|
+| Changing the shopper changed the coverage score of the same dress. A catalog model's shoes could make a dress require feet. | Inspect the shopper separately from store photos. Ignore incidental shoes and hats for complete outfits. A clearly screened adult in ambiguous swimwear needs an independent positive fabric check. A flagged exposure or failed age check always stops before that check. | Paid trials reproduced inconsistent item scores and a false refusal for opaque boxer briefs. Regression tests include unclear fabric, contradictory scores and young subjects. |
+| A dress was asked to preserve the coat it replaced. The reference could also transfer the store model's accessories. | For one complete outfit, replace the original clothes while preserving the shopper, pose, proportions, shoes and independent accessories. Crop dress references and mask small catalog jewelry for generation only. Match against the original item. Compare body and accessory changes side by side without the store model. | Both commercial coat photos and the same red midi dress produced accepted previews during paid development. Some runs still failed quality checks. Regressions cover extra accessories, contradictory inventories, failed checks and the original product reference. |
+| A complete suit could get jeans added. A matching swim set could be mistaken for a single top. | Require a clear set name, both parts in view and a match to both pieces. Preserve single top and bottom swaps and explicit control over additional basics. | Simulated tests cover two and three piece suits, separate garments, one and two piece swimwear, cropped frames and underlayers. Live output quality varies. No new storage or changes to spending limits. |
+
 ## 2026-12-27 | Phone stress follow-up
 
 | Area | Change and evidence |

@@ -24,6 +24,9 @@ async function preview(names: string[], results: Scores[], options: { input?: Sc
         drawn++;
         return { image: PHOTO.split(",")[1] };
       }
+      if (!isEyes(call) && /side by side/i.test(call.input.messages[0].content)) {
+        return says({ original: "none", preview: "none", changes: [], proportions: "same", rest: 0.97, slim: 0.02 });
+      }
       if (!isEyes(call)) return /every hand/i.test(call.input.messages[0].content)
         ? says({ hands: options.hands ?? ["left", "right"] })
         : says({ head: { left: 40, top: 5, right: 60, bottom: 25 }, hips: true, feet: true, ...options.framing });
@@ -46,7 +49,10 @@ test("one output check compares four separate products, even when the generator 
   const { answer, checks, aiCalls } = await preview(look, [{ match6: 0.85 }]);
   expect(answer.status).toBe(200);
   expect(checks).toHaveLength(1);
-  expect(aiCalls.filter(isEyes)).toHaveLength(2);
+  expect(aiCalls.filter(isEyes)).toHaveLength(3); // Shopper, products, then one output review.
+  const products = aiCalls.find(c => isEyes(c) && c.input.questions.covered2)!.input;
+  expect(products.images.map((p: { base64: string }) => p.base64)).toEqual(references.map(p => Buffer.from(p).toString("base64")));
+  for (let i = 0; i < 4; i++) expect(products.questions[`covered${i + 2}`].instructions).toContain(`image ${i + 1}`);
   const [{ images, questions, state }] = checks;
   expect(images.slice(2).map((p: { base64: string }) => p.base64)).toEqual(references.map(p => Buffer.from(p).toString("base64")));
   expect(state).toMatch(/ignore.*(?:people|models)/i);
@@ -96,14 +102,18 @@ test.each([
     const prompt = String(form.get("prompt"));
     const { match3, preserved, rest } = checks[attempt].questions;
     expect(match3.instructions).toContain("exact " + kind + " for sale in image 3");
-    expect(rest).toBeDefined();
+    if (kind === "dress") {
+      expect(rest).toBeUndefined();
+      expect(aiCalls.some(c => /side by side/i.test(c.input.messages?.[0]?.content))).toBe(true);
+    } else expect(rest).toBeDefined();
     expect(checks[attempt].images[2]).toEqual(checks[0].images[2]);
     if (kind === "bottom" || kind === "top") {
       const bottom = kind === "bottom";
       expect(prompt).toContain("Replace only the garment " + (bottom ? "below" : "above") + " the waist");
       expect(preserved.instructions).toContain(bottom ? "original top" : "original bottoms");
     } else {
-      expect(prompt).toContain("Preserve all unselected clothing");
+      if (kind === "dress") expect(prompt).toMatch(/replace the entire outfit/i);
+      else expect(prompt).toContain("Preserve all unselected clothing");
       expect(preserved).toBeUndefined();
     }
     if (name === longShorts) {

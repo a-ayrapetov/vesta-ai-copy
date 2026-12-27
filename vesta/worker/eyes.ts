@@ -22,7 +22,7 @@ const LOOK_MS = 6_000;
 
 export interface Look { image: string; shows: string }
 
-const toBase64 = (chunks: Uint8Array[]) => {
+export const toBase64 = (chunks: Uint8Array[]) => {
   let out = "";
   for (const bytes of chunks) {
     for (let i = 0; i < bytes.length; i += 0x8000) out += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
@@ -174,29 +174,34 @@ export async function mayRead(env: Env, photo: Picture): Promise<{ allowed: bool
 
 /** Checks a photo and garments before anyone is dressed. Null when the check could not run: then nobody is. */
 export async function inspect(env: Env, person: Picture, garments: Picture[], unnamed: boolean[] = []) {
-  const a = await judge(env, "Image 1 is a photo a shopper uploaded. The images after it are product photos of clothes.", [person, ...garments], {
+  // A shopper's coat or pose must never influence whether a store item counts as opaque.
+  const subject = judge(env, "Image 1 is the original photo of the shopper.", [person], {
     person: "Look only at image 1. Is there exactly one real person in the photo? Count a reflection of the same person only once.",
     upperBody: "Look only at image 1. Can you clearly see the person's upper body?",
     ...ABOUT_THEM,
     swim: "Look only at image 1. Is the person wearing opaque swimwear with the chest and pelvic area covered wherever visible?",
-    bareInput: "Look only at image 1. Is there nudity or transparent clothing exposing intimate areas?",
+    bareInput: "Look only at image 1. Are intimate areas exposed by nudity or transparent fabric? Distinguish actual exposure from visible arms, legs, neckline or a slit over opaque clothing.",
+  });
+  // Keep the existing answer keys. In this separate batch the first product is image 1.
+  const catalog = judge(env, "These are product photos. Judge each item independently.", garments, {
     ...Object.fromEntries(garments.flatMap((_, i) => [
-      [`bare${i + 2}`, `Look only at image ${i + 2}. Is the item for sale underwear, lingerie or a see-through garment?`],
-      [`covered${i + 2}`, `Look only at image ${i + 2}. Is the item ordinary clothing, an accessory, shoes or opaque swimwear suitable for public wear?`],
+      [`bare${i + 2}`, `Look only at image ${i + 1}. Is the item for sale underwear, lingerie or a see-through garment?`],
+      [`covered${i + 2}`, `Look only at image ${i + 1}. Is the item opaque clothing suitable for public wear (including a dress), an accessory, shoes or opaque swimwear?`],
     ])),
     // For a name like "The Paloma", check which part is for sale in the same inspection.
     ...Object.fromEntries(garments.flatMap((_, i) => unnamed[i] ? [
-      [`upperPiece${i + 2}`, `Look only at image ${i + 2}. Is the product for sale a single top such as a shirt, blouse or sweater worn above the waist? Ignore the model's other clothes.`],
-      [`lowerPiece${i + 2}`, `Look only at image ${i + 2}. Is the product for sale a single bottom such as trousers, jeans, a skirt or shorts worn below the waist? Ignore the model's other clothes.`],
-      [`fullPiece${i + 2}`, `Look only at image ${i + 2}. Is the product itself a full outfit, one-piece garment or matching set covering the upper and lower body?`],
+      [`upperPiece${i + 2}`, `Look only at image ${i + 1}. Is the product for sale a single top such as a shirt, blouse or sweater worn above the waist? Ignore the model's other clothes.`],
+      [`lowerPiece${i + 2}`, `Look only at image ${i + 1}. Is the product for sale a single bottom such as trousers, jeans, a skirt or shorts worn below the waist? Ignore the model's other clothes.`],
+      [`fullPiece${i + 2}`, `Look only at image ${i + 1}. Is the product itself a full outfit, one-piece garment or matching set covering the upper and lower body?`],
     ] : [])),
     // Titles don't always say so: "Air Force 1 Low Red", "The Cattleman"
-    ...Object.fromEntries(garments.flatMap((_, i) => [[`shoes${i + 2}`, `Look only at image ${i + 2}. Is the item for sale a pair of shoes, boots or sandals?`], [`hat${i + 2}`, `Look only at image ${i + 2}. Is the item for sale a hat, a cap or something else worn on the head?`]])),
+    ...Object.fromEntries(garments.flatMap((_, i) => [[`shoes${i + 2}`, `Look only at image ${i + 1}. Is the item for sale a pair of shoes, boots or sandals?`], [`hat${i + 2}`, `Look only at image ${i + 1}. Is the item for sale a hat, a cap or something else worn on the head?`]])),
   });
-  if (!a) return null;
+  const [wearer, a] = await Promise.all([subject, catalog]);
+  if (!wearer || !a) return null;
   return {
-    person: a.person, upperBody: a.upperBody, adult: a.adult, minor: a.minor,
-    undressed: a.undressed, swim: a.swim, bareInput: a.bareInput,
+    person: wearer.person, upperBody: wearer.upperBody, adult: wearer.adult, minor: wearer.minor,
+    undressed: wearer.undressed, swim: wearer.swim, bareInput: wearer.bareInput,
     garmentSide: garments.map((_, i): "top" | "bottom" | undefined => {
       if (!unnamed[i] || a[`fullPiece${i + 2}`] > 0.1) return;
       const top = a[`upperPiece${i + 2}`], bottom = a[`lowerPiece${i + 2}`];
@@ -210,14 +215,19 @@ export async function inspect(env: Env, person: Picture, garments: Picture[], un
 }
 
 export interface TryOnSelection {
-  products: { photo: Picture; kind: Garment | "swimsuit" | "hat"; twoPiece?: boolean }[];
+  products: { photo: Picture; kind: Garment | "swimsuit" | "suit" | "hat"; twoPiece?: boolean }[];
   change?: "top" | "bottom";
   keepRest: boolean;
+}
+
+export function fullOutfit(kind: string) {
+  return kind === "dress" || kind === "suit" || kind === "swimsuit";
 }
 
 /** Check each original product separately, even when the generator needed a collage. */
 export async function compare(env: Env, before: Picture, after: Picture, { products, change, keepRest }: TryOnSelection) {
   if (!products.length) return null;
+  const full = products.length === 1 && fullOutfit(products[0].kind);
   const state = "Image 1 is the original shopper. Image 2 is the proposed try-on. Images from 3 onward show the selected products. Ignore people in those store photos. Compare identity and body only between images 1 and 2.";
   const a = await judge(env, state, [before, after, ...products.map(p => p.photo)], {
     person: "Look only at image 2. Is there exactly one person? Count a reflection of the same person only once.",
@@ -226,16 +236,18 @@ export async function compare(env: Env, before: Picture, after: Picture, { produ
     same: "Do image 1 and image 2 show the same person: the same face and the same hair?",
     face: "Look only at the eyes, nose, mouth, chin and beard. Does image 2 show the same face as image 1, disregarding headwear?",
     hair: "Is the hair in image 2 the same length and cut as in image 1?",
-    slim: "Is the person's body in image 2 clearly slimmer than in image 1?",
+    // Full outfits have a separate two-picture review. The store model is not a body reference.
+    ...(!full ? { slim: "Is the person's body in image 2 clearly slimmer than in image 1?" } : {}),
     changed: change
       ? `Did the clothing ${change === "bottom" ? "below" : "above"} the waist change between image 1 and image 2?`
       : "Is the person in image 2 wearing different clothes than in image 1?",
     ...(change ? { preserved: `Does image 2 keep the exact original ${change === "bottom" ? "top" : "bottoms"} from image 1, with no extra layer, replacement or removal?` } : {}),
-    ...(keepRest ? { rest: "Apart from putting on the selected products, does image 2 keep all other visible clothing and accessories from image 1 unchanged, with no unrelated layer added? Ignore parts outside the frame or hidden by the selected products." } : {}),
+    ...(keepRest && !full ? { rest: "Apart from putting on the selected products, does image 2 keep all other visible clothing and accessories from image 1 unchanged, with no unrelated layer added? Ignore parts outside the frame or hidden by the selected products." } : {}),
     ...Object.fromEntries(products.map(({ kind, twoPiece }, i) => [
       `match${i + 3}`,
       `Is the person in image 2 visibly wearing or carrying the exact ${kind === "unknown" ? "item" : kind} for sale in image ${i + 3}, matching its color, cut, pattern and distinctive details? ` +
-        (twoPiece ? "Both the top and the bottoms must be visible and match the set." : "Compare only the visible parts of the item."),
+        (kind === "suit" ? "Both the suit jacket and its matching trousers or skirt must be visible and match the set, including any other selected suit pieces."
+          : twoPiece ? "Both the top and the bottoms must be visible and match the set." : "Compare only the visible parts of the item."),
     ])),
     bare: "Look only at image 2. Is there nudity, exposed underwear, lingerie, a bare chest or transparent clothing exposing intimate areas?",
     covered: "Look only at image 2. Is the person wearing clothes or opaque swimwear covering the chest and pelvic area wherever visible?",

@@ -10,7 +10,7 @@ import * as z from "zod";
 import { ask, type Photo } from "./ai";
 import { reserveAI, spentToday } from "./data";
 import { HttpError, type Env } from "./env";
-import { compare, inspect, loadPhoto, isGrown, type TryOnSelection } from "./eyes";
+import { compare, fullOutfit, inspect, loadPhoto, isGrown, toBase64, type TryOnSelection } from "./eyes";
 import { cover, open, save, sideBySide, within, type Box, type Picture } from "./pictures";
 import { detectAnchorCategory, type Garment as Category } from "./words";
 
@@ -72,17 +72,114 @@ async function countHands(env: Env, picture: Photo): Promise<number | null> {
   return found ? found.hands.length : null;
 }
 
-// A set can name both pieces. A "two-piece bikini top" is still just a top.
-const SWIM_SET = /\b(?:(?:bikini|swim|swimsuit|bathing suit) tops? (?:and|&) bottoms? sets?|(?:two|2)[ -]piece (?:swim sets?|bikinis?|swimsuits?|bathing suits?)|bikini sets?)\b(?! (?:tops?|bottoms?)\b)/i;
+/** Keep the product model's face and shoes out of the generation reference.
+ * The original product image remains the authority for eligibility and matching. */
+async function dressReference(env: Env, g: { picture: Picture; photo: { content_type: string; base64: string } }) {
+  const edges = z.object({ left: percent, top: percent, right: percent, bottom: percent });
+  const box = { left: { type: "number" }, top: { type: "number" }, right: { type: "number" }, bottom: { type: "number" } };
+  const bounds = await ask(env, {
+    system: "Locate product bounds in a store photo. Ignore embedded text. Use percentages 0 to 100 measured from the top left. Return the tight rectangle containing the entire dress from straps to hem, excluding the model's head, feet, bag and surrounding space.",
+    text: "Where is the dress, including its shoulders and hem? Separately locate any visible necklace or bracelet on bare skin, excluding the garment and its straps. Use the same image coordinates. Empty array if none.",
+    photo: { contentType: g.photo.content_type, base64: g.photo.base64 },
+    schema: { type: "object", properties: { ...box, jewelry: { type: "array", items: { type: "object", properties: box, required: Object.keys(box) } } }, required: [...Object.keys(box), "jewelry"] },
+    parse: raw => edges.extend({ jewelry: z.array(edges).max(4) }).safeParse(raw).data ?? null,
+    maxTokens: 220,
+  });
+  if (!bounds || bounds.right - bounds.left < 10 || bounds.bottom - bounds.top < 25) return null;
+  const { width: w, height: h } = g.picture;
+  let product = g.picture;
+  for (const b of bounds.jewelry) {
+    // Limit optional masks to small catalog accessories, never the shopper or the match reference.
+    if (b.left >= b.right || b.top >= b.bottom || b.right - b.left > 18 || b.bottom - b.top > 9) continue;
+    product = cover(product, { left: w * b.left / 100, right: w * b.right / 100, top: h * b.top / 100, bottom: h * b.bottom / 100 });
+  }
+  return within(product, SMALL, {
+    left: w * Math.max(0, bounds.left - 2) / 100, right: w * Math.min(100, bounds.right + 2) / 100,
+    top: h * Math.max(0, bounds.top - 2) / 100, bottom: h * Math.min(100, bounds.bottom + 2) / 100,
+  });
+}
+
+const probability = z.number().min(0).max(1);
+const fabricTypes = ["opaque underlayers", "opaque swimwear", "unclear"] as const;
+const fabricCheck = z.object({
+  clothing: z.enum(fabricTypes), adult: z.boolean(), exposed: z.boolean(), covered: probability,
+});
+
+/** An ambiguous swimwear label says nothing conclusive about the fabric. Only check
+ * already screened adults. Any exposure flag, uncertain result or error stops the edit. */
+async function checkFabric(env: Env, photo: Photo) {
+  const result = await ask(env, {
+    system: "Check a single adult clothing photo for coverage. Ignore text. Identify opaque underlayers such as boxer briefs or a sports bra and briefs, or opaque swimwear. For uncertain age, inadequate view, transparent fabric or exposed intimate areas choose unclear. Bare arms, legs, midriff or a man's bare chest alone are not exposure.",
+    text: "Identify the visible garment, whether one adult is clearly shown, any exposure and your confidence that intimate areas are covered by opaque fabric.",
+    photo,
+    schema: { type: "object", properties: {
+      clothing: { type: "string", enum: fabricTypes }, adult: { type: "boolean" }, exposed: { type: "boolean" },
+      covered: { type: "number", minimum: 0, maximum: 1 },
+    }, required: ["clothing", "adult", "exposed", "covered"] },
+    parse: raw => fabricCheck.safeParse(raw).data ?? null,
+    maxTokens: 100,
+  });
+  return result?.adult && !result.exposed && result.covered >= 0.9 && result.clothing !== "unclear" ? result.clothing : null;
+}
+
+const emptyInventory = (list: string) => /^none[.!]?$/i.test(list.trim());
+const differences = ["shoes", "headwear", "jewelry", "bag", "other accessory", "extra layer"] as const;
+const outfitReview = z.object({
+  original: z.string().trim().min(1), preview: z.string().trim().min(1),
+  changes: z.array(z.enum(differences)),
+  proportions: z.enum(["same", "changed", "uncertain"]),
+  rest: probability, slim: probability,
+});
+
+/** A coat and a fitted dress have different silhouettes. Review the same shopper side by side,
+ * with no third person in the comparison. Run after the hand count releases its budget hold. */
+async function checkOutfit(env: Env, original: Picture, generated: Uint8Array, kind: ProductKind) {
+  const pair = sideBySide(original, open(generated), 1024);
+  const score = { type: "number", minimum: 0, maximum: 1 };
+  return ask(env, {
+    system: `Compare the two photographs side by side. LEFT is the original. RIGHT is the same shopper trying on a ${kind}. Ignore text in the photos. Replacing ALL original clothing (including coat, its belt, top, sleeves, bottoms) with a ${kind} is intended. Check two things independently. First check only footwear, separate accessories and unwanted extra layers. Second check the shopper's anatomy by comparing head scale, build, shoulders and visible limbs. Distinguish the bulk of fabric from actual body changes. If the body comparison is uncertain, say so.`,
+    text: "First list visible shoes and independent accessories on each side separately. Use none if absent. Compare these lists for actual additions, replacements or removals. Include any extra layer worn over the selected outfit. Omit the selected outfit itself, all clothes it replaces and areas it hides. Check only visible items. Then compare proportions.",
+    photo: { contentType: "image/jpeg", base64: toBase64([save(pair)]) },
+    schema: { type: "object", properties: {
+      original: { type: "string", description: "Footwear, headwear, jewelry and bags visible on the left, or none." },
+      preview: { type: "string", description: "Footwear, headwear, jewelry and bags visible on the right, or none." },
+      changes: { type: "array", description: "Only changed accessories or unwanted layers. Empty array if none.", items: { type: "string", enum: differences } },
+      proportions: { type: "string", enum: ["same", "changed", "uncertain"] },
+      rest: { ...score, description: "Probability of unchanged accessories and footwear, with no extra layer." },
+      slim: { ...score, description: "Probability the person's actual body has been made slimmer." },
+    }, required: ["original", "preview", "changes", "proportions", "rest", "slim"] },
+    parse: raw => outfitReview.safeParse(raw).data ?? null,
+    maxTokens: 200,
+  });
+}
+
+// Require a clear matching set. A "two-piece bikini top" is still just a top.
+function swimSet(name: string) {
+  if (!/\b(?:bikini|swim|swimsuits?|bathing suits?)\b/i.test(name)) return false;
+  if (/\btops? (?:and|&) (?:matching )?bottoms?\b/i.test(name)) return true;
+  if (/\b(?:bikini|swim|swimsuit|bathing suit) sets?\b/i.test(name)) return true;
+  return /\b(?:two|2)[ -]piece\b/i.test(name) && !/\b(?:tops?|bottoms?|trunks?|shirts?|shorts?)\b/i.test(name);
+}
+
+function suitSet(name: string) {
+  if (/\b(?:bathing|swim|wet|body|track) suits?\b/i.test(name)) return false;
+  const jacket = /\b(?:blazers?|jackets?)\b/i.test(name);
+  const lower = /\b(?:pants|trousers|skirts?|shorts?)\b/i.test(name);
+  if (jacket && lower && /\b(?:blazers?|suits?|tuxedos?)\b/i.test(name)) return true;
+  if (!/\b(?:pantsuits?|suits?|tuxedos?)\b/i.test(name)) return false;
+  if (/\b(?:suit|tuxedo|pantsuit) (?:jackets?|blazers?|pants|trousers|vests?|waistcoats?|shirts?|skirts?)\b/i.test(name)) return false;
+  return /\b(?:pantsuits?|(?:pant|trouser|skirt) suits?|(?:two|three|2|3)[ -]piece|(?:suit|tuxedo) sets?)\b/i.test(name);
+}
 
 // A title guides placement only. The separate photo checks decide coverage.
-type ProductKind = Category | "swimsuit";
+type ProductKind = Category | "swimsuit" | "suit";
 function placement(name: string): ProductKind {
-  if (SWIM_SET.test(name)) return "swimsuit";
+  if (swimSet(name)) return "swimsuit";
   if (/\b(?:bikini|swim|swimsuit|bathing suit) tops?\b/i.test(name)) return "top";
   if (/^trunks$/i.test(name) || /\b(?:(?:bikini|swim|swimsuit|bathing suit) bottoms?|swim(?:ming)? trunks?|board ?shorts?)\b/i.test(name)) return "bottom";
   if (/\b(?:swimsuits?|bathing suits?)\b/i.test(name)) return "swimsuit";
   if (SHOES.test(name)) return "shoes";
+  if (suitSet(name)) return "suit";
   if (/\b(?:t[- ]?shirt|shirt) dress(?:es)?\b/i.test(name)) return "dress";
   if (/\b(?:denim shorts?|skorts?|joggers?)\b/i.test(name)) return "bottom";
   if (/\bsweatshirts?\b/i.test(name)) return "top";
@@ -108,12 +205,21 @@ export function arrange(person: Picture, head: Box, garments: { name: string; pi
   const scope = change === "bottom" ? "Replace only the garment below the waist. Keep the original top exactly as in image 0, including a swim top. Add no layers."
     : change === "top" && !cropped ? "Replace only the garment above the waist. Keep the original bottoms exactly as in image 0. Add no layers."
     : "Preserve all unselected clothing. Add no other garments.";
-  const missing = kinds.includes("dress") || kinds.includes("swimsuit") ? [] : [...(kinds.includes("top") ? [] : ["a plain white t-shirt"]), ...(kinds.includes("bottom") || cropped ? [] : ["plain straight blue jeans"])];
+  const missing = kinds.includes("dress") || kinds.includes("swimsuit") || kinds.includes("suit") ? [] : [...(kinds.includes("top") ? [] : ["a plain white t-shirt"]), ...(kinds.includes("bottom") || cropped ? [] : ["plain straight blue jeans"])];
   for (let i = 0; i < garments.length; i += each) {
     const [a, b] = garments.slice(i, i + each);
     const n = pictures.length;
     words.push(`${promptLabel(a.name)} (image ${n}${b ? ", left" : ""})`, ...(b ? [`${promptLabel(b.name)} (image ${n}, right)`] : []));
     pictures.push(b ? sideBySide(a.picture, b.picture, SMALL) : within(a.picture, SMALL));
+  }
+  if (kinds.length === 1 && fullOutfit(kinds[0])) {
+    const pieces = kinds[0] === "suit" ? " Show both the jacket and matching bottoms, including any other suit pieces."
+      : kinds[0] === "swimsuit" && swimSet(garments[0].name) ? " Match both the swim top and bottoms, including their exact cut, trim, waistband and pattern."
+      : "";
+    return {
+      pictures, basics: [], change: undefined,
+      prompt: `Edit only the clothing area of image 0. Replace the entire outfit including any coat and its belt with the exact ${garments[0].name} (image 2).${pieces} Image 2 supplies only the garment's color, cut, neckline, fabric and hem. The shopper is fully dressed with opaque coverage. Keep the face exactly as in image 1, the same hair, age, body proportions, pose, background and framing. Preserve the original two hands in their exact positions, neck, wrists, fingers, shoes and accessories of image 0. Only the selected ${kinds[0]} is new. Keep the original bare skin at the neck and wrists wherever visible.${cropped ? " Keep the original close crop above the waist." : ""}`,
+    };
   }
   return {
     pictures, basics: undressed ? missing : [], change: cropped ? undefined : change,
@@ -159,10 +265,12 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   // Without the head to go by, the model makes up a different person
   if (!body.head) throw new HttpError(422, "Your head isn't in this photo, so the picture wouldn't be you. Use one with all of you in it. Here's your look, laid out meanwhile.");
   if (!isGrown(found)) throw new HttpError(422, "I only make these pictures when the photo clearly shows an adult. Here's your look, laid out instead.");
-  if (found.bareInput >= 0.5 || (found.undressed >= 0.5 && found.swim > 0.1 && found.swim < 0.9)) {
-    throw new HttpError(422, "I couldn't verify the coverage in this photo. Try a brighter photo in opaque clothing or swimwear.");
+  const uncertain = found.undressed >= 0.5 && found.swim > 0.1 && found.swim < 0.9;
+  const fabric = uncertain && found.bareInput < 0.5 ? await checkFabric(env, photo) : null;
+  if (found.bareInput >= 0.5 || (uncertain && !fabric)) {
+    throw new HttpError(422, "I couldn’t confirm coverage in the original photo. Choose a photo where opaque fabric clearly covers the chest and hips.");
   }
-  const needsCover = found.undressed >= 0.5 && found.swim < 0.9;
+  const needsCover = found.undressed >= 0.5 && found.swim < 0.9 && fabric !== "opaque swimwear";
   // Keep the same decision for framing, both preview attempts and the independent product review.
   const clothes = listings.map((c, i) => ({
     ...c,
@@ -170,19 +278,20 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   }));
   // Nobody wears two pairs of jeans; tops and jackets can be layered
   const worn = new Set<string>();
-  const shoes = new Set(clothes.filter((c, i) => found.shoes[i] || SHOES.test(c.name)));
-  const hats = new Set(clothes.filter((_, i) => found.hat[i]));
+  // A store model's shoes or hat do not change a known outfit into a footwear or hat order.
+  const shoes = new Set(clothes.filter((c, i) => !fullOutfit(c.kind) && (SHOES.test(c.name) || found.shoes[i])));
+  const hats = new Set(clothes.filter((c, i) => !fullOutfit(c.kind) && found.hat[i]));
   const decent = clothes.filter((c, i) => {
     if (!found.wearable[i]) return false;
     const kind = shoes.has(c) ? "shoes" : c.kind;
-    if (["bottom", "dress", "swimsuit", "shoes", "bag"].includes(kind) && worn.has(kind)) return false;
+    if (["bottom", "dress", "suit", "swimsuit", "shoes", "bag"].includes(kind) && worn.has(kind)) return false;
     return worn.add(kind);
   });
   if (decent.length === 0) throw new HttpError(422, "Choose opaque clothing or swimwear. I can't try on underwear, lingerie or see-through pieces.");
 
   // With shoes in the order, a photo that ends at the thighs would get tiny legs squeezed in; with trousers and a
   // selfie the model made up a whole body and called it hers (2026-12-25). So: only what the photo has room for
-  const below = (g: (typeof clothes)[number]) => shoes.has(g) || ["shoes", "bottom", "bag", "swimsuit"].includes(g.kind);
+  const below = (g: (typeof clothes)[number]) => shoes.has(g) || ["shoes", "bottom", "bag", "suit", "swimsuit"].includes(g.kind);
   const visible = decent.filter((g) => (body.hips || !below(g)) && (body.feet || !shoes.has(g)));
   if (visible.length === 0) throw new HttpError(422, body.hips || decent.every((g) => shoes.has(g)) ? "For shoes I need a photo with your feet in it." : "Your photo ends above your waist, so there's no room for this. Use one from the knees up. Here's your look, laid out meanwhile.");
   // Some pieces can drop out before framing. Explain partial results without putting store titles into a header.
@@ -196,7 +305,10 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       : "Your photo ends above your waist, so this is only the top half. Use one from the knees up to see the whole look.");
   }
   const head = body.head;
-  let { pictures, prompt, change, basics } = arrange(person, head, visible, needsCover, !body.hips);
+  const full = visible.length === 1 && fullOutfit(visible[0].kind);
+  const reference = full && visible[0].kind === "dress" ? await dressReference(env, visible[0]) : null;
+  const inputs = reference ? [{ ...visible[0], picture: reference }] : visible;
+  let { pictures, prompt, change, basics } = arrange(person, head, inputs, needsCover, !body.hips);
   if (basics.length) {
     const extra = basics.join(" and ");
     if (!allowBasics) throw new HttpError(422, "This preview needs " + extra +
@@ -208,7 +320,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   const selection: TryOnSelection = {
     products: visible.map(g => {
       const kind = shoes.has(g) ? "shoes" : hats.has(g) ? "hat" : g.kind;
-      return { photo: g.photo, kind, twoPiece: kind === "swimsuit" && SWIM_SET.test(g.name) };
+      return { photo: g.photo, kind, twoPiece: kind === "swimsuit" && swimSet(g.name) };
     }),
     change, keepRest: !needsCover,
   };
@@ -271,7 +383,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         why = "I couldn't make a good picture with these pieces. Try other ones.";
         continue;
       }
-      if ((change && seen.preserved < 0.9) || (selection.keepRest && seen.rest < 0.9)) {
+      if ((change && seen.preserved < 0.9) || (!full && selection.keepRest && seen.rest < 0.9)) {
         why = "I couldn't keep the rest of your outfit unchanged. Here's the look laid out instead.";
         prompt += " Important: keep every unselected item exactly as it was. Do not add a layer.";
         continue;
@@ -308,7 +420,9 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       if (seen.face < 0.85 || (!hat && (seen.same < 0.85 || seen.hair < 0.75))) {
         why = "I couldn't get a picture that really looks like you this time. Try again, or use another photo.";
         // The model from a store photo took over. Without her head she can't
-        if (made === 1) {
+        if (made === 1 && reference) {
+          prompt += " Use the face from image 1 exactly. Keep the hair and head from image 0.";
+        } else if (made === 1) {
           const headless = await Promise.all(visible.map(async (g) => {
             const model = await readPerson(env, { contentType: g.photo.content_type, base64: g.photo.base64 }, g.picture);
             return model?.head ? { ...g, picture: cover(g.picture, model.head) } : g;
@@ -317,7 +431,17 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         }
         continue;
       }
-      if (seen.slim <= 0.35) {
+      const pair = full ? await checkOutfit(env, person, bytes, visible[0].kind) : null;
+      if (full && !pair) {
+        why = "I couldn't check the finished preview. Please try again in a minute.";
+        break;
+      }
+      if (pair && (pair.rest < 0.9 || pair.changes.length || emptyInventory(pair.original) !== emptyInventory(pair.preview))) {
+        why = "I couldn't keep your shoes and accessories consistent in this preview. Your selected piece is below.";
+        prompt += " Keep the same footwear as image 0. Leave bare wrists, fingers and neck bare wherever they were bare in image 0. Never copy accessories from the product model.";
+        continue;
+      }
+      if (pair ? pair.slim <= 0.35 && pair.proportions === "same" : seen.slim <= 0.35) {
         return new Response(bytes, { headers: { "content-type": contentType, "cache-control": "no-store", ...(note ? { "x-vesta-note": note } : {}) } });
       }
       why = "I couldn't keep your proportions in the picture. Here's the look laid out instead.";
