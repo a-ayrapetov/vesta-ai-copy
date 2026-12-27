@@ -85,7 +85,7 @@ def switch(p,c):
     p.click('[aria-label="Past chats"]'); p.click('dialog[open] [aria-label="Delete chat: first"]'); p.click('dialog[open] .sheet-close'); p.click('nav >> text=Saved'); p.wait_for_timeout(4200)
     a=titles(p); t('a chat deleted while waiting stays deleted',a==['slow second'],a); p.reload(); p.wait_for_timeout(1200); a=titles(p); t('also after a reload',a==['slow second'],a)
 def overtaken(p,c):
-    ask(p,'slow one',False); p.wait_for_timeout(200); p.click('[aria-label="Past chats"]'); p.click('dialog[open] .sheet-close'); p.click('.wordmark'); p.wait_for_timeout(300); ask(p,'quick two'); p.wait_for_timeout(4200)
+    ask(p,'slow one',False); p.wait_for_timeout(200); p.click('[aria-label="Past chats"]'); p.click('dialog[open] .sheet-close'); p.get_by_role('button',name='New chat',exact=True).click(); p.wait_for_timeout(300); ask(p,'quick two'); p.wait_for_timeout(4200)
     a=titles(p); t('two questions, the first slower: both chats are there',sorted(a)==['quick two','slow one'],a); t('the open one is the one asked last',p.inner_text('.turn h2')=='quick two')
 def errors(p,c):
     ask(p,'err500'); t('server error: said, with a way on','again' in p.inner_text('.turn .problem').lower() and p.locator('text=Send it again').count()==1,p.inner_text('.turn .problem'))

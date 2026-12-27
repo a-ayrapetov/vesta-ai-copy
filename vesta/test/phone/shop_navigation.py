@@ -71,6 +71,22 @@ async def exercise(browser, width, scenario):
     try:
         await page.goto(ORIGIN + "/prior")
         await page.goto(SHOP)
+        if scenario == "skip to search":
+            await page.keyboard.press("Tab")
+            await expect(page.locator(".skip")).to_be_focused()
+            await page.keyboard.press("Enter")
+            await expect(page.locator("#query")).to_be_focused()
+            await page.keyboard.type("boots size 9")
+            await page.keyboard.press("Enter")
+            await expect(page.locator("article")).to_have_count(2)
+            await page.go_back(wait_until="commit")
+            await expect(page.locator("#results")).to_be_hidden(timeout=1400)
+            await expect(page.locator("#query")).to_have_value("")
+            assert page.url == SHOP
+            await page.go_forward(wait_until="commit")
+            await expect(page.locator("article")).to_have_count(2)
+            assert requests == ["boots size 9"] and not errors, (requests, errors)
+            return
         await page.locator('[data-query^="Black boots"]').tap()
         await expect(page.locator("article")).to_have_count(2)
         if scenario == "history":
@@ -156,7 +172,7 @@ async def main():
         for engine, width in [(p.chromium, 320), (p.webkit, 320), (p.chromium, 384), (p.webkit, 384), (p.chromium, 1280)]:
             browser = await engine.launch()
             try:
-                for scenario in ("history", "recreated page", "restore valid query", "pending search", "switch choice", "leave choice"):
+                for scenario in ("history", "recreated page", "restore valid query", "pending search", "switch choice", "leave choice", "skip to search"):
                     try:
                         await exercise(browser, width, scenario)
                         print("PASS", engine.name, width, scenario)

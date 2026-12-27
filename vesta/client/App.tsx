@@ -84,6 +84,12 @@ function Vesta() {
     if (location.hash === "#photo") history.replaceState(history.state, "", location.pathname);
   }, []);
   const [opening, setOpening] = useState(Boolean(chatId));
+  // A new question written before the outbox read can be mistaken for a lost reply.
+  const [queueReady, setQueueReady] = useState(false);
+  const [queueFailed, setQueueFailed] = useState(false);
+  const [attempt, setAttempt] = useState(0);
+  const pickedChat = useRef(location.hash === "#photo");
+  const removedWhileOpening = useRef(new Set<string>());
   const [questions, setQuestions] = useState<Question[]>([]);
   /** Photos sent with a question: on this screen until the page closes, never in the kept chat. */
   const photos = useRef(new Map<Turn, string>());
@@ -94,15 +100,17 @@ function Vesta() {
   now.current.chatId = chatId;
 
   useEffect(() => keep(chatId), [chatId]);
-  const change = (next: (old: Question[]) => Question[]) => {
+  const recording = useRef(new Set<string>());
+  const change = (next: (old: Question[]) => Question[], persisted = false) => {
     if (store.forgotten) return;
     const list = (now.current.questions = next(now.current.questions));
     setQuestions(list);
+    if (persisted) return;
     // A phone closes apps as it likes. What waits is kept with its photo until it is sent; what is being answered without
     // An older app would replay everything in this outbox as a paid stylist question.
     // A reload can cancel fetch before unloading the old page. Keep one notice in
     // that case too. Restoring it consumes the notice and never retries the upload.
-    const outbox = list.filter(q => !q.request.shopOnly && (q.state !== "failed" || (q.interruptedPhoto && q.request.photo)))
+    const outbox = list.filter(q => !recording.current.has(q.id) && !q.request.shopOnly && (q.state !== "failed" || (q.interruptedPhoto && q.request.photo)))
       .map(q => q.state === "waiting" || !q.request.photo ? q : { ...q, request: { ...q.request, photo: undefined }, lostPhoto: true });
     void (outbox.length ? store.put("notes", OUTBOX, outbox) : store.drop("notes", OUTBOX)).catch(() => {});
   };
@@ -136,10 +144,14 @@ function Vesta() {
       const { again, ...turn } = done;
       const answered: Turn = again === undefined ? turn : { ...turn, rails: before[before.length - 1 - again]?.rails ?? [] };
       if (request.photo) photos.current.set(answered, request.photo);
-      now.current.mine.addTurn(chatId, request.message.slice(0, 80), answered);
+      // Keep other in-flight requests from putting this completed one back on disk.
+      recording.current.add(id);
+      const persisted = await now.current.mine.addTurn(chatId, request.message.slice(0, 80), answered, id)
+        .finally(() => recording.current.delete(id));
+      if (store.forgotten || !now.current.questions.some(q => q.id === id)) return true;
       // A model can mistake a garment or a reference for the shopper. Trust the explicit choice.
       if (done.you && request.photo && request.photoIntent === "me") rememberMe(request.photo);
-      change((all) => all.filter((q) => q.id !== id));
+      change((all) => all.filter((q) => q.id !== id), persisted);
       return true;
     } catch (e) {
       if (store.forgotten) return false;
@@ -168,8 +180,10 @@ function Vesta() {
   // Once, when what is on the phone has been read: the chat that was open, and the questions that never got their answer
   useEffect(() => {
     if (!mine.ready) return;
-    void store.get<Question[]>("notes", OUTBOX).catch(() => undefined).then((old = []) => {
+    void store.get<Question[]>("notes", OUTBOX).then((snapshot = []) => {
       if (store.forgotten) return;
+      const old = snapshot.filter(q => !removedWhileOpening.current.has(q.chatId));
+      removedWhileOpening.current.clear();
       if (old.length) change((all) => [...old.map((q): Question => {
         // Offline status only describes dispatch. Older apps never asked who was in the photo.
         if (q.request.photo && q.photoReviewed !== true) {
@@ -188,11 +202,16 @@ function Vesta() {
         return { ...q, tries, unsent, state: "waiting", message: tries ? "Trying again without AI." : WAITING };
       }), ...all]);
       const known = (id?: string) => now.current.mine.turnsOf(id).length > 0 || now.current.questions.some((q) => q.chatId === id);
-      if (!known(now.current.chatId)) setChatId(old[old.length - 1]?.chatId);
+      if (!pickedChat.current && !known(now.current.chatId)) setChatId(old[old.length - 1]?.chatId);
       setOpening(false);
+      setQueueReady(true);
       void flush();
+    }, () => {
+      // A failed read says nothing about which pending messages are still on disk.
+      setOpening(false);
+      setQueueFailed(true);
     });
-  }, [mine.ready]);
+  }, [mine.ready, attempt]);
   // A question asked in the tunnel goes out at the next station
   const waiting = questions.some((q) => q.state === "waiting");
   useEffect(() => {
@@ -207,6 +226,7 @@ function Vesta() {
   /** To the chat. Only when it is not open already: every question was a step for the Back button. */
   const toChat = () => { if (location.pathname !== "/") go("/"); };
   const ask = async ({ photoReviewed, ...request }: QuestionRequest) => {
+    if (!queueReady) return;
     toChat();
     const id = now.current.chatId ?? crypto.randomUUID();
     // Three taps before the screen has changed once are one question
@@ -226,6 +246,7 @@ function Vesta() {
   };
 
   const open = (id?: string) => {
+    pickedChat.current = true;
     past.current?.close();
     toChat();
     setOpening(false);
@@ -236,13 +257,14 @@ function Vesta() {
   useEffect(() => { if (path !== "/" || !document.querySelector(".turn")) scrollTo(0, 0); }, [path]);
   const remove = (id: string) => {
     if (id === chatId) open();
-    change((all) => all.filter((q) => q.chatId !== id));
+    if (!queueReady) removedWhileOpening.current.add(id);
+    change((all) => all.filter((q) => q.chatId !== id), true);
     mine.dropChat(id);
   };
 
   const turns: ShownTurn[] = (chats.find((c) => c.id === chatId)?.turns ?? []).map((turn) => (photos.current.has(turn) ? { ...turn, photo: photos.current.get(turn) } : turn));
   const here = questions.filter((q) => q.chatId === chatId);
-  const busy = opening || here.some((q) => q.state === "asking");
+  const busy = !queueReady || opening || here.some((q) => q.state === "asking");
   const unanswered = questions.filter((q, i) => !chats.some((c) => c.id === q.chatId) && questions.findIndex((x) => x.chatId === q.chatId) === i).map((q) => ({ id: q.chatId, title: q.request.message.slice(0, 80) }));
   const listed = [...unanswered.reverse(), ...chats];
 
@@ -262,7 +284,7 @@ function Vesta() {
       <>
         <div className="app">
           <header className="side">
-            <Link tabIndex={0} href="/" className="wordmark" onClick={() => open()}>Vesta</Link>
+            <a tabIndex={0} href="/shop" className="wordmark" aria-label="Vesta home">Vesta</a>
             <a tabIndex={0} className="shop-link" href="/shop">Shop</a>
             <nav aria-label="Main">
               {PAGES.map(({ path: to, label, icon }) => (
@@ -281,6 +303,10 @@ function Vesta() {
           </header>
           <main>
             <OfflineNote />
+            {queueFailed && <div role="alert" className="problem" style={{ margin: "0 var(--gutter)" }}>
+              Vesta couldn’t read your pending messages. Sending is paused to protect them.{" "}
+              <button className="button small" onClick={() => { setQueueFailed(false); setAttempt(n => n + 1); }}>Retry loading chats</button>
+            </div>}
             {mine.temporary && <p role="alert" className="problem" style={{ margin: "0 var(--gutter)" }}>
               Temporary storage. New changes disappear when you reload or close this tab.
             </p>}

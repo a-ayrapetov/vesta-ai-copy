@@ -17,10 +17,10 @@ interface SavedItem { item: Item; at: number }
 interface Mine {
   ready: boolean;
   temporary: boolean;
-  chats: Chat[]; turnsOf: (id?: string) => Turn[]; addTurn: (id: string, title: string, turn: Turn) => void; dropChat: (id: string) => void;
+  chats: Chat[]; turnsOf: (id?: string) => Turn[]; addTurn: (id: string, title: string, turn: Turn, questionId: string) => Promise<boolean>; dropChat: (id: string) => void;
   saved: Item[]; isSaved: (id: string) => boolean; toggleSaved: (item: Item) => void;
   addFromShop: (item: Item) => Promise<"added" | "existing" | "different" | undefined>;
-  closet: Item[]; addPiece: (photo: Blob, name: string) => Promise<string>; renamePiece: (id: string, name: string) => void; dropPiece: (id: string) => void; pieceFile: (id: string) => Blob | undefined;
+  closet: Item[]; addPiece: (photo: Blob, name: string) => Promise<string>; renamePiece: (id: string, name: string, expected?: string) => Promise<boolean>; dropPiece: (id: string) => Promise<void>; pieceFile: (id: string) => Blob | undefined;
   fit: BodyProfileInput | null; keepFit: (fit: BodyProfileInput) => Promise<void>;
   forget: () => Promise<void>;
   problem: string;
@@ -103,14 +103,17 @@ export function MineProvider({ children }: { children: ReactNode }) {
     ready, temporary, problem, fit,
     chats,
     turnsOf: (id) => shelf.current.find((c) => c.id === id)?.turns ?? [],
-    addTurn: (id, title, turn) => {
+    addTurn: async (id, title, turn, questionId) => {
       const old = shelf.current.find((c) => c.id === id);
       const chat: Chat = { id, title: old?.title ?? title, turns: [...(old?.turns ?? []), turn].slice(-40), updatedAt: Date.now() };
       const next = newest([chat, ...shelf.current.filter((c) => c.id !== id)]);
-      setChats(next.slice(0, MAX_CHATS));
-      void keep(Promise.all([store.put("chats", chat.id, chat), ...next.slice(MAX_CHATS).map((c) => store.drop("chats", c.id))]));
+      shelf.current = next.slice(0, MAX_CHATS);
+      const saved = await keep(Promise.all([store.saveAnswer(chat, questionId), ...next.slice(MAX_CHATS).map((c) => store.drop("chats", c.id))]));
+      // A different answer or a deletion may have changed the shelf during the write.
+      if (!store.forgotten) showChats(shelf.current);
+      return Boolean(saved);
     },
-    dropChat: (id) => { setChats(shelf.current.filter((c) => c.id !== id)); void keep(store.drop("chats", id)); },
+    dropChat: (id) => { setChats(shelf.current.filter((c) => c.id !== id)); void keep(store.removeChat(id)); },
     saved: saved.map((s) => s.item),
     isSaved: (id) => saved.some((s) => s.item.id === id),
     addFromShop: async (item) => {
@@ -134,12 +137,19 @@ export function MineProvider({ children }: { children: ReactNode }) {
       setPieces((old) => [piece, ...old]);
       return piece.id;
     },
-    // From the shelf, not from this render: a name can arrive long after the piece was hung up
-    renamePiece: (id, name) => {
-      setPieces((old) => old.map((p) => (p.id === id ? { ...p, name } : p)));
-      void keep(store.get<Piece>("closet", id).then((p) => p && store.put("closet", id, { ...p, name })));
+    renamePiece: async (id, name, expected) => {
+      if (expected === undefined) setPieces(old => old.map(p => p.id === id ? { ...p, name } : p));
+      const stored = await keep(store.renameClosetPiece(id, name, expected).then(current => {
+        setPieces(old => current === undefined ? old.filter(p => p.id !== id)
+          : old.map(p => p.id === id && p.name === expected ? { ...p, name: current } : p));
+        return current === name;
+      }));
+      return stored === true;
     },
-    dropPiece: (id) => { setPieces((old) => old.filter((p) => p.id !== id)); void keep(store.drop("closet", id)); },
+    dropPiece: id => keep((async () => {
+      await store.drop("closet", id);
+      setPieces(old => old.filter(p => p.id !== id));
+    })()),
     pieceFile: (id) => { const p = pieces.find((x) => x.id === id); return p && unpacked(p); },
     keepFit: async (next) => { await store.put("notes", "fit", next); setFit(next); },
     forget: async () => {

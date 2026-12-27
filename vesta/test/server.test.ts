@@ -250,6 +250,139 @@ test("storefront: only a recent complete store offer can enter Saved", () => {
   expect(shopChoice("{")).toBeNull();
 });
 
+test("fit: wait for the profile and populate the first editable frame", async () => {
+  vi.doMock("../client/Transfer.css", () => ({}));
+  vi.doMock("../client/Offers.css", () => ({}));
+  vi.doMock("../client/people.css", () => ({}));
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  vi.stubGlobal("navigator", { language: "en-GB", userAgent: "Test" });
+  const { createElement } = await import("react");
+  const { renderToStaticMarkup } = await import("react-dom/server");
+  const mine = await import("../client/Mine");
+  const { Fit } = await import("../client/Fit");
+  const profile = vi.spyOn(mine, "useMine");
+  try {
+    const screen = (ready: boolean) => {
+      profile.mockReturnValue({ ready, fit: ready ? { heightCm: 172, measurements: { waist: 76 } } : null } as ReturnType<typeof mine.useMine>);
+      return renderToStaticMarkup(createElement(Fit));
+    };
+    const opening = screen(false);
+    expect(opening).not.toContain("<form");
+    expect(opening).toContain('role="status"');
+    const ready = screen(true);
+    expect(ready).toMatch(/id="height"[^>]*value="172"/);
+    expect(ready).toMatch(/id="waist"[^>]*value="76"/);
+  } finally {
+    profile.mockRestore();
+    vi.doUnmock("../client/Transfer.css");
+    vi.doUnmock("../client/Offers.css");
+    vi.doUnmock("../client/people.css");
+  }
+});
+
+test("chat: recording an answer consumes exactly its own outbox entry, even across Back", async () => {
+  const store = await import("../client/store");
+  const chat = { id: "blue", turns: [{ ask: "Jacket", reply: "A blue one" }] };
+  const other = { id: "unrelated", state: "waiting", request: { message: "Boots" } };
+  await store.put("notes", "outbox", [{ id: "replied" }, other]);
+  try {
+    await store.saveAnswer(chat, "replied");
+    expect(await store.get("chats", chat.id)).toEqual(chat);
+    expect(await store.get("notes", "outbox")).toEqual([other]);
+    await store.saveAnswer(chat, "another");
+    expect(await store.get("notes", "outbox")).toEqual([other]);
+    await store.saveAnswer(chat, "unrelated");
+    expect(await store.get("notes", "outbox")).toBeUndefined();
+  } finally {
+    await store.drop("notes", "outbox");
+    await store.drop("chats", chat.id);
+  }
+});
+
+test("chat: deletion removes even unseen pending questions without losing a different conversation", async () => {
+  const store = await import("../client/store");
+  const other = { id: "stays", chatId: "elsewhere", state: "waiting" };
+  await store.put("chats", "removed", { title: "Goodbye" });
+  await store.put("notes", "outbox", [{ id: "old", chatId: "removed" }, other, { id: "old2", chatId: "removed" }]);
+  try {
+    await store.removeChat("removed");
+    expect(await store.get("notes", "outbox")).toEqual([other]);
+    expect(await store.get("chats", "removed")).toBeUndefined();
+    await store.removeChat("elsewhere");
+    expect(await store.get("notes", "outbox")).toBeUndefined();
+  } finally {
+    await store.drop("notes", "outbox");
+    await store.drop("chats", "removed");
+  }
+});
+
+test("chat: a failed queue read offers a retry and the photo entry stays fresh", async () => {
+  const { default: app } = await import("../client/App.tsx?raw");
+  expect(app).toContain("Retry loading chats");
+  expect(app).not.toContain('store.get<Question[]>("notes", OUTBOX).catch(() => undefined)');
+  expect(app).toContain('useRef(location.hash === "#photo")');
+  expect(app).toContain("!pickedChat.current && !known(");
+});
+
+test("closet: check the piece after reading its photo and immediately before naming", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  const store = await import("../client/store");
+  const { suggestClosetName } = await import("../client/api");
+  const send = vi.fn(async () => Response.json({ name: "Coat" }));
+  vi.stubGlobal("fetch", send);
+  const id = "own-photo", photo = "synthetic";
+  try {
+    await store.put("closet", id, { id, name: "New piece" });
+    await store.renameClosetPiece(id, "My jacket");
+    expect(await suggestClosetName(id, photo, true)).toBeUndefined();
+    await store.drop("closet", id);
+    expect(await suggestClosetName(id, photo, true)).toBeUndefined();
+    expect(send).not.toHaveBeenCalled();
+    await store.put("closet", id, { id, name: "New piece" });
+    if (!await store.canCheckDeletion) {
+      expect(await suggestClosetName(id, photo)).toBeUndefined();
+      expect(send).not.toHaveBeenCalled();
+    }
+    expect(await suggestClosetName(id, photo, true)).toEqual({ name: "Coat" });
+    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledWith("/api/name", expect.objectContaining({ method: "POST", body: JSON.stringify({ photo }) }));
+  } finally { await store.drop("closet", id); }
+});
+
+test("closet: show a pending name and only confirm an edit or remove the card after the write", async () => {
+  const { default: closet } = await import("../client/Closet.tsx?raw");
+  const { default: mine } = await import("../client/Mine.tsx?raw");
+  expect(closet).toContain("Saving name…");
+  expect(closet).toContain("Name saved");
+  expect(closet.indexOf("Name saved")).toBeLessThan(closet.indexOf('className="piece-name"'));
+  expect(closet).toContain("Removing…");
+  expect(closet).toContain("await mine.renamePiece(");
+  expect(mine).toMatch(/await store.drop\("closet", id\);\s*setPieces\(/);
+});
+
+test("closet: a late suggestion preserves a manual name and never recreates a removed piece", async () => {
+  const store = await import("../client/store");
+  const piece = { id: "own-test", name: "New piece", photo: { bytes: new ArrayBuffer(4), type: "image/png" }, at: 7 };
+  await store.put("closet", piece.id, piece);
+  await store.renameClosetPiece(piece.id, "My teal jacket");
+  expect(await store.renameClosetPiece(piece.id, "Pullover", piece.name)).toBe("My teal jacket");
+  expect(await store.get("closet", piece.id)).toEqual({ ...piece, name: "My teal jacket" });
+  await store.drop("closet", piece.id);
+  expect(await store.renameClosetPiece(piece.id, "Pullover", piece.name)).toBeUndefined();
+  expect(await store.get("closet", piece.id)).toBeUndefined();
+});
+
+test("closet: an untouched piece gets one suggested name and can still be renamed", async () => {
+  const store = await import("../client/store");
+  const id = "own-suggestion";
+  await store.put("closet", id, { id, name: "New piece" });
+  expect(await store.renameClosetPiece(id, "Pullover", "New piece")).toBe("Pullover");
+  expect(await store.renameClosetPiece(id, "Tee", "New piece")).toBe("Pullover");
+  await store.renameClosetPiece(id, "Blue sweater");
+  expect(await store.get("closet", id)).toEqual({ id, name: "Blue sweater" });
+  await store.drop("closet", id);
+});
+
 test("storefront: overlapping saves in temporary storage keep the first offer until removal", async () => {
   const store = await import("../client/store");
   const id = "shop-88";
@@ -3042,4 +3175,35 @@ test("stylist photo review: explain both choices and exactly when the photo leav
   expect(picker).toContain("Find similar pieces in stores.");
   expect(picker).toContain("send the whole photo to Vesta now");
   expect(picker).toContain("Only this selection goes to Vesta when you tap Send to stylist");
+});
+
+test("Vesta home: every wordmark opens the public storefront as a document, including for signed-in shoppers", async () => {
+  const [app, shop, policy] = await Promise.all([
+    import("../client/App.tsx?raw"), import("../client/public/shop/index.html?raw"), import("../worker/privacy.ts?raw"),
+  ]);
+  for (const { default: page } of [app, shop, policy]) {
+    const logo = page.match(/<[^>]*class(?:Name)?="wordmark"[^>]*>/)?.[0];
+    expect(logo).toMatch(/^<a\s/);
+    expect(logo).toContain('href="/shop"');
+    expect(logo).not.toMatch(/onClick|target=/i);
+  }
+});
+
+test("Skip to search: focus the real input without adding a fragment entry to shop history", async () => {
+  const { default: script } = await import("../client/public/shop/store.js?raw");
+  const { default: html } = await import("../client/public/shop/index.html?raw");
+  expect(html).toMatch(/class="skip"[^>]*href="#query"/);
+  const skip = script.split('document.querySelector(".skip").addEventListener("click"')[1]?.split("\n});")[0];
+  expect(skip).toContain("event.preventDefault()");
+  expect(skip).toContain("query.focus()");
+});
+
+test("stylist startup: restore the local queue before allowing a new question from any entry point", async () => {
+  const { default: app } = await import("../client/App.tsx?raw");
+  const { default: ask } = await import("../client/Ask.tsx?raw");
+  expect(app).toContain("const [queueReady, setQueueReady] = useState(false)");
+  expect(app).toMatch(/setOpening\(false\);\s*setQueueReady\(true\);\s*void flush\(\)/);
+  expect(app).toContain("const busy = !queueReady || opening ||");
+  expect(ask).toContain("<Welcome busy={busy}");
+  expect(ask).toMatch(/disabled=\{busy\}[^>]*onClick=\{\(\) => onAsk\(\{ message: idea.ask/);
 });

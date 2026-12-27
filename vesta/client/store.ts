@@ -78,6 +78,78 @@ export const put = (shelf: Shelf, key: string, value: unknown, durability: IDBTr
   run<void>(shelf, "readwrite", (s) => s.put(value, key), (m) => void m.set(key, value), durability);
 export const drop = (shelf: Shelf, key: string) => run<void>(shelf, "readwrite", (s) => s.delete(key), (m) => void m.delete(key));
 
+/** Back can reopen the app the instant an answer appears. Keep the reply and
+ * consume its pending question together, preserving other tabs' questions. */
+export const saveAnswer = <T extends { id: string }>(chat: T, questionId: string) =>
+  updateChat(chat.id, chat, questionId);
+export const removeChat = (id: string) => updateChat(id);
+
+async function updateChat(id: string, chat?: { id: string }, questionId?: string) {
+  const consume = (queue: unknown, notes: Pick<IDBObjectStore, "put" | "delete"> | Map<string, unknown>) => {
+    if (!Array.isArray(queue)) return;
+    const left = queue.filter(q => chat ? q?.id !== questionId : q?.chatId !== id);
+    if (left.length === queue.length) return;
+    if (!left.length) notes.delete("outbox");
+    else if ("put" in notes) notes.put(left, "outbox");
+    else notes.set("outbox", left);
+  };
+  await run("chats", "readwrite", chats => {
+    const notes = chats.transaction.objectStore("notes");
+    const read = notes.get("outbox");
+    read.onsuccess = () => consume(read.result, notes);
+    return chat ? chats.put(chat, id) : chats.delete(id);
+  }, chats => {
+    const notes = memory.get("notes")!;
+    consume(notes.get("outbox"), notes);
+    if (chat) chats.set(id, chat);
+    else chats.delete(id);
+  });
+}
+
+export const UNNAMED = "New piece";
+
+/** After reading the photo, start naming only while the piece and reset marker
+ * still match. No gap for another tab to commit a removal before dispatch. */
+export async function whileUnnamed<T>(id: string, immediate: boolean, start: () => Promise<T>): Promise<T | undefined> {
+  if (!await isCurrentPage()) return;
+  const db = await opened;
+  const original = await revision;
+  if (!db) {
+    if (!immediate && original === null) return;
+    const piece = memory.get("closet")!.get(id) as { name: string } | undefined;
+    return !forgotten && piece?.name === UNNAMED ? start() : undefined;
+  }
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(["notes", "closet"], "readonly");
+    const marker = tx.objectStore("notes").get(RESET);
+    const piece = tx.objectStore("closet").get(id);
+    tx.onabort = () => reject(new StorageError("This phone could not check that piece."));
+    piece.onsuccess = () => {
+      if (marker.result !== original) retire(true);
+      resolve(!forgotten && piece.result?.name === UNNAMED ? start() : undefined);
+    };
+  });
+}
+
+/** Apply a suggestion only to its original placeholder. Check and write in the same
+ * transaction so another tab can rename or remove the piece while naming runs. */
+export async function renameClosetPiece(id: string, name: string, expected?: string) {
+  let current: string | undefined;
+  const rename = (piece: { name: string } | undefined, write: (next: { name: string }) => void) => {
+    if (!piece) return;
+    current = piece.name;
+    if (expected !== undefined && current !== expected) return;
+    write({ ...piece, name });
+    current = name;
+  };
+  await run("closet", "readwrite", shelf => {
+    const read = shelf.get(id);
+    read.onsuccess = () => rename(read.result, next => shelf.put(next, id));
+    return read;
+  }, memory => rename(memory.get(id) as { name: string } | undefined, next => memory.set(id, next)));
+  return current;
+}
+
 /** Two tabs can both open an empty Saved screen. Keep the first committed offer
  * for this product and return that same record to both tabs. */
 export async function saveShopOffer<T>(id: string, entry: T) {

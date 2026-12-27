@@ -3,6 +3,16 @@
 Anisa's original is untouched: `AnisaAl/vesta-ai-copy`, and the `main` branch here. Everything below is on
 branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git log -- vesta`.
 
+## 2026-12-27 | Navigation and chat
+
+| Area | Change |
+|---|---|
+| Vesta home | The app logo opened a new chat. Link it to the storefront at `/shop` from Ask, My fit, Closet and Saved. Test the destination after tapping and pressing Enter, then go Back and reopen the original chat. Keep New chat separate. |
+| Skip to search | Focus the query directly so Back after a keyboard search returns to the suggestions. Forward restores the results without another request. |
+| Chat recovery | A fast first question could be restored as a pending retry. Finish reading the queue before enabling a send. Store each reply and remove its pending question in the same transaction before displaying it, so leaving and returning cannot replay the completed request. |
+| Pending messages | Deleting a chat while it opens also removes its queued questions and ignores delayed copies. If reading the queue fails, offer Retry loading chats before accepting new sends. A fresh photo entry or deliberate chat choice takes priority over the restored conversation. |
+| Closet feedback | Show progress for manual names and removals. Confirm a name only when storage succeeds, distinguish temporary storage and keep the card until removal finishes. |
+
 ## 2026-12-27 | Photo styling and mobile apps
 
 | Area | Change |
@@ -12,6 +22,9 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 | Photo draft | Show the picture, a note, change and remove actions, and a review step before sending. Distinguish **Style me** from **I like this outfit** and preserve the selected-person preview. |
 | Recommendations | Show seller, price and listed size. Keep swipe and keyboard navigation, restore focus to the opener, and protect gaps between controls. |
 | Saved | Show the piece, seller, listed size and total in **Shop the look**. Keep deletion confirmation and fitting eligibility. |
+| Closet | A delayed clothing suggestion replaced the name a shopper typed. Keep the draft while typing and update only an existing unnamed piece in one storage transaction. Chromium and WebKit reproduced the overwrite at three widths. Both passed after the fix, including edits and removal in another tab, untouched items and a workspace reset. |
+| Closet privacy | Recheck the saved piece and workspace after the photo has been read and before requesting a name. Skip removed or renamed items and deferred requests when deletion cannot be verified. Use a workspace-specific Web Lock where available to avoid duplicate naming on reconnect. |
+| My fit | A slow profile read could erase the height just typed. Wait for local data before showing the form. Fill the first editable view from the saved profile and let later imports populate only untouched fields. |
 | Android 1.4 | Add a native home and an offline budget with separate clearing controls. Open Vesta styling and shopping in-app, handle photo and backup selection, and send deliberate store visits to the browser. |
 | Public installer | Serve the signed public APK at `/download/Vesta.apk` without forwarding credentials. Reject missing files and HTML fallbacks. Keep member routes protected. |
 | Android privacy | Open the photo notice inline so a single-window browser cannot discard a draft. Explain backup imports and separate native storage. |

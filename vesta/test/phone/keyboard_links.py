@@ -88,6 +88,14 @@ def exercise(browser):
                 reach(p.locator(selector))
             if path == "/saved":
                 reach(p.get_by_role("link", name="Find something"))
+            reach(p.locator("a.wordmark"))
+            p.keyboard.press("Enter")
+            expect(p).to_have_url(ORIGIN + "/shop")
+            expect(p.locator("#photo-start")).to_be_visible()
+            expect(p.locator("#query")).to_be_visible()
+            p.go_back()
+            expect(p).to_have_url(ORIGIN + path)
+            p.locator(ready).first.wait_for()
 
         open_tab(p.locator('.welcome a[href="/privacy"]'), ORIGIN + "/privacy", "privacy")
         reach(p.locator(".welcome .card-open").first)

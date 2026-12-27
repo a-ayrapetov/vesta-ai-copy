@@ -53,10 +53,15 @@ export function Fit() {
   const mine = useMine();
   const saved = useMemo(() => fitView(mine.fit), [mine.fit]);
   const [unit, setUnit] = useState<Unit>(() => (navigator.language === "en-US" ? "in" : "cm"));
-  const [audience, setAudience] = useState<ProfileAudience>("any");
-  const [numbers, setNumbers] = useState<Numbers>({});
-  const [preference, setPreference] = useState<FitPreference>("regular");
-  const [shape, setShape] = useState<BodyShape | "">("");
+  // A late profile import can fill untouched fields without erasing this visit's edits.
+  const [chosenAudience, setAudience] = useState<ProfileAudience>();
+  const [measurements, setNumbers] = useState<Numbers>({});
+  const [chosenPreference, setPreference] = useState<FitPreference>();
+  const [chosenShape, setShape] = useState<BodyShape | "">();
+  const audience = chosenAudience ?? mine.fit?.audience ?? "any";
+  const numbers = { height: mine.fit?.heightCm ?? undefined, ...mine.fit?.measurements, ...measurements };
+  const preference = chosenPreference ?? mine.fit?.fitPreference ?? "regular";
+  const shape = chosenShape ?? mine.fit?.shape ?? "";
   const [picks, setPicks] = useState<RailData[] | null>(null);
   const [reading, setReading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -68,11 +73,6 @@ export function Fit() {
 
   useEffect(() => {
     if (!mine.fit) return;
-    const { audience, heightCm, measurements, fitPreference, shape } = mine.fit;
-    setAudience(audience ?? "any");
-    setNumbers({ height: heightCm ?? undefined, ...measurements });
-    setPreference(fitPreference ?? "regular");
-    setShape(shape ?? "");
     setPicks(null);
     api<RailData[]>("POST", "picks", { fit: mine.fit }).then(setPicks, (e: Error) => { setPicks([]); if (!(e instanceof Offline)) setProblem(e.message); });
   }, [mine.fit]);
@@ -132,6 +132,7 @@ export function Fit() {
     }
   };
 
+  if (!mine.ready) return <div className="page fit"><h1>My <em>fit</em></h1><p role="status">Opening your fit…</p></div>;
   const enoughForPhoto = numbers.height !== undefined && numbers.height >= 120 && numbers.height <= 230;
   return (
     <div className="page fit">
@@ -140,7 +141,7 @@ export function Fit() {
       <form onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <Choice legend="I shop for" value={audience} options={SHOP_FOR} onChange={setAudience} />
         <Choice legend="Measure in" value={unit} options={[["cm", "Centimetres"], ["in", "Inches"]]} onChange={setUnit} />
-        <Tape tape={TAPES[0]} unit={unit} value={numbers.height} onChange={(height) => setNumbers({ ...numbers, height })} />
+        <Tape tape={TAPES[0]} unit={unit} value={numbers.height} onChange={(height) => setNumbers(old => ({ ...old, height }))} />
 
         <div className="from-photo">
           <h2>No tape measure? Use a photo</h2>
@@ -152,7 +153,7 @@ export function Fit() {
         {note && <p role="status" className="note">{note}</p>}
         {problem && <p role="alert" className="problem">{problem}</p>}
 
-        {TAPES.slice(1).map((tape) => <Tape key={tape.key} tape={tape} unit={unit} value={numbers[tape.key]} onChange={(v) => setNumbers({ ...numbers, [tape.key]: v })} />)}
+        {TAPES.slice(1).map((tape) => <Tape key={tape.key} tape={tape} unit={unit} value={numbers[tape.key]} onChange={(v) => setNumbers(old => ({ ...old, [tape.key]: v }))} />)}
         <Choice legend="I like my clothes" value={preference} options={[["fitted", "Close"], ["regular", "Regular"], ["relaxed", "Loose"]]} onChange={setPreference} />
         <label className="shape">Body shape
           <select value={shape} onChange={(e) => setShape(e.target.value as BodyShape | "")}>

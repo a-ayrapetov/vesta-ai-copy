@@ -63,7 +63,7 @@ export function Ask({ turns, questions, opening, busy, onAsk, onAgain }: AskProp
 
   return (
     <div className="ask">
-      {!started && <Welcome onAsk={onAsk} onPhoto={attach} />}
+      {!started && <Welcome busy={busy} onAsk={onAsk} onPhoto={attach} />}
       {opening && <article className="turn"><p className="reply" role="status">Opening your chat.</p><EmptyRail /></article>}
       {turns.map((turn, i) => (
         <article className="turn" key={i} ref={questions.length === 0 && i === turns.length - 1 ? latest : undefined}>
@@ -133,7 +133,7 @@ function AppleGuide() {
   );
 }
 
-function Welcome({ onAsk, onPhoto }: { onAsk: (r: ChatRequest) => void; onPhoto: Attach }) {
+function Welcome({ busy, onAsk, onPhoto }: { busy: boolean; onAsk: (r: ChatRequest) => void; onPhoto: Attach }) {
   const [ideas, setIdeas] = useState<Idea[] | null>(null);
   const { ready, fit, keepFit } = useMine();
   const who = fit?.audience === "masculine" ? "masculine" : "feminine";
@@ -169,7 +169,7 @@ function Welcome({ onAsk, onPhoto }: { onAsk: (r: ChatRequest) => void; onPhoto:
       {ideas?.map((idea) => (
         <div className="idea" key={idea.title}>
           <Rail label={idea.title} items={idea.items} level={2} />
-          <button className="button small" onClick={() => onAsk({ message: idea.ask })}>Style this for me</button>
+          <button className="button small" disabled={busy} onClick={() => onAsk({ message: idea.ask })}>Style this for me</button>
         </div>
       ))}
     </div>

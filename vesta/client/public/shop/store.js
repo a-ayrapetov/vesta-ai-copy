@@ -364,6 +364,12 @@ async function search(words) {
   }
 }
 
+// A native #query jump adds a blank history entry between the shop and results.
+document.querySelector(".skip").addEventListener("click", event => {
+  if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+  event.preventDefault();
+  query.focus();
+});
 form.addEventListener("submit", event => { event.preventDefault(); search(query.value); });
 query.addEventListener("input", () => query.setCustomValidity(""));
 for (const button of document.querySelectorAll("[data-query]")) {

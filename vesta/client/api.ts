@@ -1,7 +1,7 @@
 import { drawPhoto } from "./photoCanvas";
-import { visitorScope } from "./workspace";
+import { localKey, visitorScope } from "./workspace";
 import type { ChatEvent, ChatRequest, Item, Turn } from "../shared/types";
-import { isCurrentPage, StorageError } from "./store";
+import { isCurrentPage, StorageError, whileUnnamed } from "./store";
 
 /** No connection, or one that never answers, as in a tunnel. Then the same thing can simply be sent again later. */
 export class Offline extends Error {
@@ -9,8 +9,12 @@ export class Offline extends Error {
 }
 const PATIENCE_MS = 75_000;
 
-async function send(method: string, path: string, body?: unknown, accept = "application/json", stop?: AbortSignal, patience = PATIENCE_MS): Promise<Response> {
+async function send(method: string, path: string, body?: unknown, accept?: string, stop?: AbortSignal, patience?: number): Promise<Response> {
   if (method === "POST" && !await isCurrentPage()) throw new StorageError("Your data was deleted.");
+  return dispatch(method, path, body, accept, stop, patience);
+}
+
+async function dispatch(method: string, path: string, body?: unknown, accept = "application/json", stop?: AbortSignal, patience = PATIENCE_MS): Promise<Response> {
   let res: Response;
   const signal = AbortSignal.any ? AbortSignal.any([AbortSignal.timeout(patience), ...(stop ? [stop] : [])]) : stop;
   try {
@@ -25,6 +29,16 @@ async function send(method: string, path: string, body?: unknown, accept = "appl
 
 /** The sign-in page of a hotel's or a train's wifi answers everything with a page of its own. That is no connection. */
 export const api = async <T,>(method: string, path: string, body?: unknown): Promise<T> => (await send(method, path, body)).json().catch(() => { throw new Offline(); }) as Promise<T>;
+
+/** Reconnecting tabs may both remember the same unnamed piece. */
+export async function suggestClosetName(id: string, photo: string, immediate = false) {
+  const suggest = () => whileUnnamed(id, immediate, async () => {
+    const response = await dispatch("POST", "name", { photo });
+    return response.json().catch(() => { throw new Offline(); }) as Promise<{ name: string }>;
+  });
+  return navigator.locks ? navigator.locks.request(localKey("vesta-name-" + id), { ifAvailable: true },
+    lock => lock ? suggest() : undefined) : suggest();
+}
 
 /** The shopper's photo, dressed in these pieces. The caller frees the address when done. */
 export async function wear(photo: string, items: Item[], allowBasics: boolean, signal?: AbortSignal): Promise<{ address: string; picture: Blob; note: string }> {
