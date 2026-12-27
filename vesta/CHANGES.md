@@ -352,6 +352,12 @@ The laptop had the test kit only. Separate visitor spending limits, new storefro
 |---|---|---|
 | After a lost connection and an unreadable replacement, Try again sent the previous photo. The save checkbox also pointed to that photo. | Cancel unfinished attempts when a new file is chosen. Clear retry and save for the previous photo. Require a fresh review before reusing it. | The offline test reproduced the duplicate request with identical image bytes. It checks unreadable solo and group replacements, a late failure and another review without sending. |
 
+## Group photo decoding, 2026-12-27 UTC
+
+| What went wrong | Change | Evidence |
+|---|---|---|
+| The bitmap decoder rejected a JPEG that the same browser could display. | For a JPEG or PNG, try the browser's image decoder locally if the bitmap fails. Release the temporary URL, stop on cancellation and run the usual person checks. | The new regression failed before the fix. Chromium and WebKit recovered the rotated public fixture with both people and color markers in place. Neither sent a request outside the offline test. |
+
 ## Open
 
 | What | Matters when |
@@ -373,3 +379,10 @@ The laptop had the test kit only. Separate visitor spending limits, new storefro
 | Requests a minute for DeepSeek. The documented limit is 20 on the standard plan, 50 with prepaid AI Gateway credits; the backups cover the rest | More than about ten people chatting in the same minute |
 | Privacy policy, terms and Impressum. Drafts are in Duet's launch pack, for a lawyer | Before a public launch |
 | It earns nothing yet: Shopify pays only through Promoted Placements, by invitation | When there are users |
+
+### Laptop-only command line and customer tests
+
+| Finding | Change | Evidence |
+|---|---|---|
+| The Paper kit stopped at the first failed case and the visitor quota fixture needs a newer tree. | Keep the original kit in private storage. Record head, source digest, exit and log for each real suite. Run the installed budget tests even if visitor coverage is unavailable. | The first 24 selections matched the handoff. Both controls, the blank and the UTC refund passed. Controls alone cannot verify a real identity. |
+| A customer can tap search many times on a narrow phone. | Reuse a single chat at three phone widths, try twelve taps each time, then blank follow-ups. | Require one plain search request, one answer and no page overflow each time. |
