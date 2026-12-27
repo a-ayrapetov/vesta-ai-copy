@@ -421,3 +421,9 @@ The laptop had the test kit only. Separate visitor spending limits, new storefro
 | Finding | Change | Evidence |
 |---|---|---|
 | On Back the shop opened with an unexplained empty search after page eviction. | Explain the reset and allow a fresh search. Keep private words out of history and do not send a request automatically. | Failed before in Chromium and WebKit. Rechecked a new query, Back, Forward and pending requests afterwards. |
+
+## Show the linked size and price together and separate store and save actions, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| A size switch changed the price with no size on the card. Save was below the fold. | Match the linked offer, keep unspecified sizes unclaimed and show the price per item. Give the seller and save actions separate touch targets. Repeat the offer in preview sign-in. | Chromium and WebKit at 320, 384, 430 and desktop with simulated variants. At 384 by 740 both actions fit for the short boots listing. Seller link, guest cancel and price filter checked offline. |

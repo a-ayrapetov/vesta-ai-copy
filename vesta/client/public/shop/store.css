@@ -67,7 +67,7 @@ footer { flex-wrap: wrap; column-gap: 10px; color: var(--muted); font-size: 13px
 #results { padding: 0 var(--gutter) 30px; }
 .tools { gap: 14px; flex-wrap: wrap; }
 h2 { font: 38px/1.1 var(--serif); letter-spacing: -.04em; }
-#status:focus { outline: none; }
+#status:focus-visible { outline-offset: 2px; }
 #hint, #home { color: var(--muted); margin: 10px 0 20px; font-size: 15px; }
 #filters { flex-wrap: wrap; gap: 9px; }
 select { border: 1px solid var(--line); border-radius: 3px; background: var(--paper); height: 44px; max-width: 170px; padding-inline: 10px; }
@@ -80,8 +80,13 @@ select { border: 1px solid var(--line); border-radius: 3px; background: var(--pa
 }
 article a { display: block; text-decoration: none; overflow-wrap: anywhere; }
 article { display: flex; flex-direction: column; min-width: 0; }
-article a { flex: 1; padding-bottom: 10px; }
-article .save, article .try { width: 100%; color: var(--wine); border-radius: 5px; font-size: 14px; font-weight: 500; }
+article a { flex: 1; display: flex; flex-direction: column; padding-bottom: 8px; }
+article a:focus-visible { outline-offset: 1px; }
+.offer { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; margin-top: 10px; }
+.offer strong { font-size: 18px; }
+.offer span { font-size: 14px; color: var(--wine); font-weight: 600; }
+article a:hover h3 { text-decoration: underline; }
+article .save { width: 100%; border: 1px solid var(--wine); color: var(--wine); border-radius: 24px; font-size: 14px; font-weight: 500; }
 article .try { background: var(--wine); color: white; font-size: 16px; }
 article .try:hover { background: #511226; }
 article .try:disabled { opacity: .65; }
@@ -91,15 +96,15 @@ article .save:disabled { opacity: .6; }
 article p[role=alert], #access p[role=alert] { margin: 8px 0; color: var(--wine); font-size: 14px; }
 article div { width: 100%; aspect-ratio: 4 / 5; background: #f1ede8; display: grid; place-items: center; overflow: hidden; }
 article img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
-article small { display: block; margin: 13px 0 4px; text-transform: uppercase; letter-spacing: .09em; font-size: 12px; color: var(--muted); }
-h3 { font-size: 17px; font-weight: 500; line-height: 1.28; margin-bottom: 8px; }
-.offer-size { font-size: 14px; color: var(--muted); margin-right: 14px; }
-article strong, .go { font-size: 14px; display: inline-block; margin-right: 14px; }
-.go { color: var(--wine); text-decoration: underline; text-underline-offset: .22em; }
+article small { display: block; margin: 0 0 6px; overflow-wrap: anywhere; text-transform: uppercase; letter-spacing: .09em; font-size: 12px; color: var(--muted); }
+h3 { font-size: 17px; font-weight: 500; line-height: 1.28; margin: 3px 0; }
+.go { margin-top: auto; display: grid; place-items: center; text-align: center; min-height: 44px; padding: 4px;
+  font-size: 14px; border-radius: 24px; background: var(--wine); color: white; }
+article a:hover .go { background: #511226; }
 #home { display: flex; margin: 30px auto 0; }
 dialog { padding: 46px 28px 32px; border: 0; width: min(450px, 92vw); background: var(--paper); color: var(--ink); }
 dialog::backdrop { background: #1f140e80; }
-dialog p { margin: 18px 0; color: var(--muted); }
+dialog p { overflow-wrap: anywhere; margin: 18px 0; color: var(--muted); }
 dialog form[method=dialog] { position: absolute; right: 4px; top: 4px; }
 dialog button[aria-label=Close] { width: 48px; font-size: 28px; }
 dialog input { width: 100%; border: 1px solid var(--muted); background: white; padding: 12px; margin: 6px 0 14px; }
@@ -140,10 +145,15 @@ dialog .primary { width: 100%; }
   #products { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 25px 12px; }
   #filters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); width: 100%; }
   select { max-width: 100%; padding-inline: 6px; width: 100%; }
-  article small { font-size: 11px; }
+  article div { aspect-ratio: 1; }
+  article small { font-size: 12px; letter-spacing: .05em; }
   h3 { font-size: 15px; }
-  .go { display: block; margin: 5px 0 0; }
-  #hint { font-size: 13px; margin-bottom: 12px; }
+  #hint { font-size: 14px; margin: 8px 0 14px; }
+  .shopping .intro { padding-block: 12px; }
+  .tools { gap: 8px; }
+  #filters { gap: 6px; }
+  select { font-size: 16px; min-width: 0; }
+  .offer strong { font-size: 16px; }
   footer { font-size: 12px; }
 }
 @media (max-width: 365px) {
