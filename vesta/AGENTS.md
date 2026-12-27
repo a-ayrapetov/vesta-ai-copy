@@ -9,6 +9,7 @@ Reader: any coding agent (Cursor, Claude Code, Codex). The human steers: she dec
 | Why things are as they are; every decision, fault, fix, open item | `CHANGES.md`. Read "Open" and the section about the part you touch before the first edit. Add one row for every change you finish |
 | How it works, settings, commands | `README.md` |
 | Short overview | `REVIEW.md` |
+| Full handoff: state, deploy, Android, tests, open items | `HANDOFF.md` |
 
 ## Map
 

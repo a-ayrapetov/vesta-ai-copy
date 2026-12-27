@@ -217,6 +217,8 @@ Checked after it: 40 of the 200 shoppers (49 messages), 92% fully right, 97% of 
 | Every copy carried the database number of the live site | `npm run own` forgets it; `npm run deploy` stops when the database is not in the account it is signed in to |
 | Her Cursor roles spoke of Express and Postgres | Rewritten for this code in `.cursor/rules`, with `AGENTS.md` and `REVIEW.md` |
 
+**Handoff to another AI (12-26).** Arkadiy moves the work to ChatGPT. `HANDOFF.md` rewritten for a reader with no context; `test/live/ask.py` asks the live site and draws the product photos, in place of the scripts that lived only in the Claude sandbox.
+
 **A crash after every first message (12-24).** In new Chrome `scrollIntoView` returns a promise, and React took
 it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 

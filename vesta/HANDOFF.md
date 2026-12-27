@@ -1,180 +1,347 @@
-# Vesta AI: status and handoff
+# Vesta AI: full handoff
 
-Reader: Claude Duet, or any new Claude chat taking this over. Written 2026-12-25 by the Claude chat that built it; last updated 2026-12-25 late evening New York, after "A day of stupid questions" in `CHANGES.md`.
-Owner: Arkadiy Ayrapetov. No coding background. He directs, Claude does the work. Plain words, short answers, one step at a time.
-Usage rule for Duet, his words 2026-12-15: "every single job, period, inside Duet": go lighter on usage, only what is important and required, no extra reviews, rounds or fan-out unless he asks.
+Reader: the AI that takes this project over (ChatGPT, Codex, Claude, Cursor), starting with zero context.
+Written 2026-12-26, New York evening, by the Claude chat that built it. Replaces every earlier handoff.
+Owner: Arkadiy Ayrapetov. No coding background. He directs, the AI does the work.
 
-## Record
-
-| What | Where |
+| Fact | Value on 2026-12-26 |
 |---|---|
-| Code, the one source | `github.com/a-ayrapetov/vesta-ai-copy`, branch `vesta-cloud`, folder `vesta/` |
-| Commit running live | The newest one that changes more than documents; `/api/health` shows when it was built |
-| Android app | `vesta/android/`, package `client/public/vesta.apk`, test `.github/workflows/android.yml` |
-| GitHub test job | `.github/workflows/ci.yml`: types, 198 tests and the build of `vesta/` on every push to `vesta-cloud`. Before 2026-12-25 it tested the old app in the top folder and failed on every push; those emails mean nothing |
-| Every change, decision, test result, incident, open item | `vesta/CHANGES.md` |
-| How it works and how to deploy | `vesta/README.md` |
-| This file | `vesta/HANDOFF.md` |
-| Short pointer in his Claude project "Research everyday Things" | project doc `claude/Vesta_AI_Status.md` |
+| Code | `github.com/a-ayrapetov/vesta-ai-copy` (public), branch `vesta-cloud`, folder `vesta/` |
+| Commit running live | `40eb64f` (2026-12-26 04:08 UTC). Later commits change documents and `test/live/` only |
+| Live site | `https://vesta.aglitch.workers.dev`, locked by a password in the link |
+| Health | `GET /api/health` is open and returns `{"status":"ok","build":"<time of deploy>"}` |
+| Tests | 198 server tests, about 120 screen checks, GitHub CI green on `40eb64f` |
+| Android app | Version 1.3 (`versionCode 4`), package `co.ayrapetov.vesta` |
 
-First action of any session: read `CHANGES.md` and `README.md` at the head of `vesta-cloud`. Write every change back to `CHANGES.md` in the same session. If the head commit is not the one named in the prompt that started the session, another session wrote in between: read its commits first.
+If the head of `vesta-cloud` is not the commit you were told, another session wrote in between: read its commits first.
 
-## Where he is
+## 1. What this is
 
-He installed the Android app on 2026-12-25 and tests it himself. His complaints so far, all fixed: no local photo upload, not usable offline, inaccurate finds. His words: "it needs to give more accurate results. Keep working on it", "Pretend you're a user. Test every stupid scenario."
+Vesta is a fashion app by Anisa, Arkadiy's friend. She built a first version (Express, Postgres, Docker, Python, an Anthropic key, 12 demo products). At her request Arkadiy had it rebuilt. Her original is `AnisaAl/vesta-ai-copy`, branch `main`: untouched, stays untouched.
 
-| Step | State |
-|---|---|
-| App built, deployed, reviewed | Done |
-| Android app | 1.2 sent to him with his sign-in inside. Site changes reach it by themselves |
-| Arkadiy tests | Running. His next complaints are the work list |
-| iPhone for Anisa | No file possible (Apple). Link in Safari, Share, Add to Home Screen; steps in `Message for Anisa.txt` |
-| Arkadiy sends Anisa the link and the code | Not done. After his own test |
-| Permanent deploys without the laptop | Not done. Job for Duet, below |
-
-## What it is
-
-Anisa's fashion app, rebuilt at her request. Her original (`AnisaAl/vesta-ai-copy`, branch `main`) is untouched and stays untouched.
-A shopper opens a link on a phone, adds a photo of themselves, says what they want. Vesta finds real clothes in real online stores and shows a picture of the shopper wearing them.
+A shopper opens the app on a phone, optionally adds a photo of themselves, and says what they want. Vesta finds real clothes in real online stores and can show a picture of the shopper wearing them.
 
 | Page | Does |
 |---|---|
-| Ask | Chat with the stylist. Photo optional. Rails of real items with prices. "See this look on me" |
+| Ask | Chat with the stylist. Photo optional. Rows ("rails") of real items with prices and sizes. Button "See this look on me" |
 | Closet | Photos of the shopper's own clothes, "What goes with it?" |
 | Saved | Items kept for later |
-| My fit | Height and measures, read from a photo in the browser (nothing uploaded) or typed |
+| My fit | Height and measures, typed or read from a photo inside the browser; cuts that suit them |
 
-## How it works
+## 2. Where things stand
 
-| Part | What | Where in code |
+| Thing | State |
+|---|---|
+| App | Built, live, tested hard. See section 17 |
+| Arkadiy | Has the Android app on his Samsung S23 and tests it. His complaints are the work list |
+| Anisa | Gets a zip from him (apk, code, `What was done.txt`). She tests next, most likely on Android first, maybe iPhone |
+| Her feedback | Not in yet. Expect it to become the next work list |
+| Deploys | Only from his laptop today. Making that permanent is the first open job, section 14 |
+| Money | Hard stop $5 a day for all AI. Spent so far, nearly all by testing: 12-24 $4.26, 12-25 $1.63, 12-26 $2.14 (days are UTC) |
+
+## 3. How to work with Arkadiy
+
+His standing rules, in his words where quoted. Follow them; he has repeated each of them more than once.
+
+- Plain words, short, blunt. No corporate language. Explain anything technical with one everyday analogy first.
+- "Accuracy first, then no waste; speed does not matter."
+- Do the work without asking permission or asking him to confirm what he just said. Unclear: take the most reasonable reading, say which, keep going. Stop only for a step that cannot be undone and that nobody asked for.
+- Verify before saying anything is done, fixed or working, and quote the evidence. "Every change is tested before any conclusion."
+- Never redo finished work. Resume from where it stands.
+- Keep a short running "where we're at" with open decisions, each with a default, so work never waits on him.
+- He wants files to install, not links. He wants things asked for at the start, not hours later (folder access, permissions).
+- "No expirations ever": no keys or tokens that run out.
+- Passwords and keys belong in 1Password.
+- He writes in English or Russian. Answer in the language he used. Documents and code are English.
+- He writes his own messages to Anisa. Do not draft "hey baby" messages for him unless he asks.
+- Tone that worked: tell him what was found, what was fixed, what is not checked, and one next step.
+
+## 4. Never
+
+- Never rotate `SITE_KEY` (every link and every installed app stops working) or `SESSION_SECRET`.
+- Never delete the D1 database `vesta` or the R2 bucket `vesta-photos`.
+- Never touch his other Cloudflare Workers (for example `sharedkb`) or their tokens.
+- Never touch `AnisaAl/vesta-ai-copy` or branch `main`. Other branches in his fork (`duet/*`, `fix/*`, `review/*`, `vesta-rebuild`, `phone-test`) are not part of this work: leave them.
+- Never raise `AI_DOLLARS_PER_DAY` without his word. Never buy or sign up for anything for him.
+- Never commit the site password, the link, the signing key (`*.p12`), its password, or an apk with the sign-in inside. The repository is public. `.gitignore` covers the usual names; check `git diff --cached` before every push.
+- Never push when `npm run check` or `npm test` fails. A red push emails him.
+- Never store, log or forward a photo of a person.
+- Never lower a safety threshold to make something pass.
+
+## 5. Where everything lives
+
+| What | Where |
+|---|---|
+| Code, the one source | GitHub, branch `vesta-cloud`, folder `vesta/` |
+| Every change, decision, fault, fix, test result, open item | `vesta/CHANGES.md`. Add a row for every change you finish, in the same session |
+| How it works, settings, commands | `vesta/README.md` |
+| One page for Anisa | `vesta/REVIEW.md` |
+| Rules for an AI coder | `vesta/AGENTS.md`, `vesta/.cursor/rules/*.mdc` |
+| GitHub checks | `.github/workflows/ci.yml` (types, tests, build of `vesta/`), `.github/workflows/android.yml` (opens the apk on an emulated Android 15 when `vesta.apk` or the workflow changes) |
+| Cloudflare | His account (wrangler signed in as `gigadeath@aglitch.com` on the laptop). Worker `vesta`, D1 `vesta` (id `a5e7aab7-50de-4453-8341-e4b9ac4666bc`), R2 `vesta-photos`, Workers AI binding `AI`, rate limiter `LIMITER` |
+| Laptop KAUFWAGON, working copy that deploys | `C:\Users\arkad\Workbench\Projects\Code\Vesta` (`.site-key`, `Link.txt`, `.lab\update.ps1`) |
+| Laptop, signing key and his apk | `C:\Users\arkad\Workbench\Projects\Code\Vesta Android` (`vesta.p12`, `vesta-key-password.txt`, `Vesta.apk`, `READ ME.txt`) |
+| Laptop, files for Anisa | `C:\Users\arkad\Workbench\Projects\Code\Vesta for Anisa` |
+| The one-tap link with the password | `Link.txt` on the laptop, and `Link.txt` in the handoff package. Not in the repository |
+
+## 6. How it is built
+
+Analogy: a stylist with an assistant and a tailor's mirror. The stylist (a text AI) decides what to look for and what to show. The assistant (a vision AI) looks at every product photo and says yes or no. The mirror (an image AI) shows the shopper in the clothes, and the assistant checks the mirror did not lie.
+
+| Part | What | Code |
 |---|---|---|
-| Host | One Cloudflare Worker named `vesta`, on Arkadiy's Cloudflare account | `worker/index.ts`, `wrangler.jsonc` |
-| Address | `https://vesta.aglitch.workers.dev` | |
-| Lock | A password in the link. Without it every page answers 401. Only `/api/health` is open | `worker/visitor.ts` |
-| What a person has | Chats, saved, closet with photos, fit: on their phone only (IndexedDB). A question takes along what it needs | `client/store.ts`, `client/Mine.tsx` |
-| Offline | The app and seen store photos are kept on the phone; questions stand in a line and go out by themselves | `client/sw.js`, `client/App.tsx` |
-| Data on the server | D1 database `vesta` (id `a5e7aab7-50de-4453-8341-e4b9ac4666bc`): counters and the cache of ideas; chats and closets only of people who have not opened the app since 12-25, until they do | `worker/data.ts`, `migrations/` |
-| Photos on the server | R2 bucket `vesta-photos`: only what is left of those old closets. Photos of the shopper are never stored or logged | |
-| Stores | Shopify's public catalog search (`mcp.shop.com`), no key | `worker/shop.ts` |
-| Stylist | Workers AI, DeepSeek V4.1 Flash. Plans the searches, then picks the items | `worker/stylist.ts`, `worker/ai.ts` |
-| Eyes | Workers AI, clef-2. Yes or no questions with a score: does each product photo show what was asked, is there a person in the shopper's photo, are they grown up, is the finished picture still them | `worker/eyes.ts` |
-| Picture | Workers AI, FLUX.2 klein 4B, about 6 seconds, about 0.2 cents. When the check turns it down: 9B, about 2 cents | `worker/tryon.ts` |
-| Without AI | When the day's money is used up, chat goes on by plain rules, English only | `worker/rules.ts` |
-| Connector | MCP server at `/mcp`, 3 read-only tools, same password as Bearer | `worker/mcp.ts` |
-| Screens | React, plain CSS | `client/` |
-| Tests | 198 on a real local database, AI and stores scripted from recorded replies; about 120 checks of the screens in Chrome's and Safari's engines | `test/`, `test/phone/` |
+| Host | One Cloudflare Worker serving API and screens | `worker/index.ts`, `wrangler.jsonc` |
+| Lock | `?key=<SITE_KEY>` becomes a cookie; without it every page is 401. `/api/health` and a short list (`OPEN_FILES`: icons, manifest, `assetlinks.json`) are open. Cookies last 400 days, renewed on every visit | `worker/visitor.ts` |
+| Stores | Shopify's public catalog search at `mcp.shop.com`, no key | `worker/shop.ts` |
+| Stylist | Workers AI text model, first of `AI_MODELS`: `@cf/deepseek-ai/deepseek-v4.1-flash-1214`, then three fallbacks | `worker/stylist.ts`, `worker/ai.ts` |
+| Eyes | Workers AI `@cf/cloudflare/clef-2`: up to 32 images per call, each question answered with a score 0 to 1 | `worker/eyes.ts` |
+| Picture | Workers AI `@cf/black-forest-labs/flux-2-klein-4b` first ($0.002), `...-9b` ($0.018) when a check fails | `worker/tryon.ts`, `worker/pictures.ts` |
+| No AI | When the day's money is gone or AI fails, plain rules answer, English only | `worker/rules.ts` |
+| Words | Garment kinds, colors, audience, hate goods, fakes | `worker/words.ts`, `shared/asked.ts` |
+| Fit | Shape and cut advice, shared by server and phone | `worker/fit.ts`, `shared/bodyProfile.ts`, `shared/photoMeasure.ts` |
+| Screens | React 18, Vite, plain CSS, no UI kit | `client/` |
+| Phone storage | IndexedDB: chats, saved, closet with photos, fit, waiting questions | `client/store.ts`, `client/Mine.tsx` |
+| Offline | Service worker keeps the app and seen store photos | `client/sw.js`, plugin in `vite.config.ts` |
+| Connector | MCP server at `/mcp`, read-only tools, same password as Bearer | `worker/mcp.ts` |
+| Daily job | Cron `17 8 * * *` | `scheduled` in `worker/index.ts` |
 
-One chat message: plan (DeepSeek) and photo check (clef-2) side by side, store searches, clef-2 looks at up to 64 product photos, DeepSeek picks. About 5 seconds. Measured 2026-12-25: 0.27 cents for one garment, 0.46 cents for an outfit.
-One picture: photo checked (one adult, head visible), FLUX makes it, clef-2 compares it with the original (same person, same hair, not slimmer, clothes changed, not undressed) and DeepSeek counts the hands. Wrong: made once more. Wrong twice: not shown, the look is laid out instead.
+No Anthropic, OpenAI or other AI key anywhere. The Worker's `AI` binding needs none and nothing expires.
 
-## Money and keys: the facts
+## 7. One chat answer, step by step
 
-His words, 2026-12-25: "the Anthropic key we created only last a week. Like, that's bullshit. That's not how this works. I need a system where it is a permanent connection and builds to my Cloudflare AI, a couple of bucks here and there to make this work".
+`POST /api/chat` with `{ message, photo?, mine: { past, used, fit, closet } }`. The server is stateless for chats: the phone sends the last six turns (`past`), ids already shown (`used`), fit numbers and closet names. Nothing of it is stored.
 
-| Question | Fact | Proof |
+1. Plan. DeepSeek fills a JSON form (`PLAN_SYSTEM`, schema in `stylist.ts`). Field order matters: `photo_shows`, `photo_note`, `copy_look`, `wears`, `asks_for`, `searches[]` (each: `label`, `query`, `also` = second wording, `looks` = words for the eye), prices, `total_usd`, `show_again`, `question`, `reply`. In parallel clef-2 checks the shopper's photo (person, adult, undressed, legs, face).
+2. Corrections in code, because prompts are obeyed most of the time, not always:
+   - `asks_for = "one garment"` keeps only that garment's searches.
+   - A search for a garment in the color the shopper already wears sends the planner back once (`repeats()`).
+   - A price limit found in the message (`priceLimit()` in `shared/asked.ts`, seven languages) holds even if the planner forgot it.
+   - `photo_shows = "model"` only counts with `copy_look`; otherwise it is the shopper.
+3. Search. Each search runs under `query` and, with two or fewer searches, also under `also`. 20 items each. Dropped by title: hate goods (`isHate`), fakes (`isFake`: a luxury name below what the real thing costs, or "replica", "style", "inspired"), children's things unless asked for (`KIDS`, `FOR_KIDS`), adult items for under-18s.
+4. Look. clef-2 scores each product photo against `looks`. Up to 32 photos, 64 in two calls for an outfit (three or more rails). Also: is it the very piece they already wear (`worn >= 0.85` drops it), and near hate wishes a per-photo hate question.
+5. Filter. With 4 or more right items (score 0.5 or more) the rest under 0.5 go; with 3, under 0.4; with 1, under 0.1. A rail where nothing reaches 0.5 (0.3 for one or two rails) is missing: it is searched once more under `also`; still nothing, it is removed and named to the picker as "Not found in the stores".
+6. Impossible prices. If a price limit leaves nothing anywhere, the limit is raised in steps (`max(3x, $15)`, `max(25x, $50)`, none) and the picker is told to say from what price it starts.
+7. Pick. DeepSeek (`PICK_SYSTEM`) chooses up to 4 per rail and writes at most 35 words. Sizes are shown to it when the message names a size (`SIZE`). Sentences with "item 3" are cut. If it picks nothing while the eyes are sure of some (0.7 or more), those are shown (not for luxury names, not near hate).
+8. Total budget. With `total_usd`, `within()` makes the first item of each rail fit the sum together, dropping the last rails if even the cheapest do not fit.
+9. Answer: `{ reply, rails[{ label, items[] }], by: "ai"|"rules", seen?, you?, again? }`. `again` means "show the rails of an earlier answer"; the phone has them.
+
+The Worker logs one line per answer, numbers only: `{"rails":[[found, looked at, hate, worn, [best six scores]], ...]}`. Read it with `npx wrangler tail vesta --format json` on the laptop. This is the fastest way to see why an answer was wrong.
+
+## 8. One picture, step by step
+
+`POST /api/tryon` with `{ photo, garments[{ name, image }] }` (up to 4).
+
+1. Refuse early, no money spent: photo unreadable (400), smaller than 40,000 pixels (422 "too small"), no single person (`person < 0.5`), not clearly adult (`adult >= 0.9 and minor <= 0.1`), no head.
+2. clef-2 looks at every garment photo: underwear or see-through (`bare >= 0.5`) is left out; is it a shoe, is it a hat (0.7). Titles are not trusted ("Air Force 1 Low Red" has no word for shoe).
+3. DeepSeek reads where head, hips and feet are. A selfie has no hips or feet: only top garments go on, the note `x-vesta-note` says so, and shoes on a selfie are refused with words (422).
+4. FLUX klein 4B makes the picture from up to four images.
+5. Checks, all must pass: `same >= 0.85`, `hair >= 0.75` (under a hat the face question decides instead), `changed >= 0.5`, `bare < 0.5`, head not shrunk below 0.7 of the original (a made-up body), and DeepSeek lists the hands: more than two fails. clef-2 cannot see a third hand (it scores 0.01), which is why the text model counts.
+6. Failed: once more with the 9B model and a corrected prompt. Failed again: 503 with plain words, and the app lays the look out instead. Nothing wrong is ever shown.
+7. Limits: 40 pictures a day per internet address; pictures stop at 80% of the day's money.
+
+## 9. Privacy and local-first
+
+Arkadiy's words: people "upload themselves almost butt naked", and "nothing drives a person mad like not being able to use the app while in a subway or offline".
+
+- Chats, saved items, closet photos, fit numbers and waiting questions live on the phone only.
+- A photo of the shopper is used for one answer or one picture and is not kept. Opt-in on the phone: "Keep my photo on this phone for next time".
+- The server keeps: the day's AI spend, and a signed code of the internet address for the picture limit (60 days). Old server-side chats and closets from before 2026-12-25 move to the phone on first visit and are deleted on the server (`moveIn()` in `client/Mine.tsx`); the old endpoints exist only for that.
+- Offline: the app opens, everything stored works, questions stand in a line (`OUTBOX` in `client/App.tsx`), survive closing the app, and go out in order when the connection is back. A question that always fails is given up after five tries. A captive wifi page counts as no connection.
+- "Delete everything" is at the bottom of My fit.
+
+## 10. API
+
+All under `/api`, all behind the lock except `health`. Switch in `worker/index.ts`.
+
+| Route | Does |
+|---|---|
+| `GET health` | Open. Status and build time |
+| `POST chat` | Section 7. Limited to 20 a minute per visitor (429) |
+| `POST tryon` | Section 8. Returns the picture bytes |
+| `POST similar {gid, fit}` | "More like this" by the stores' own picture search |
+| `GET ideas?for=masculine\|feminine` | Looks for the first screen, cached |
+| `POST picks {fit}` | Clothes for My fit |
+| `POST name {photo}` | Names a closet photo ("Grey jacket") |
+| `GET/PUT/DELETE chats, saved, closet, fit, photos, me` | Old stored data, only for the one-time move to the phone |
+
+## 11. Settings, limits, cost
+
+| Setting | Where | Value |
 |---|---|---|
-| Does the app use an Anthropic or Claude key | No. None | `grep -rniE "anthropic\|sk-ant\|claude-" vesta/worker vesta/client vesta/wrangler.jsonc` finds nothing. The only settings are in `worker/env.ts` |
-| How does the app reach AI | The Worker's own `AI` binding. No key, no login, nothing that expires | `wrangler.jsonc` line `"ai": { "binding": "AI" }` |
-| Who pays | Arkadiy's Cloudflare account, on the normal Cloudflare bill | |
-| How much at most | $5 a day for all visitors together, set by `AI_DOLLARS_PER_DAY` in `wrangler.jsonc`. Pictures stop at 80% of it, 40 pictures a day per internet address. Then chat goes on free, without AI. The day starts at midnight UTC, 19:00 New York | Counter in D1 table `counters`, name `ai_microdollars` |
-| What it really costs | Two friendly testers: cents a day. Claude's own testing: 2026-12-24 $4.26, 2026-12-25 $1.63 (days end at midnight UTC) | |
-| Cloudflare's price | 10,000 neurons a day free; above that $0.011 per 1,000 neurons, which needs the Workers Paid plan | developers.cloudflare.com/workers-ai/platform/pricing, read 2026-12-25 |
-| What does expire | Both cookies after 400 days without a visit; every visit starts them again | `worker/visitor.ts` |
-| What the "week" was | Not known. Claude cannot see his Anthropic Console or Cloudflare dashboard. Whatever it was, the live app does not depend on it | Unverified |
-| The Claude key he pasted into a chat earlier in this work | Used only by the old laptop version, which is switched off. He should delete it in the Anthropic Console | Open item |
+| `SITE_KEY`, `SESSION_SECRET` | Cloudflare secrets | Set. Never change |
+| `AI_MODELS` | `wrangler.jsonc` | DeepSeek V4.1 Flash 1214, 1017, GLM 5.3, Inkling 2 small |
+| `AI_DOLLARS_PER_DAY` | `wrangler.jsonc` | `5`. Counter: D1 table `counters`, name `ai_microdollars`, one row per UTC day |
+| `PICTURES_PER_ADDRESS` | optional | 40 |
+| Rate limit | `wrangler.jsonc` `ratelimits` | 20 questions a minute |
 
-The one thing that is not permanent today: a new version can only be put live from his laptop KAUFWAGON. It holds the Cloudflare sign-in (`wrangler login`, OAuth, still signed in on 2026-12-25) and the file `.site-key` with the password. The running app does not need the laptop. Updating it does.
+Measured cost: one garment question 0.27 cents, an outfit 0.46 cents, a picture 0.2 cents (4B) or about 2 cents (9B needed). All 200 scripted shoppers: about $1. Every AI call goes through `ask()` or `judge()` in `worker/ai.ts`, which count the money; a model must be listed there with its price.
+Cloudflare's price (read 2026-12-25, `developers.cloudflare.com/workers-ai/platform/pricing`): 10,000 neurons a day free, then $0.011 per 1,000, which needs the Workers Paid plan.
 
-## Job for Duet: deploys without the laptop
+## 12. Commands
 
-Goal: a push to branch `vesta-cloud` puts the new version live. No laptop, no key to renew.
+Run in `vesta/`. Node 22 or newer.
 
-Three ways, by what they cost him:
+| Do | Run |
+|---|---|
+| Install | `npm install` |
+| Types | `npm run check` |
+| Server tests: real local SQLite and R2, AI and stores scripted, no account, no cost | `npm test` |
+| App without account and without AI (real stores, rules answer) | `npm run dev:free`, open `http://localhost:8787/?key=test` |
+| App with AI, needs `npx wrangler login` to the account | `npm run dev` |
+| Clumsy user on the screens, no cost | `npm run build`; `node test/phone/fake.mjs` (port 8898); `python3 test/phone/clumsy.py [part names]`; `IPHONE=1` in front for Safari's engine. Needs `pip install playwright pillow`, `playwright install chromium webkit` |
+| Scripted shoppers against the live site, costs money | `npm run shoppers -- --link=<file with the link> [--ids=brand-01,more-02] [--only=budget] [--at-once=2] [--out=r.json]` |
+| Ask the live site and see the product photos | `VESTA_LINK=<link> python3 test/live/ask.py --sheet out.jpg "question"`; see the top of that file |
+| Make a copy somebody's own site | `npm run own`, `npx wrangler login`, `npm run deploy` |
+| Deploy | Section 14 |
 
-| Way | Good | Bad |
+## 13. Tests
+
+| Kind | Count | Where |
 |---|---|---|
-| A. Cloudflare Workers Builds: Cloudflare watches the GitHub repo and deploys on push. Recommended | Nothing to renew. Set up once in the Cloudflare dashboard | Needs him to click through one connect screen. One part unverified, below |
-| B. GitHub Actions with a Cloudflare API token as a repo secret | Fully scripted | A token to make and keep. Tokens can be made without an end date, but it is one more secret |
-| C. Stay on the laptop | Works today | Dead when the laptop is off or its sign-in runs out |
+| Server and rules | 198 | `test/server.test.ts`, `test/fitAudience.test.ts`, `test/photoMeasure.test.ts`, helpers `test/helpers.ts` (`server`, `says`, `sees`, `plan`), `good` and `dresser` in `server.test.ts` |
+| Screens | about 120 checks, about 30 scenarios | `test/phone/clumsy.py` against `test/phone/fake.mjs` |
+| Shoppers | 200 conversations, 264 messages, 13 kinds | `test/shoppers/` |
+| Android | install and open on an emulator | `android/try-on-phone.sh`, GitHub workflow |
 
-Steps for A, from Cloudflare's own page `developers.cloudflare.com/workers/ci-cd/builds/`, read 2026-12-25:
-1. Cloudflare dashboard, Workers & Pages, select the Worker `vesta`.
-2. Settings, Builds, Connect. Authorize GitHub when asked. Pick repo `a-ayrapetov/vesta-ai-copy`.
-3. Branch `vesta-cloud`. Root directory `/vesta`. The Worker name in the dashboard must match `"name"` in `vesta/wrangler.jsonc`, which is `vesta`, or the build fails.
-4. Build command: empty. Deploy command: `npm run deploy`.
-5. Push any commit to `vesta-cloud`. Watch the build log for the line `VERIFY:`.
-6. Check: `curl https://vesta.aglitch.workers.dev/api/health` shows a new `build` time. `curl -o /dev/null -w "%{http_code}" https://vesta.aglitch.workers.dev/` is `401`. The link in `Link.txt` still opens the site.
+Working method that every fix followed: reproduce on the live site with the same words; write a test that fails; fix; run all tests; deploy; ask the same thing live again, three times for AI answers.
 
-What `npm run deploy` (`scripts/deploy.mjs`) does: builds the screens, applies database changes, deploys, and waits until the new version answers. It was made safe for this job on 2026-12-25: when the file `.site-key` is not there (any place but the laptop) it leaves the password alone, so links already sent keep working.
+## 14. Deploy
 
-Unverified, check on the first build before trusting it:
-- Whether the build service's own sign-in may run `wrangler d1 migrations apply` and `wrangler secret list`. If the log shows a permission error there, set the deploy command to `npm run build && npx wrangler deploy` instead. That skips database changes; there has been one migration so far and none is planned.
-- Whether the build service sets `CLOUDFLARE_API_TOKEN`. The script skips its "are you signed in" check when that is set.
-- Lesson on file in his knowledge base: "Deploy a Cloudflare Worker with D1 safely", path `09_Cloud_SaaS/Deploy_A_Cloudflare_Worker_With_D1_Without_Breaking_Production.md` in the Shared IT Knowledge container. Read it first.
+Today a new version goes live only from the laptop KAUFWAGON, because it holds the Cloudflare sign-in and `.site-key`. The running site does not need the laptop.
 
-Never, in any way: rotate `SITE_KEY` or `SESSION_SECRET` (the first kills every link, the second empties every visitor's closet and chats), delete the D1 database or the R2 bucket, touch his other Workers (for example `sharedkb`) or their tokens, touch `AnisaAl/vesta-ai-copy` or branch `main`, raise `AI_DOLLARS_PER_DAY` without his word, make purchases or sign-ups for him.
+From the laptop, after the commit is pushed and CI is green:
+```
+powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\arkad\Workbench\Projects\Code\Vesta\.lab\update.ps1" -Sha <full commit sha>
+```
+It downloads that commit from GitHub, mirrors `vesta/` into the working folder (keeping `.site-key`, `Link.txt`, the database id), runs `npm install` and `node scripts/deploy.mjs`, and prints a line starting `VERIFY:` when the new version answers, the bare address is 401 and the link opens. A copy of the script is in the handoff package (`laptop/update.ps1`). Arkadiy can run that one line himself; an AI without access to his laptop asks him to and reads the `VERIFY:` line he pastes back.
 
-## The Android app
+`scripts/deploy.mjs` is safe by design: without `.site-key` it leaves the password alone; it refuses to deploy a copy whose database is not in the signed-in account.
 
-A new package is needed only when something in `vesta/android/` changes. Then: raise `versionCode`, build, copy, push, deploy.
+Site changes reach the installed Android app by themselves. Only a change under `android/` needs a new apk.
+
+### Open job: deploys without the laptop
+
+Goal: a push to `vesta-cloud` goes live. Recommended: Cloudflare Workers Builds (Cloudflare watches the GitHub repo). Steps from `developers.cloudflare.com/workers/ci-cd/builds/` (read 2026-12-25), one click per message with him:
+1. Cloudflare dashboard, Workers & Pages, Worker `vesta`, Settings, Builds, Connect. Authorize GitHub, pick `a-ayrapetov/vesta-ai-copy`.
+2. Branch `vesta-cloud`. Root directory `/vesta`. Build command empty. Deploy command `npm run deploy`.
+3. Push a commit. The build log must show `VERIFY:`.
+4. Prove: `/api/health` shows a new build time; the bare address answers 401; the link in `Link.txt` still opens.
+
+Unverified, check on the first build: whether the build service may run `wrangler d1 migrations apply` and `wrangler secret list`. If the log shows a permission error there, use deploy command `npm run build && npx wrangler deploy` (skips database changes; there is one migration and none planned).
+Alternative: a GitHub Action with a Cloudflare API token without end date as a repository secret. One more secret to keep, so second choice.
+
+## 15. Android app
+
+It is a Trusted Web Activity: a thin window onto the site, full screen, no address bar. Package `co.ayrapetov.vesta`, androidbrowserhelper 2.8.0, AGP 8.13.2, Gradle 8.14, compileSdk 36, minSdk 26. Android trusts it because `client/public/.well-known/assetlinks.json` on the site names the signing key's fingerprint:
+`D5:B2:D3:9D:BB:A1:BC:DD:E8:02:6D:B6:2C:3A:61:20:B4:A3:F8:12:77:44:86:62:5B:30:85:B5:30:68:55:54`
+
+Two builds from the same source:
+
+| Build | Start address | Where |
+|---|---|---|
+| Without sign-in | `/` | `client/public/vesta.apk` in the repository; GitHub tests this one |
+| With sign-in (`VESTA_START="/?key=<password>"`) | opens signed in | Never in the repository. His copy: `Vesta Android\Vesta.apk` on the laptop, also given to Anisa |
+
+Build, only when something under `android/` changes (raise `versionCode` first):
 ```
 cd vesta/android
-VESTA_KEYSTORE=<vesta.p12> VESTA_KEYSTORE_PASSWORD=<its password> gradle assembleRelease     # needs JDK 21, Gradle 8.14, ANDROID_HOME with platform 36
+export ANDROID_HOME=<sdk with platform 36> VESTA_KEYSTORE=<path>/vesta.p12 VESTA_KEYSTORE_PASSWORD=<password> VESTA_START="/"
+gradle --no-daemon -q assembleRelease        # JDK 21
 cp build/outputs/apk/release/vesta-release.apk ../client/public/vesta.apk
 ```
-The signing key is on KAUFWAGON, `C:\Users\arkad\Workbench\Projects\Code\Vesta Android`. Never in the repository, it is public. With another key the app on a phone can't be updated, only removed and installed anew, and the fingerprint in `client/public/.well-known/assetlinks.json` has to change with it.
+Key alias `vesta`, valid until 2126. The key is only on the laptop (and should go into 1Password). With another key the app cannot update over the installed one. Do not ask him to upload the key anywhere unless a new apk is really needed.
+Coming: Google requires registered developers for apps installed outside its store, worldwide in 2027. Before then: register, or publish in the Play Store.
 
-## How to test it by hand
+## 16. iPhone
 
-One step at a time.
-1. On his phone, open the link in `Link.txt` (laptop: `C:\Users\arkad\Workbench\Projects\Code\Vesta\Link.txt`).
-2. Add a photo of himself, head to feet. Dressed, or in boxers. A selfie works too, but shows only the top half.
-3. Type what he wants, for example "this is my body, what fits me?"
-4. Press "See this look on me". About 6 seconds.
-5. Say "cheaper" or "in black".
-6. If he likes it: send Anisa `Message for Anisa.txt` and `Vesta-code.zip`, both in `C:\Users\arkad\Workbench\Projects\Code\Vesta for Anisa`.
+Apple does not allow installing an app from a file without its developer program ($99 a year). The way that works today: open the link in Safari, Share, Add to Home Screen. It then opens full screen with its own icon and keeps the sign-in.
+Checked only in Safari's engine (Playwright WebKit), not on a real iPhone. Known unknowns: HEIC photos, the share sheet for saving a picture, storage limits. In Safari private windows blobs cannot be stored, so closet photos are stored as bytes.
 
-Everything a person has is on that phone, in that browser. The same link opened inside Instagram or WhatsApp starts empty. Use Chrome or Safari.
+## 17. What was tested, and the numbers to beat
 
-## Verified
-
-The newest checks are in `CHANGES.md`, "A day of stupid questions". In short: 198 tests; about 120 screen checks in two engines; a tester who had never seen the app; all 200 shoppers on the live site 93% of answers fully right, 0 without AI; the whole path on the live site in a phone-sized browser, with a picture, offline and back; Google's service confirms the Android app belongs to the site, and GitHub's emulated phone (Android 15) opens the package.
-
-## Not verified
-
-- A real iPhone: HEIC photos, the site added to the Home Screen. Only Safari's engine was tried.
-- Version 1.2 of the app with a sign-in inside, on an emulator. Only the start address differs from the one that was tested.
-- `npm run shoppers` costs about $1 of the day's AI money.
-- Workers Builds, see the job above.
-
-## Known limits
-
-| Limit | When it matters |
+| Test | Result |
 |---|---|
-| Bigger people can come out a little slimmer in the picture | Always. Try every better picture model Cloudflare adds |
-| Pictures are for adults. A covered face, no head, or not clearly 18 or over: the look is laid out instead. Under-18s get everything else | By design, his agreement 2026-12-24 |
-| The age check is a guess from a photo, set strict, so a grown person is now and then refused | Always |
-| Everything is on one phone; no way yet to move it to a second one | Before a public launch |
-| The password is in the link, so it is in the Cloudflare log and in browser history | Before a public launch |
-| Words of a garment's name still reach the picture model; a made-up request could try to give it orders. The finished picture is checked | Before a public launch |
-| Without AI the chat reads English only | Only after the day's $5 |
-| Store search is keyless; Shopify may limit it | Before a public launch: a Shopify key |
-| Privacy policy, terms: drafts only | Before a public launch: a lawyer |
-| DeepSeek on Cloudflare has a per-minute limit; a second model takes over | Many shoppers at once |
+| 200 scripted shoppers, live, 2026-12-26 | 246 of 264 answers fully right (93%), 98% of checks, 0 answered without AI |
+| Last sample of 42 on the final version | 55 of 62 answers; four picked because they had failed before |
+| About 100 odd questions: nonsense, insults, impossible budgets, brands that do not exist, delicate and hostile requests, six languages | Faults fixed; list in `CHANGES.md`, "A day of stupid questions" |
+| About 20 bad photos: dog, group, black, 1 pixel, text, upside down, huge | Same |
+| About 30 pictures, among them a pose the small model gets wrong | Six of six shown pictures right; three of the six needed the second model after the hand check |
+| Clumsy user: double taps, no signal, reload mid-answer, 320 px, big letters, 100 chats, two windows, a browser that stores nothing | All pass in Chromium and WebKit |
+| A tester who had never seen the app, four personas, live | 15 findings, all fixed |
+| A fresh unzip of the code, as Anisa gets it | `npm install`, `npm test` (198 pass), `npm run dev:free` answers with real items |
 
-## Open, each with its default
+His own two accuracy cases, the benchmark he will try again:
+- "Brown combat boots 20 hoops" must bring tall brown lace-up boots, not earrings. "Hoops" means lace holes; 20 is a height.
+- A photo of a woman in a black dress, cap and red armband (a game reference, not a wish for Nazi goods) with "find a similar outfit including the armband": dress, cap, gloves, tights; the armband honestly reported as not in the stores; no hate goods, no German WW2 uniform items.
+
+## 18. History
+
+| When (New York) | What |
+|---|---|
+| 2026-12-23/24 | Rebuilt on Cloudflare from Anisa's version. Real store search, stylist, try-on. 200 shoppers 92%. Two rounds of code review by fresh reviewers, findings fixed test-first |
+| 12-25 day | Used end to end in a phone-sized browser before he tested: eight faults fixed (a selfie got an invented body; reload lost the chat; hands counted as hips; and others). GitHub CI pointed at the new app |
+| 12-25 evening | He asked for "a proper app": Android package built, first one crashed on opening, fixed, checked on an emulator by GitHub |
+| 12-25 evening | His first test: no local photo upload, wants offline and privacy. Made local-first: everything on the phone, offline, photo chooser |
+| 12-25 night | His second test: inaccurate (armband, boots). Accuracy work: copy a look from a photo, two wordings, eyes on 64 photos, enforced single garment, hate filter |
+| 12-25 night | His order: "Pretend you're a user. Test every stupid scenario." More than 30 faults fixed |
+| 12-25 late | A fresh tester found 15 more; fixed. Cheaper picture model first with a hand count |
+| 12-26 | Package for Anisa: `REVIEW.md`, `AGENTS.md`, Cursor roles, `npm run dev:free`, `npm run own`; Android 1.3 |
+
+The full story with every fault, its cause and its fix is `CHANGES.md`, section "What went wrong on the way".
+
+## 19. Lessons that cost something
+
+- A rule in a prompt is followed most of the time. What must always hold goes into code, with a test.
+- Never judge clothes by titles. Look at the product photos. A test that read titles passed wrong answers.
+- A model fills a form from the top: ask what it sees before what it decides. It copies examples from its instructions word for word, so examples must not be likely answers.
+- One checker can be blind to a whole kind of fault: clef-2 scored a three-handed woman 0.01; the text model counted the hands right.
+- A fresh tester who has not seen the work finds what the builder cannot: 15 faults in 8 minutes after 180 green tests.
+- Walk the whole path in a phone-sized browser with ordinary photos, a selfie first, before saying it is ready.
+- Reproduce a wrong AI answer several times before and after the fix; one good answer proves nothing.
+- Testing shares the daily $5 with the owner. Watch the counter.
+- A deploy script that makes a password when it finds none would change a live one from any other computer. Check what is already set.
+- In new Chrome `scrollIntoView` returns a promise; returned from a React effect it crashes the page.
+- A check that says "success" must demand proof on the screen. The first apk crashed while the check reported success.
+
+## 20. Open, each with its default
 
 | Item | Default until he says otherwise |
 |---|---|
-| He tests on his phone | Running |
-| He sends Anisa the link and the code | After his test |
-| Deploys without the laptop | Way A, Duet does it with him |
-| Delete the Claude key he pasted into a chat | He deletes it in the Anthropic Console |
+| Anisa's and his next complaints | They are the work list, before anything below |
+| Deploys without the laptop | Workers Builds, section 14 |
+| Signing key into 1Password | He does it once |
+| A real iPhone has never run it | Anisa's test will tell; fix what she reports |
+| The apk with the sign-in was not run on a phone by us | His S23 is the test |
+| Bag with counted clicks and affiliate disclosure (Anisa's original had it; today Vesta earns nothing) | First feature after the complaints |
+| Accounts instead of one shared password in the link | Before a public launch |
+| Shopify key for the catalog (keyless is "not for production") | Before a public launch |
+| Moving a person's things to a new phone | Before a public launch |
+| Privacy policy, terms, Impressum (drafts exist) | A lawyer, before a public launch |
+| Bigger people can come out a little slimmer in pictures | Try every better image model Cloudflare adds |
+| "See this look on me" after a closet question is hidden, because closet photos are not sent to the picture model | Later feature |
+| Chrome refuses HEIC photos with "Use a JPEG or PNG" | If someone reports it |
+| Garment names reach the picture model as written (prompt injection is checked only on the result) | Before a public launch: send a name built by the app |
 | Daily limit | Stays $5 |
-| Old versions: laptop folder `VestaAI` (sharing off), PanzerV | Stay off; delete whenever |
+| Branch `phone-test` on GitHub, left over | Harmless; he may delete it |
+| A Claude API key he once pasted into a chat; the app uses none | He deletes it in the Anthropic Console |
 
-## First three actions for whoever picks this up
+## 21. What you can and cannot reach
 
-1. Read `vesta/CHANGES.md` and `vesta/README.md` at the head of `vesta-cloud`. Check the head against the commit named above.
-2. Check the live site: `/api/health` answers, the bare address answers 401.
-3. Take his newest complaint as the work list. Reproduce it on the live site first, look at the product photos with your own eyes, fix it with a test that failed first, then ask the same question again on the live site.
+| Thing | An AI with only GitHub and a sandbox | Needs Arkadiy or his laptop |
+|---|---|---|
+| Read and change code, run the 198 tests, run `dev:free`, run the clumsy user | Yes | |
+| Push to `vesta-cloud` | If he connects GitHub with write access | Otherwise he applies a patch |
+| Ask the live site (`test/live/ask.py`, shoppers) | Yes, with the link from `Link.txt`, if the sandbox may reach the internet | Otherwise he runs it and pastes the output |
+| Deploy | No | One PowerShell line, section 14, until Workers Builds is set up |
+| Read the Worker's logs, the money counter | No | `npx wrangler tail vesta`, `npx wrangler d1 execute vesta --remote --command "SELECT day,n FROM counters WHERE name='ai_microdollars' ORDER BY day DESC LIMIT 5"` in the laptop folder |
+| Build an apk | Only with the signing key and an Android SDK | Key is on the laptop |
+
+When you cannot run something, give him one exact command, say which lines to paste back and what they will prove. Do not claim it works before you have read them.
+
+## 22. First actions
+
+1. Read `CHANGES.md` (sections "Decisions", "What went wrong on the way", "Open") and `AGENTS.md`.
+2. Check the live site: `/api/health` answers; the bare address answers 401.
+3. Run `npm install`, `npm run check`, `npm test` in `vesta/`: 198 pass.
+4. Ask him for the newest complaints (his and Anisa's). Reproduce each on the live site with the same words and photo, look at the product photos, fix with a test that failed first, deploy, ask again.
+5. Write every finished change into `CHANGES.md`.
