@@ -163,7 +163,17 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   const below = (g: (typeof clothes)[number]) => shoes.has(g) || ["shoes", "bottom", "bag", "swimsuit"].includes(placement(g.name));
   const visible = decent.filter((g) => (body.hips || !below(g)) && (body.feet || !shoes.has(g)));
   if (visible.length === 0) throw new HttpError(422, body.hips || decent.every((g) => shoes.has(g)) ? "For shoes I need a photo with your feet in it." : "Your photo ends above your waist, so there's no room for this. Use one from the knees up. Here's your look, laid out meanwhile.");
-  const note = visible.length === decent.length ? undefined : body.hips ? "Your feet aren't in this photo, so the shoes aren't on it." : "Your photo ends above your waist, so this is only the top half. Use one from the knees up to see the whole look.";
+  // Some pieces can drop out before framing. Explain partial results without putting store titles into a header.
+  const notes: string[] = [];
+  if (visible.length < garments.length) {
+    notes.push(`This preview shows ${visible.length} of ${garments.length} pieces.`);
+    if (clothes.length < garments.length) notes.push("A store photo didn't load.");
+    if (found.wearable.some(ok => !ok)) notes.push("I couldn't verify every piece.");
+    if (decent.length < found.wearable.filter(Boolean).length) notes.push("I left out a second item of the same kind.");
+    if (visible.length < decent.length) notes.push(body.hips ? "Your feet aren't in this photo, so the shoes aren't on it."
+      : "Your photo ends above your waist, so this is only the top half. Use one from the knees up to see the whole look.");
+  }
+  const note = notes.join(" ");
   const head = body.head;
   let { pictures, prompt, change } = arrange(person, head, visible, needsCover, !body.hips);
   // A retry may hide a store model's face. Always judge the product against its original photo.

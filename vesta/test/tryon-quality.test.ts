@@ -11,10 +11,14 @@ const references = [30, 80, 130, 180].map(shade =>
 const look = ["White tee", "Red jacket", "Blue jeans", "Brown shoes"];
 type Scores = Record<string, number | undefined>;
 
-async function preview(names: string[], results: Scores[], options: { input?: Scores; framing?: object; hands?: unknown[] } = {}) {
+async function preview(names: string[], results: Scores[], options: { input?: Scores; framing?: object; hands?: unknown[]; missingImage?: number } = {}) {
   let drawn = 0, fetched = 0;
   const { browser, aiCalls } = await server({
-    image: () => new Response(new Uint8Array(references[fetched++]), { headers: { "content-type": "image/png" } }),
+    image: () => {
+      const i = fetched++;
+      if (options.missingImage === i) return new Response(null, { status: 404 });
+      return new Response(new Uint8Array(references[i]), { headers: { "content-type": "image/png" } });
+    },
     ai(call) {
       if (isTryOn(call)) {
         drawn++;
@@ -118,4 +122,22 @@ test("new age and face scores stay out of preview diagnostics", async () => {
   } finally {
     log.mockRestore();
   }
+});
+
+test.each([
+  ["unavailable image", ["White tee", "Red jacket", "Blue jeans"], { missingImage: 1 }, /2 of 3 pieces.*store photo/i],
+  ["unverified piece", ["Sheer blouse", "Blue jeans"], { input: { bare2: 0.98 } }, /1 of 2 pieces.*verify/i],
+  ["two alternatives", ["Black jeans", "Blue jeans"], {}, /1 of 2 pieces.*same kind/i],
+  ["multiple reasons", look, { missingImage: 1, framing: { feet: false } }, /2 of 4 pieces.*store photo.*feet/i],
+] as const)("partial preview explains %s without sending another render", async (_reason, names, options, notice) => {
+  const { answer, drawn } = await preview([...names], [{}], options);
+  expect(answer.status).toBe(200);
+  expect(answer.headers.get("x-vesta-note")).toMatch(notice);
+  expect(drawn).toBe(1);
+});
+
+test("complete preview needs no partial warning", async () => {
+  const { answer } = await preview(look, [{}]);
+  expect(answer.status).toBe(200);
+  expect(answer.headers.get("x-vesta-note")).toBeNull();
 });
