@@ -1,28 +1,135 @@
+import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
-import { money } from "./api";
-import { Card } from "./Rail";
+import type { Item } from "../shared/types";
+import { garmentOf } from "../worker/words";
+import { money, photoAt } from "./api";
+import { Card, useOpenItem, useWear } from "./Rail";
+import { Icon } from "./icons";
 import { useMine } from "./Mine";
+import * as store from "./store";
+import "./Saved.css";
 
-export function Saved() {
+interface Look { id: string; name: string; pieces: string[] }
+const LOOKS = "saved-looks";
+// A different offer for the same product must never silently replace a chosen variant.
+const offer = (item: Item) => JSON.stringify([item.id, item.url]);
+const price = (items: Item[]) => items.every(item => item.priceCents !== undefined && (!item.currency || item.currency === "USD"))
+  ? money(items.reduce((sum, item) => sum + item.priceCents!, 0)) : "Check prices";
+
+export function Saved({ message }: { message?: string }) {
   const { ready, saved, problem } = useMine();
-  const items = ready ? saved : undefined;
-  const total = items?.reduce((sum, i) => sum + (i.priceCents ?? 0), 0) ?? 0;
+  const open = useOpenItem(), wear = useWear();
+  const builder = useRef<HTMLElement>(null);
+  const [looks, setLooks] = useState<Look[]>();
+  const [active, setActive] = useState("");
+  const [name, setName] = useState("");
+  const [keys, setKeys] = useState<string[]>([]);
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [removing, setRemoving] = useState(false);
+  useEffect(() => {
+    void store.get<Look[]>("notes", LOOKS).then(list => setLooks(list ?? []), (e: Error) => setNotice(e.message));
+  }, []);
+  const available = new Map(saved.map(item => [offer(item), item]));
+  const chosen = keys.flatMap(key => available.get(key) ?? []);
+  const selected = chosen.map(offer);
+  const kinds = chosen.map(item => garmentOf(item.name)).filter(kind => kind !== "accessory" && kind !== "unknown");
+  const duplicate = new Set(kinds).size < kinds.length;
+  const missingPhoto = chosen.some(item => !item.image.startsWith("https://cdn.shopify.com/") || item.name.length > 200);
+  const toggle = (key: string) => {
+    setNotice("");
+    setRemoving(false);
+    setKeys(selected.includes(key) ? selected.filter(id => id !== key) : [...selected, key]);
+  };
+  const edit = (look?: Look) => {
+    setActive(look?.id ?? "");
+    setKeys(look?.pieces ?? []);
+    setName(look?.name ?? "");
+    setRemoving(false);
+    setNotice("");
+  };
+  const write = async (remove: boolean) => {
+    if (busy || !looks || (!remove && (!chosen.length || !name.trim()))) return;
+    setBusy(true);
+    try {
+      const list = await store.get<Look[]>("notes", LOOKS) ?? [];
+      const rest = list.filter(look => look.id !== active);
+      const entry = { id: active || crypto.randomUUID(), name: name.trim(), pieces: selected };
+      const next = remove ? rest : [entry, ...rest];
+      await store.put("notes", LOOKS, next);
+      setLooks(next);
+      edit(remove ? undefined : entry);
+      setNotice(remove ? "Look removed. Your pieces are still saved." : active ? "Look updated." : "Look saved on this device.");
+    } catch (error) {
+      setNotice((error as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  };
   return (
     <div className="page">
       <h1>Saved</h1>
+      {message && !problem && <p role="status" className="look-notice">{message}</p>}
       {problem && <p role="alert" className="problem">{problem}</p>}
-      {items?.length === 0 && (
+      {ready && (saved.length > 0 || !!looks?.length) && (
+        <section className="look-builder" aria-label="Outfit builder" ref={builder} tabIndex={-1}>
+          {!!looks?.length && <div className="look-list">
+            <button className="button small" onClick={() => edit()} disabled={busy}>New look</button>
+            {looks.map(look => <button key={look.id} className="button small" disabled={busy}
+              aria-pressed={active === look.id} onClick={() => edit(look)}>{look.name}</button>)}
+          </div>}
+          <div className="look-title">
+            <h2>{chosen.length ? "Your look" : "Build a look"}</h2>
+            {!!chosen.length && <strong className="look-total price">{price(chosen)}</strong>}
+          </div>
+          {keys.length > chosen.length && <p className="problem">A piece is no longer in Saved. Add another or update the look without it.</p>}
+          {chosen.length ? <>
+            <ul className="look-pieces">
+              {chosen.map(item => <li key={item.id}>
+                <button aria-label={`View ${item.name}`} onClick={() => open(item)}>
+                  <img src={photoAt(item.image, 400)} alt="" />
+                  <strong>{price([item])}</strong>
+                </button>
+                <button className="look-take" aria-label={`Take out ${item.name}`} onClick={() => toggle(offer(item))}><Icon name="close" /></button>
+              </li>)}
+            </ul>
+            <p className="quiet small-print">Saved prices before tax and shipping. Tap a piece to check it in store.</p>
+            <form className="look-actions" onSubmit={e => { e.preventDefault(); void write(false); }}>
+              <input aria-label="Look name" placeholder="Name your look" maxLength={48} value={name}
+                onChange={e => { setName(e.target.value); setNotice(""); setRemoving(false); }} />
+              <button className="button small" disabled={busy || !looks || !name.trim()}>{active ? "Update look" : "Save look"}</button>
+              {!duplicate && !missingPhoto && <button type="button" className="button main small" onClick={() => wear(chosen)}><Icon name="photo" />Try on look</button>}
+            </form>
+            {duplicate && <p className="quiet small-print">Choose one piece of each kind to try on this look.</p>}
+            {missingPhoto && <p className="quiet small-print">One of these items is unavailable for try-on.</p>}
+          </> : <p>Choose up to four pieces below. Save them together or try them on.</p>}
+          {active && <div className="look-delete">
+            <button disabled={busy} onClick={() => removing ? void write(true) : setRemoving(true)}>{removing ? "Confirm removal" : "Delete look"}</button>
+            {removing && <button onClick={() => setRemoving(false)}>Cancel</button>}
+          </div>}
+        </section>
+      )}
+      {notice && <p role="status" className="look-notice">{notice}</p>}
+      {!!chosen.length && <button className="look-review button small" onClick={() => {
+        builder.current?.focus({ preventScroll: true });
+        builder.current?.scrollIntoView({ block: "start" });
+      }}>Review {chosen.length} {chosen.length === 1 ? "piece" : "pieces"} for {price(chosen)}</button>}
+      {ready && saved.length === 0 && (
         <>
           <p className="lead">Nothing here yet. Tap the tag on anything you like and it waits for you here.</p>
           <Link href="/" className="button main">Find something</Link>
         </>
       )}
-      {items && items.length > 0 && (
-        <>
-          <p className="lead">{items.length} {items.length === 1 ? "piece" : "pieces"}, {money(total)} together. Prices are from the day you saved them.</p>
-          <ul className="wall">{items.map((item) => <Card key={item.id} item={item} />)}</ul>
-        </>
-      )}
+      {ready && saved.length > 0 && <ul className="wall saved-pieces">{saved.map(item => {
+        const key = offer(item), picked = selected.includes(key);
+        return <Card key={item.id} item={item}>
+          <button className="button small pick-piece" aria-pressed={picked}
+            aria-label={`${picked ? "Remove from" : "Add to"} look: ${item.name}`}
+            disabled={busy || (!picked && chosen.length === 4)} onClick={() => toggle(key)}>
+            <Icon name={picked ? "close" : "plus"} />{picked ? "In look" : "Add to look"}
+          </button>
+        </Card>;
+      })}</ul>}
     </div>
   );
 }
