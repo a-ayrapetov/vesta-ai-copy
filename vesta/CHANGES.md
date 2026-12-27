@@ -427,3 +427,21 @@ The laptop had the test kit only. Separate visitor spending limits, new storefro
 | Shopper problem | Change | Local evidence |
 |---|---|---|
 | A size switch changed the price with no size on the card. Save was below the fold. | Match the linked offer, keep unspecified sizes unclaimed and show the price per item. Give the seller and save actions separate touch targets. Repeat the offer in preview sign-in. | Chromium and WebKit at 320, 384, 430 and desktop with simulated variants. At 384 by 740 both actions fit for the short boots listing. Seller link, guest cancel and price filter checked offline. |
+
+## Make the outfit total and each piece readable in Saved, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| Similar photos hid which price belonged to which piece and the small remove control lay over the detail button. | Give each piece a name, listed size where singular, price and separate remove button. Announce the total and put try-on ahead of renaming. | Confirmed two-piece total, save, reload and keyboard entry. The price text initially broke exact comparisons. Moving its label to ARIA restored all four saved_looks runs including swaps, missing pieces and large type. |
+
+## Explain exactly which photo leaves the device before confirmation, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| The disclosure appeared after the buttons and used the same timing for different choices. | Describe the whole photo, cutout, chat attachment and on-device measurements above the associated buttons. Keep review, cancellation, visibility and submission guards. | Local group and solo review in both engines. Cancellation caused no transfer. Pixel markers, stale tabs, interrupted sends and explicit retries passed all 22 picker cases. |
+
+## Restore keyboard focus after preview sign-in and wrap enlarged controls, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| Escape dropped Chromium focus and large text overlapped the categories on narrow WebKit. | Restore the active opener before showing the native dialog. Wrap categories and allow the filter grid to stack. | Held an access request and switched variants without reopening. Keyboard Escape returned to Save. Both engines passed 28 checks each at four widths including 200 percent text and a 320px viewport. |

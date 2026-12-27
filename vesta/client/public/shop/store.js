@@ -330,6 +330,10 @@ async function enter(button, item, issue, intent = "save", details = "") {
       : item ? "Sign in to save " + item.name + " · " + details + " on this device and build an outfit." : ordinary;
     signIn.querySelector(".primary").textContent = fitting ? "Open fitting room" : item ? "Sign in and save" : "Open stylist";
     signInIssue.hidden = true;
+    // A disabled opener loses keyboard focus during the access check.
+    // Let the native dialog return focus to this exact offer on Escape.
+    button.disabled = false;
+    button.focus({ preventScroll: true });
     access.showModal();
   } catch {
     if (checking !== request) return;

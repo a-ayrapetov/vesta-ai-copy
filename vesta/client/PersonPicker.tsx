@@ -91,6 +91,11 @@ export function PersonPicker({ mode, file, onPick, close, onSolo }: Props & {
     close();
     onPick(preview, intent);
   }
+  const photoNotice = mode === "fit" ? "The photo stays on this device for measurement."
+    : solo ? (mode === "ask" ? "Either send option sends the whole photo to Vesta now." :
+      "“Use my solo photo” sends this whole photo to Vesta now for try-on.")
+    : mode === "ask" ? "Only this preview goes to Vesta when you tap Send in chat."
+    : "“Try it on me” sends only this preview to Vesta now. The group stays here.";
   return createPortal(<dialog className="sheet narrow people" ref={dialog} aria-labelledby="pick-name" onClose={close}
     onCancel={e => { e.preventDefault(); close(); }}>
     <div className="sheet-in">
@@ -103,8 +108,9 @@ export function PersonPicker({ mode, file, onPick, close, onSolo }: Props & {
           }} />}
         <p>{mode === "ask" ? "Only one person in view? Find their outfit or use this as your own photo." :
           "Continue only if this shows just you."}</p>
-        {mode === "ask" && <button type="button" className="button main" disabled={!visible} onClick={() => accept("look")}>Find this look</button>}
-        <button type="button" className={mode === "ask" ? "button" : "button main"} disabled={!visible} onClick={() => accept("me")}>
+        <p className="photo-notice" id="photo-notice">{photoNotice}</p>
+        {mode === "ask" && <button type="button" aria-describedby="photo-notice" className="button main" disabled={!visible} onClick={() => accept("look")}>Find this look</button>}
+        <button type="button" aria-describedby="photo-notice" className={mode === "ask" ? "button" : "button main"} disabled={!visible} onClick={() => accept("me")}>
           {mode === "ask" ? "This is me" : mode === "fit" ? "Measure me" : "Try it on me"}
         </button>
         <button type="button" className="link" onClick={() => { setPicture(""); setPreview(undefined); }}>Choose someone else</button>
@@ -126,12 +132,13 @@ export function PersonPicker({ mode, file, onPick, close, onSolo }: Props & {
               disabled={reading} onClick={e => { e.stopPropagation(); void pick(i); }}>{i + 1}</button>)}
           </div>
           {solo && !reading && <>
-            <button type="button" className="button main" onClick={() => onSolo("me")}>
+            <p className="photo-notice" id="photo-notice">{photoNotice}</p>
+            <button type="button" aria-describedby="photo-notice" className="button main" onClick={() => onSolo("me")}>
               {mode === "ask" ? "Send my photo" : "Use my solo photo"}
             </button>
             {mode === "ask" && (group.people.length
-              ? <button type="button" className="button" onClick={() => onSolo("look")}>Find this look</button>
-              : <button type="button" className="button" onClick={() => onSolo()}>Send clothing only</button>)}
+              ? <button type="button" className="button" aria-describedby="photo-notice" onClick={() => onSolo("look")}>Find this look</button>
+              : <button type="button" className="button" aria-describedby="photo-notice" onClick={() => onSolo()}>Send clothing only</button>)}
             <button type="button" className="button" onClick={() => setPicking(true)}>Pick a person instead</button>
             <button type="button" className="link" onClick={close}>Cancel photo</button>
           </>}
@@ -140,8 +147,7 @@ export function PersonPicker({ mode, file, onPick, close, onSolo }: Props & {
         {problem && <p role="alert" className="problem">{problem}</p>}
         {problem && <button type="button" className="button" onClick={close}>Back to photos</button>}
       </>}
-      <p className="quiet small-print">{solo ? "Continuing sends the whole photo to Vesta." : mode === "fit" ? "Measurements happen on this device." :
-        "The group stays on this device. " + (mode === "ask" ? "Only the preview goes to Vesta when you tap Send." : "Only the preview goes to Vesta for try-on.")}</p>
+      {!preview && !solo && !problem && <p className="quiet small-print">Choose on this device. Use the close button to cancel.</p>}
     </div>
   </dialog>, document.body);
 }
