@@ -96,8 +96,8 @@ export async function removeLegacy(db: D1Database, owner: string, remove: (keys:
   // Serialize cancellation and selection with finalization. Never drop the reference
   // for an upload that can still finish after the bucket delete.
   const [, selected] = await db.batch([
-    db.prepare(`UPDATE wardrobe SET added_at = -added_at WHERE ${scope} AND name = '' AND added_at > 0`).bind(owner, id ?? null),
-    db.prepare(`SELECT photo_key FROM wardrobe WHERE ${scope} AND (name <> '' OR added_at = 0)`).bind(owner, id ?? null),
+    db.prepare(`UPDATE wardrobe SET name = '', added_at = CASE WHEN name = '' THEN -abs(added_at) ELSE 0 END WHERE ${scope}`).bind(owner, id ?? null),
+    db.prepare(`SELECT photo_key FROM wardrobe WHERE ${scope} AND name = '' AND added_at = 0`).bind(owner, id ?? null),
   ]);
   const results = selected.results as { photo_key: string }[];
   const keys = results.map((r) => r.photo_key);
@@ -179,17 +179,20 @@ export async function tidy(db: D1Database, removePhotos: (keys: string[]) => Pro
   // A shared key is ineligible if even one piece or owner is still active.
   const active = "(name <> '' AND (added_at >= ?1 OR owner IN (SELECT owner FROM chats WHERE updated_at >= ?1))) " +
     "OR (name = '' AND abs(added_at) >= ?1 + 364 * 86400000)"; // Give unfinished uploads one day.
+  // Claim expired rows atomically. A returning member must not import a card
+  // whose file may already be gone, even if the bucket response is lost.
   const { results } = await db.prepare(
-    `SELECT id, photo_key FROM wardrobe WHERE photo_key NOT IN (SELECT photo_key FROM wardrobe WHERE ${active}) ` +
-    "ORDER BY added_at, id LIMIT 1000"
+    "UPDATE wardrobe SET name = '', added_at = 0 WHERE id IN (" +
+    `SELECT id FROM wardrobe WHERE photo_key NOT IN (SELECT photo_key FROM wardrobe WHERE ${active}) ` +
+    "ORDER BY added_at, id LIMIT 1000) RETURNING id, photo_key"
   ).bind(old).all<{ id: string; photo_key: string }>();
   if (!results.length) return;
   await removePhotos([...new Set(results.map(row => row.photo_key))]);
-  // Match the original piece and key, and recheck activity after the bucket call.
+  // Acknowledge only the claimed pair. Never discard a replacement.
   await db.prepare(
-    `DELETE FROM wardrobe WHERE NOT (${active}) AND (id, photo_key) IN ` +
-    "(SELECT json_extract(value, '$.id'), json_extract(value, '$.photo_key') FROM json_each(?2))"
-  ).bind(old, JSON.stringify(results)).run();
+    "DELETE FROM wardrobe WHERE name = '' AND added_at = 0 AND (id, photo_key) IN " +
+    "(SELECT json_extract(value, '$.id'), json_extract(value, '$.photo_key') FROM json_each(?))"
+  ).bind(JSON.stringify(results)).run();
 }
 export async function recall<T>(db: D1Database, name: string): Promise<{ value: T; age: number } | null> {
   const row = await db.prepare("SELECT value, kept_at FROM kept WHERE name = ?").bind(name).first<{ value: string; kept_at: number }>();

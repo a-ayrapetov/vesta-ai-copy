@@ -17,6 +17,7 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 | Legacy files | Reserve a hidden entry before upload. Publish it only after storage confirms the write. Cancel in-flight writes and undo late uploads even if the cancellation update fails. |
 | Legacy removal | Retain the exact references through bucket failures. A second attempt can remove the files and cannot drop a later upload from the database. |
 | Nightly cleanup | Bound removal to 1,000 pieces per run, skip active references, retry overflow and timeouts, and collect abandoned uploads after a day. |
+| Interrupted deletion | Hide expired or explicitly removed legacy cards before contacting storage. A returning member cannot import a broken card while deletion is pending. |
 | Deletion feedback | Warn members when server deletion after import or local erasure is unconfirmed. Retry only on request. Visitors remain local. |
 | AI deadline | Count the time spent waiting on the cost reservation. Release a hold only for an undispatched call, keeping earlier uncertain charges and all existing caps. |
 | Isolated checks | Provide the group picker test with its own media query stub so the links filter also works by itself. |

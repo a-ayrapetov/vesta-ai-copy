@@ -40,6 +40,9 @@ test("nightly closet: keep the photo reference until removal succeeds", async ()
   await db.prepare("INSERT INTO wardrobe VALUES ('id', 'owner', 'coat', 'photo', 0)").run();
   await expect(sweep()).rejects.toThrow("bucket timeout");
   expect(await count()).toBe(1);
+  const { listCloset } = await import("../worker/data");
+  expect(await listCloset(db, "owner")).toEqual([]);
+  await db.prepare("INSERT INTO chats VALUES ('back', 'owner', '', '[]', ?)").bind(Date.now()).run();
   await sweep();
   expect(remove.mock.calls.map(([keys]) => keys)).toEqual([["photo"], ["photo"]]);
   expect(await count()).toBe(0);
@@ -63,12 +66,15 @@ test("nightly closet: protect shared active photos and recheck changes during re
     expect(keys.sort()).toEqual(["old", "other"]);
     await pending.prepare("UPDATE wardrobe SET photo_key='replacement' WHERE id='one'").run();
     await pending.prepare("INSERT INTO chats VALUES ('new', 'returning', '', '[]', ?)").bind(Date.now()).run();
+    const { listCloset } = await import("../worker/data");
+    expect(await listCloset(pending, "returning")).toEqual([]);
   });
   await db.prepare("INSERT INTO chats VALUES ('chat', 'active', '', '[]', ?)").bind(Date.now()).run();
   await db.prepare("INSERT INTO wardrobe VALUES ('one','away','coat','old',0), ('two','returning','coat','other',0), " +
     "('three','away','coat','shared',0), ('four','active','coat','shared',0), ('five','away','coat','fresh',?)").bind(Date.now()).run();
   await sweep();
-  expect(await count()).toBe(5);
+  expect(await count()).toBe(4);
+  expect(await db.prepare("SELECT photo_key FROM wardrobe WHERE id='one'").first("photo_key")).toBe("replacement");
 });
 
 test.each(["first", "fallback"])("budget guard: a slow %s reservation cannot start AI past the deadline", async attempt => {
@@ -1242,6 +1248,7 @@ test.each(["piece", "account"])("legacy %s deletion can retry a failed photo rem
     expect((await shopper.send("DELETE", url)).status).toBe(500);
   } finally { env.PHOTOS = bucket; }
   expect((await bucket.list()).objects).toHaveLength(1);
+  expect((await shopper.send("GET", "/api/closet")).data).toEqual([]);
   expect((await shopper.send("DELETE", url)).status).toBe(200);
   expect((await bucket.list()).objects).toHaveLength(0);
   expect((await shopper.send("GET", "/api/closet")).data).toEqual([]);
