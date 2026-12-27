@@ -244,7 +244,7 @@ async function storeSearch(request: Request, env: Env, url: URL): Promise<Respon
 
 const VISIT_PAGES = new Set(["/", "/fit", "/closet", "/saved"]);
 const VISIT_FILES = new Set(["/vendor/mediapipe/vision_wasm_internal.js", "/vendor/mediapipe/vision_wasm_internal.wasm",
-  "/models/pose_landmarker_full.task", "/sw.js"]);
+  "/models/pose_landmarker_full.task"]);
 const VISIT_ACTIONS = new Set(["POST /api/chat", "POST /api/search", "POST /api/similar",
   "POST /api/tryon", "POST /api/picks", "POST /api/name", "GET /api/ideas"]);
 
@@ -257,6 +257,7 @@ async function visitEntry(request: Request, env: Env, url: URL, access: Response
   const enabled = visitingEnabled(env);
   let mode = !access ? "member" : isVisit(access) ? "visitor" : "shop";
   let ticket;
+  let scope = isVisit(access) ? access.scope : undefined;
   if (url.search || request.headers.has("authorization")) throw new HttpError(400, "Use the shop to continue.");
   if (request.method === "POST") {
     if (!enabled) throw new HttpError(404, "Visitor access is closed.");
@@ -264,11 +265,11 @@ async function visitEntry(request: Request, env: Env, url: URL, access: Response
     await body(request, z.strictObject({}), 64);
     if (mode === "shop") {
       if (!(await env.LIMITER!.limit({ key: "visit:at:" + await address(request, env) })).success) throw new HttpError(429, "Wait a minute and try again.");
-      ticket = await issueVisit(env, url);
+      ({ ticket, scope } = await issueVisit(env, url));
       mode = "visitor";
     }
   } else if (request.method !== "GET") throw new HttpError(405, "Use the shop to continue.");
-  return finish(Response.json({ enabled, mode }, { headers: { "cache-control": "private, no-store", vary: "Cookie" } }), ticket);
+  return finish(Response.json({ enabled, mode, scope: request.method === "POST" ? scope : undefined }, { headers: { "cache-control": "private, no-store", vary: "Cookie" } }), ticket);
 }
 
 function isVisit(value: Response | "storefront" | LocalVisitor | undefined): value is LocalVisitor {

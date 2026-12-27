@@ -133,6 +133,16 @@ test("storefront: a fitting request never turns into a save or silently changes 
   const item = { id: "shop-123", name: "Coat", sizes: ["M"], about: "Wool", image, images: [image],
     url: "https://example.com/coat?variant=8", currency: "USD", priceCents: 8995 };
   const text = JSON.stringify({ at, action: "try", item });
+  const visitor = "a".repeat(32), other = "b".repeat(32);
+  for (const intent of ["try", "save"] as const) {
+    const local = JSON.stringify({ at, action: intent, item, scope: visitor });
+    const member = JSON.stringify({ at, action: intent, item });
+    expect(shopChoice(local, at, intent, visitor)).toEqual(item);
+    expect(shopChoice(local, at, intent, other)).toBeNull();
+    expect(shopChoice(local, at, intent)).toBeNull();
+    expect(shopChoice(member, at, intent, visitor)).toBeNull();
+    expect(shopChoice(member, at, intent)).toEqual(item);
+  }
   expect(shopChoice(text)).toBeNull();
   expect(shopChoice(text, at, "try")).toEqual(item);
   expect(shopChoice(text, at + 600_001, "try")).toBeNull();
@@ -2059,10 +2069,10 @@ type TestBrowser = Awaited<ReturnType<Awaited<ReturnType<typeof server>>["browse
 async function beginVisitor(browser: TestBrowser) {
   const opened = await browser.send("POST", startVisitor, {}, sitePost);
   expect(opened.status).toBe(200);
-  expect(opened.data).toEqual({ enabled: true, mode: "visitor" });
   const page = await browser.send("GET", "/");
   const scope = /data-vesta-visitor="([0-9a-f]{32})"/.exec(page.text)?.[1];
   expect(scope).toBeTruthy();
+  expect(opened.data).toEqual({ enabled: true, mode: "visitor", scope });
   return { ...sitePost, "x-vesta-visitor": scope! };
 }
 

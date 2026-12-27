@@ -245,14 +245,18 @@ function stopEntry() {
   checking = undefined;
 }
 function clearChoice() {
+  sessionStorage.removeItem("vesta-guest-selection");
+  sessionStorage.removeItem("vesta-guest-fitting");
   sessionStorage.removeItem("vesta-fitting");
   sessionStorage.removeItem("vesta-selection");
 }
-function carry(item, target, action) {
+function carry(item, target, action, scope) {
   try {
     clearChoice();
-    const key = action === "try" ? "vesta-fitting" : "vesta-selection";
-    sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), item, action }));
+    // A cached member app predating guest access must never pick up a guest save.
+    const prefix = scope ? "vesta-guest-" : "vesta-";
+    const key = prefix + (action === "try" ? "fitting" : "selection");
+    sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), item, action, scope }));
     return true;
   } catch {
     target.textContent = "Allow storage in this browser to take this piece with you.";
@@ -279,12 +283,16 @@ async function enter(button, item, issue, intent = "save") {
       : await fetch("/saved", { ...options, method: "HEAD" });
     if (checking !== request) return;
     if (check.ok) {
+      let scope;
       if (walkIn) {
         const status = await check.json();
         if (checking !== request) return;
-        if (!["visitor", "member"].includes(status.mode)) throw new Error();
+        if (status.mode === "visitor") {
+          if (typeof status.scope !== "string" || !/^[a-f0-9]{32}$/.test(status.scope)) throw new Error();
+          scope = status.scope;
+        } else if (status.mode !== "member") throw new Error();
       }
-      if (!item || carry(item, issue, intent)) location.assign(destination);
+      if (!item || carry(item, issue, intent, scope)) location.assign(destination);
       return;
     }
     if (check.status !== 401) throw new Error();

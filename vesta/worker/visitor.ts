@@ -83,18 +83,20 @@ export const visitingEnabled = (env: Env) => env.VISITOR_MODE === "on" && Boolea
 const VISIT_COOKIE = "__Host-vesta_visit";
 export interface LocalVisitor { scope: string }
 
+const workspaceFor = async (id: string) => (await sha256("workspace." + id)).slice(0, 32);
 async function localVisitor(request: Request, env: Env): Promise<LocalVisitor | undefined> {
   const token = cookies(request)[VISIT_COOKIE];
   if (!token || !visitingEnabled(env)) return;
   const match = /^([a-f0-9]{48})\.([a-f0-9]{64})$/.exec(token);
   if (!match || !await same(match[2], await sign(env.SESSION_SECRET!, "visit." + match[1]))) return;
-  return { scope: (await sha256("workspace." + match[1])).slice(0, 32) };
+  return { scope: await workspaceFor(match[1]) };
 }
 
 export async function issueVisit(env: Env, url: URL) {
   if (!visitingEnabled(env) || url.protocol !== "https:") throw new HttpError(403, "Use the secure Vesta site.");
   const id = hex(crypto.getRandomValues(new Uint8Array(24)));
-  return cookie(VISIT_COOKIE, id + "." + await sign(env.SESSION_SECRET!, "visit." + id), DAYS_400, url);
+  const ticket = cookie(VISIT_COOKIE, id + "." + await sign(env.SESSION_SECRET!, "visit." + id), DAYS_400, url);
+  return { ticket, scope: await workspaceFor(id) };
 }
 
 /** Only undefined grants member access. A local visitor has a smaller, explicit set of routes. */

@@ -135,7 +135,17 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
   return (
     <div className="tryon">
       <h2 id="sheet-name">{items.length > 1 ? "This look on you" : "Try it on"}</h2>
-      {!photo && <p>Choose a photo of just you or pick yourself from a group. Show at least your knees and everything above.</p>}
+      {!photo && <>
+        <ul className="fitting-items" aria-label="What you’re trying on">
+          {items.map(item => <li key={item.id}>
+            <img src={photoAt(item.image, 180)} alt="" />
+            <div><strong>{item.name}</strong>
+              <span>{item.priceCents !== undefined && money(item.priceCents)}{item.store && " · " + item.store}</span>
+            </div>
+          </li>)}
+        </ul>
+        <p>Choose a clear photo from head to knees. You’ll review it before sending.</p>
+      </>}
       {photo && !problem && (picture
         ? <img className="worn" src={picture} alt={`You wearing ${items.map((i) => i.name).join(", ")}`} />
         : <div className="dressing"><img src={photo} alt="Your photo" /><p role="status">Putting it on you. Give it a few seconds.</p></div>
@@ -171,7 +181,10 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
       </label>}
       {saved && saved !== photo && <button type="button" className="link" disabled={writing} onClick={() => void keepPhoto()}>Remove saved photo</button>}
       {storageIssue && <p role="alert" className="problem">{storageIssue}</p>}
-      <p className="quiet small-print">Your photo goes out once, to make this picture. No server keeps it.</p>
+      {items.length === 1 && <a className="seller-link" href={items[0].url} target="_blank" rel="noopener noreferrer">
+        View at {items[0].store || "the store"} ↗
+      </a>}
+      <p className="quiet small-print">Vesta uses your photo to make the preview. The store doesn’t receive it.</p>
     </div>
   );
 }

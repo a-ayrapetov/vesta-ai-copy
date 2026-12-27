@@ -1,4 +1,4 @@
-import { localKey } from "./workspace";
+import { localKey, visitorScope } from "./workspace";
 import { useEffect, useRef, useState } from "react";
 import { Link, Route, Switch, useLocation } from "wouter";
 import type { Turn } from "../shared/types";
@@ -44,19 +44,21 @@ function Vesta() {
     if (!mine.ready) return;
     let incoming, fitting;
     try {
-      fitting = sessionStorage.getItem("vesta-fitting");
-      incoming = sessionStorage.getItem("vesta-selection");
+      const prefix = visitorScope ? "vesta-guest-" : "vesta-";
+      fitting = sessionStorage.getItem(prefix + "fitting");
+      incoming = sessionStorage.getItem(prefix + "selection");
+      for (const key of ["vesta-selection", "vesta-fitting", "vesta-guest-selection", "vesta-guest-fitting"]) {
+        sessionStorage.removeItem(key);
+      }
       if (!incoming && !fitting) return;
-      sessionStorage.removeItem("vesta-selection");
-      sessionStorage.removeItem("vesta-fitting");
     } catch { return; }
     if (location.pathname !== "/saved" && location.pathname !== "/") return;
     // Older tabs only understand saves. A fitting has its own key and never writes to Saved.
     if (fitting) {
-      const piece = shopChoice(fitting, Date.now(), "try");
+      const piece = shopChoice(fitting, Date.now(), "try", visitorScope);
       if (piece) { wear([piece]); return; }
     }
-    const item = !fitting && incoming ? shopChoice(incoming) : null;
+    const item = !fitting && incoming ? shopChoice(incoming, Date.now(), "save", visitorScope) : null;
     const existing = item && mine.saved.find(s => s.id === item.id);
     if (!item) setShopNote("This selection expired or was incomplete. Choose it again in Shop.");
     else if (existing) setShopNote(existing.url === item.url
