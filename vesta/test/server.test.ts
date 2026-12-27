@@ -2339,6 +2339,10 @@ test("outfit comparison: distinguish visible changes from fabric concealing the 
 });
 
 test.each([
+  ["no ring", "gold ring", 503],
+  ["no socks", "white socks", 503],
+  ["unclear if watch", "a watch", 503],
+  ["no bracelet", "none", 200],
   ["socks", "shoes", 503],
   ["socks, no jewelry", "socks, gold necklace", 503],
   ["black socks", "black socks and a watch", 503],
@@ -2509,6 +2513,14 @@ test("catalog hands: exclude isolated hands from the dress guide, preserving the
   expect(pixel(.50)).toBeLessThan(70);
   const original = aiCalls.find(c => isEyes(c) && c.input.questions.covered2)!.input.images[0];
   expect(aiCalls.find(c => isEyes(c) && c.input.questions.same)!.input.images[2]).toEqual(original);
+});
+
+test("full outfit title with a belt still requires a real change of clothing", async () => {
+  const { browser, aiCalls } = await server({ ai: dresser({ changed: 0.1 }) });
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment("Red midi dress with belt")] }));
+  expect(res.status).toBe(503);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(2);
+  expect(res.text).toContain("clothes didn't");
 });
 
 test("shopper photo cannot change the product coverage decision", async () => {

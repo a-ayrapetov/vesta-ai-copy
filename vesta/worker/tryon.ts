@@ -181,11 +181,13 @@ const inventoryItem = z.enum([
 function compactList(input: unknown) {
   if (typeof input !== "string" || !input.trim()) return input;
   const terms = input.toLowerCase().replace(/[.!]$/, "").split(/[,;]|\band\b/).map(s => s.trim());
-  return terms.filter(s => !/^(?:none|no (?:accessories|jewel(?:le)?ry|bag|headwear|shoes))$/.test(s)).map(s => {
+  return terms.filter(s => !/^(?:none|no (?:accessories|jewel(?:le)?ry|bag|headwear|shoes|socks|ring|bracelet|necklace|watch|earrings|hat|belt|scarf|glasses))$/.test(s)).map(s => {
     if (/^(?:feet )?out of frame$/.test(s)) return "feet out of frame";
     if (s === "barefoot") return "bare feet";
-    if (/\b(?:sneakers|heels|shoes|boots|sandals|pumps|loafers|trainers)$/.test(s)) return "shoes";
-    return s.match(/\b(socks|hat|glasses|scarf|necklace|bracelet|watch|ring|earrings|bag|belt)$/)?.[1] ?? s;
+    // Never reduce a negation or uncertainty to a positive item by matching only its suffix.
+    const item = s.replace(/^(?:(?:a|an|the|black|white|gray|grey|blue|navy|red|green|tan|brown|beige|gold|silver|pink|ankle|high|leather|dress|small|thin|dark|light) ){1,4}/, "");
+    if (/^(?:sneakers|heels|shoes|boots|sandals|pumps|loafers|trainers)$/.test(item)) return "shoes";
+    return item;
   });
 }
 const inventory = z.preprocess(compactList, z.array(inventoryItem).max(16));
@@ -441,7 +443,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   // Every picture is looked at before she sees it. Measured on 2026-12-24: good ones score 0.94 and more for the same
   // person, and a woman who came back as the model from the jeans photo scored 0.30
   // With only a bag, shoes or a scarf to add, the clothes are meant to stay. "The Lynn" could be anything, so it counts as clothes
-  const dressing = visible.some((g) => !["shoes", "bag", "accessory"].includes(g.kind) && !shoes.has(g) && !hats.has(g) && !WORN_WITH.test(g.name));
+  const dressing = full || visible.some((g) => !["shoes", "bag", "accessory"].includes(g.kind) && !shoes.has(g) && !hats.has(g) && !WORN_WITH.test(g.name));
   let why = "I couldn't get a picture that really looks like you this time. Try again, or use another photo.";
   let tries = 0, made = 0, canReview = false;
   while (tries++ < 3 && made < 2) {
