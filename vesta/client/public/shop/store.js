@@ -279,6 +279,10 @@ async function enter(button, item, issue, details) {
     note.textContent = item ? `${item.name} · ${details}. Sign in to save on this device. To shop without signing in, close this and tap “View in store”.` : ordinary;
     signIn.querySelector(".primary").textContent = item ? "Sign in and save" : "Open stylist";
     signInIssue.hidden = true;
+    // A disabled opener loses keyboard focus during the access check.
+    // Let the native dialog return focus to this exact offer on Escape.
+    button.disabled = false;
+    button.focus({ preventScroll: true });
     access.showModal();
   } catch {
     if (checking !== request) return;

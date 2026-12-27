@@ -391,3 +391,9 @@ The laptop had the test kit only. Separate visitor spending limits, new storefro
 | Shopper problem | Change | Local evidence |
 |---|---|---|
 | The disclosure appeared after the buttons and used the same timing for different choices. | Describe the whole photo, cutout, chat attachment and on-device measurements above the associated buttons. Keep review, cancellation, visibility and submission guards. | Local group and solo review in both engines. Cancellation caused no transfer. Pixel markers, stale tabs, interrupted sends and explicit retries passed all 22 picker cases. |
+
+## Restore keyboard focus after preview sign-in and wrap enlarged controls, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| Escape dropped Chromium focus and large text overlapped the categories on narrow WebKit. | Restore the active opener before showing the native dialog. Wrap categories and allow the filter grid to stack. | Held an access request and switched variants without reopening. Keyboard Escape returned to Save. Both engines passed 28 checks each at four widths including 200 percent text and a 320px viewport. |
