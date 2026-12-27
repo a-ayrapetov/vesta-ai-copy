@@ -7,7 +7,7 @@
  */
 import * as z from "zod";
 import { FOR_KIDS, KIDS, priceBounds, SIZE } from "../shared/asked";
-import type { Item, Rail } from "../shared/types";
+import type { ChatRequest, Item, Rail } from "../shared/types";
 import { SHAPE_LABELS, type FitContext, type ProfileAudience } from "../shared/bodyProfile";
 import { ask, type Photo } from "./ai";
 import type { Env } from "./env";
@@ -21,6 +21,7 @@ export interface Past { ask: string; reply: string; shown: string[]; seen?: stri
 export interface Request {
   message: string;
   photo?: Photo;
+  photoIntent?: ChatRequest["photoIntent"];
   past: Past[];
   fit?: FitContext | null;
   audience?: ProfileAudience;
@@ -185,6 +186,8 @@ const dollars = (cents?: number) => (cents ? `$${(cents / 100).toFixed(cents % 1
 
 function situation(r: Request): string {
   const lines = [`Today is ${new Date().toISOString().slice(0, 10)}.`];
+  if (r.photoIntent === "look") lines.push("The selected person is an outfit reference, not the shopper. Copy the look. Describe and search for the clothes in words, not the person.");
+  if (r.photoIntent === "me") lines.push("The selected person is the shopper. Style them as requested. Only copy their existing look if asked. Search in words.");
   if (r.audience && r.audience !== "any") lines.push(`The shopper buys ${r.audience === "feminine" ? "women's" : "men's"} clothes unless they say otherwise.`);
   if (r.fit?.shape) lines.push(`Body shape: ${SHAPE_LABELS[r.fit.shape]}${r.fit.heightBand ? `, ${r.fit.heightBand} height` : ""}.`);
   if (hasFitSignal(r.fit)) lines.push("Cuts that suit them:", ...fitGuidelines(r.fit).map((g) => `- ${g}`));
@@ -212,6 +215,18 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
       maxTokens: 1200,
     });
     let plan = await planned();
+    if (r.photoIntent && plan) {
+      // Even a plan labelled "garment" can describe the selected person. Discard it
+      // before a replan, a streamed label or a store search if the check failed.
+      const about = await checking;
+      if (about?.allowed === false || (!about && plan.photo_shows === "body")) {
+        return { by: "ai", reply: DRESSED_PLEASE, rails: [] };
+      }
+      if (!about) plan = null;
+    }
+    // The explicit choice wins before the check that would otherwise replan to avoid these clothes.
+    // Keep photo_shows intact so an uncertain body photo still gets the same privacy checks.
+    if (plan && r.photoIntent === "look") plan.copy_look = true;
     // Told not to, it still does now and then. Then it hears which ones, once
     const worn = plan && r.photo && SHOWS_PERSON.has(plan.photo_shows) && !plan.copy_look ? repeats(plan, r.message) : [];
     if (plan && worn.length) plan = (await planned(`\n\nYou were about to search for ${worn.map((q) => JSON.stringify(q)).join(" and ")}. That is what they already have on. Search for an outfit in other colors and other pieces.`)) ?? plan;
@@ -222,7 +237,13 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
       }
       // Without the planner a photo can only go to the stores' picture search: never one with a person in it, or one nobody looked at
       const about = await checking;
-      const byRules = await answerByRules(about && !about.person ? r : { ...r, photo: undefined });
+      if (r.photoIntent && about?.allowed === false) return { by: "rules", reply: DRESSED_PLEASE, rails: [] };
+      const unread = "I can't read this photo right now.";
+      if (r.photoIntent && /^(?:find (?:me )?this(?: look| outfit)?|what would suit me)[?.!]?$/i.test(r.message.trim())) {
+        return { by: "rules", reply: unread + " Describe the clothes or the occasion and I'll search by your words.", rails: [] };
+      }
+      const byRules = await answerByRules(!r.photoIntent && about && !about.person ? r : { ...r, photo: undefined });
+      if (r.photoIntent) byRules.reply = unread + " I went by your words. " + byRules.reply;
       if (explicit && byRules.rails.length && !byRules.rails.some(rail => rail.items.some(item => item.owned))) {
         if (!within(byRules.rails, [], explicit)) return { by: "rules", reply: overTotal(explicit), rails: [] };
         byRules.rails = byRules.rails.filter(rail => rail.items.length);
@@ -235,9 +256,12 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
     // "Red dress" once came back with heels and a bag. Several searches for the same garment may stay
     if (plan.asks_for === "one garment" && !plan.copy_look) plan.searches = plan.searches.filter((s) => s.label.toLowerCase() === plan.searches[0].label.toLowerCase());
     // Left to itself the planner takes anyone in a good photo for a model; then nobody could try the clothes on (2026-12-25)
-    if (plan.photo_shows === "model" && !plan.copy_look) plan.photo_shows = "shopper";
-    const seen = r.photo && plan.photo_note ? (plan.photo_shows === "model" ? `a look they want, on a model who is not the shopper: ${plan.photo_note}` : plan.copy_look ? `the look they want: ${plan.photo_note}` : plan.photo_note) : undefined;
-    return { ...(r.photo && SHOWS_PERSON.has(plan.photo_shows) ? { you: true } : {}), ...(seen ? { seen } : {}), ...(await shop(env, r, plan, checking)) };
+    if (plan.photo_shows === "model" && (!plan.copy_look || r.photoIntent === "me")) plan.photo_shows = "shopper";
+    const seen = r.photo && plan.photo_note ? (r.photoIntent === "look" || plan.photo_shows === "model" ? `a look they want, on a model who is not the shopper: ${plan.photo_note}` : plan.copy_look ? `the look they want: ${plan.photo_note}` : plan.photo_note) : undefined;
+    const result = { ...(r.photo && SHOWS_PERSON.has(plan.photo_shows) ? { you: true } : {}), ...(seen ? { seen } : {}), ...(await shop(env, r, plan, checking)) };
+    // Either the planner or the final product comparison can identify a shopper. A reference never opts in to try-on.
+    if (r.photoIntent === "look") delete result.you;
+    return result;
   } catch (error) {
     if (!(error instanceof ShopError)) throw error;
     return { reply: "The stores are not answering right now, so I have nothing real to show you. Try again in a minute.", rails: [], by: "rules" };
@@ -278,7 +302,7 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promi
   const own = plan.closet.map((n) => r.closet[n - 1]).filter(Boolean);
   const closetRail: Rail[] = own.length ? [{ label: "From your closet", items: own }] : [];
   // "This, but in red" is not what the photo shows
-  const wantsSimilar = plan.looks_like_photo && !(plan.searches.length && extractColorTerms(r.message).length) && !SHOWS_PERSON.has(plan.photo_shows) && plan.photo_shows !== "model" && r.photo;
+  const wantsSimilar = !r.photoIntent && plan.looks_like_photo && !(plan.searches.length && extractColorTerms(r.message).length) && !SHOWS_PERSON.has(plan.photo_shows) && plan.photo_shows !== "model" && r.photo;
   const photo = r.photo ? { content_type: r.photo.contentType, base64: r.photo.base64 } : undefined;
   const refused = (a: Awaited<Checking>) => a?.allowed === false || (a === null && plan.photo_shows === "body");
   /** The note about the photo, with what can't be seen in it, so nobody makes that up. */
@@ -286,10 +310,11 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promi
   const NO_PHOTO: Answer = { reply: DRESSED_PLEASE, rails: [], by: "ai", seen: undefined, you: undefined };
   // Nobody could look: then nothing is said or kept about the person in it
   const unseen = (a: Awaited<Checking>) => (a === null ? { seen: undefined, you: undefined } : noted(a) !== plan.photo_note ? { seen: noted(a) } : {});
-  // The photo itself goes to the stores' search only when it is just a garment: no person in it, and somebody looked
-  const mayLeave = wantsSimilar ? await checking : undefined;
-  if (refused(mayLeave)) return NO_PHOTO;
-  const similar = wantsSimilar && mayLeave && !mayLeave.person ? r.photo : undefined;
+  // A selected person's labels and search words also come from their photo. Check before sending either.
+  const checked = wantsSimilar || r.photoIntent ? await checking : undefined;
+  if (refused(checked)) return NO_PHOTO;
+  // Only a verified garment photo with no person may go to store search.
+  const similar = wantsSimilar && checked && !checked.person ? r.photo : undefined;
   const past = r.past.slice(-6);
   if (plan.show_again && plan.show_again <= past.length && !r.photo) return { reply: plan.reply || "Here they are again.", rails: [], by: "ai", again: past.length - plan.show_again };
   if (plan.searches.length === 0 && !similar) {

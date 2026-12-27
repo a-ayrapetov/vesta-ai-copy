@@ -7,6 +7,7 @@ import { useMine } from "./Mine";
 import * as store from "./store";
 import { Icon } from "./icons";
 import { PhotoButton } from "./PhotoButton";
+import { PersonButton, PersonPicker } from "./PersonPicker";
 import { EmptyRail, Rail, useWear } from "./Rail";
 
 export type QuestionRequest = ChatRequest & { shopOnly?: true };
@@ -18,7 +19,9 @@ const list = (words: string[]) => (words.length < 2 ? words[0] : `${words.slice(
 
 /** What is typed but not sent. It outlives a look at the closet; the words also outlive the phone closing the page, the photo on purpose not. */
 const TYPED = "vesta-typed";
-let held: string | undefined;
+type Attachment = { photo: string; photoIntent?: ChatRequest["photoIntent"]; original?: File };
+type Attach = (file?: File, intent?: ChatRequest["photoIntent"]) => void;
+let held: Attachment | undefined;
 const typedBefore = () => { try { return sessionStorage.getItem(TYPED) ?? ""; } catch { return ""; } };
 const holdTyped = (text: string) => { try { text ? sessionStorage.setItem(TYPED, text) : sessionStorage.removeItem(TYPED); } catch { /* private mode: then it is not kept */ } };
 
@@ -27,17 +30,27 @@ export function Ask({ turns, questions, opening, busy, onAsk, onAgain }: AskProp
   const latest = useRef<HTMLElement>(null);
   const started = turns.length > 0 || questions.length > 0 || opening;
   const [photo, showPhoto] = useState(held);
-  const setPhoto = (next?: string) => showPhoto((held = next));
+  const setPhoto = (next?: Attachment) => showPhoto((held = next));
+  const [attaching, setAttaching] = useState(false);
+  const version = useRef(0);
+  useEffect(() => () => { version.current++; }, []);
   const [problem, setProblem] = useState("");
   const box = useRef<HTMLTextAreaElement>(null);
-  const attach = async (file?: File) => {
+  const attach: Attach = async (file, photoIntent) => {
     setProblem("");
-    if (!file) return;
+    const current = ++version.current;
+    setPhoto();
+    if (!file) { setAttaching(false); return; }
+    setAttaching(true);
     try {
-      setPhoto(await shrink(file));
-      box.current!.focus();
+      const resized = await shrink(file);
+      if (version.current !== current) return;
+      setPhoto({ photo: resized, photoIntent, original: photoIntent ? undefined : file });
+      box.current?.focus();
     } catch (e) {
-      setProblem((e as Error).message);
+      if (version.current === current) setProblem((e as Error).message);
+    } finally {
+      if (version.current === current) setAttaching(false);
     }
   };
   // A new question goes to the top of the screen; the answer grows below it
@@ -77,7 +90,7 @@ export function Ask({ turns, questions, opening, busy, onAsk, onAgain }: AskProp
           )}
         </article>
       ))}
-      <Composer busy={busy} first={!started} onAsk={onAsk} box={box} photo={photo} problem={problem} onPhoto={attach} onDrop={() => setPhoto(undefined)} />
+      <Composer busy={busy || attaching} first={!started} onAsk={onAsk} box={box} photo={photo} problem={problem} onPhoto={attach} onDrop={() => attach()} />
     </div>
   );
 }
@@ -98,7 +111,7 @@ function WearLook({ turn }: { turn: Turn }) {
   return <div className="wear-look"><button className="button main" onClick={() => wear(look)}><Icon name="photo" />See this look on me</button><p className="quiet small-print">The first of each, {money(together)} together.</p></div>;
 }
 
-function Welcome({ onAsk, onPhoto }: { onAsk: (r: ChatRequest) => void; onPhoto: (file?: File) => void }) {
+function Welcome({ onAsk, onPhoto }: { onAsk: (r: ChatRequest) => void; onPhoto: Attach }) {
   const [ideas, setIdeas] = useState<Idea[] | null>(null);
   const { ready, fit, keepFit } = useMine();
   const who = fit?.audience === "masculine" ? "masculine" : "feminine";
@@ -113,8 +126,9 @@ function Welcome({ onAsk, onPhoto }: { onAsk: (r: ChatRequest) => void; onPhoto:
     <div className="welcome">
       <div className="welcome-top">
         <h1>What are you getting dressed for?</h1>
-        <p className="lead">Add a photo of yourself and tell me your style. I'll go through real stores and bring back clothes that suit you.</p>
+        <p className="lead">Show me your style or pick someone in a group photo. I'll find similar clothes in real stores.</p>
         <PhotoButton className="button main" onFiles={([file]) => onPhoto(file)}><Icon name="photo" />Add a photo of yourself</PhotoButton>
+        <PersonButton mode="ask" onStart={() => onPhoto()} onPick={onPhoto} />
         {/* Asked here, not only in My fit: a man who never opened that page was shown women's coats */}
         <Choice legend="I shop for" value={fit?.audience} options={SHOP_FOR} onChange={(audience) => void keepFit({ ...fit, audience }).catch(() => {})} />
         <p className="quiet small-print">Vesta is an AI stylist. It looks at your photo once and doesn't keep it. Your chats, closet and numbers stay on this phone. No photo? Just type what you want.</p>
@@ -134,10 +148,13 @@ function Welcome({ onAsk, onPhoto }: { onAsk: (r: ChatRequest) => void; onPhoto:
 
 interface ComposerProps {
   busy: boolean; first: boolean; onAsk: (r: QuestionRequest) => void; box: RefObject<HTMLTextAreaElement>;
-  photo?: string; problem: string; onPhoto: (file?: File) => void; onDrop: () => void;
+  photo?: Attachment; problem: string; onPhoto: Attach; onDrop: () => void;
 }
 function Composer({ busy, first, onAsk, box, photo, problem, onPhoto, onDrop }: ComposerProps) {
   const [text, showText] = useState(typedBefore);
+  const [group, setGroup] = useState<File>();
+  const [review, setReview] = useState<Attachment>();
+  const look = photo?.photoIntent === "look";
   const setText = (next: string) => { showText(next); holdTyped(next); };
 
   useEffect(() => {
@@ -146,12 +163,17 @@ function Composer({ busy, first, onAsk, box, photo, problem, onPhoto, onDrop }: 
     el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
   }, [text]);
 
-  const submit = (shopOnly = false) => {
-    const message = text.trim() || (photo ? "What would suit me?" : "");
-    if (!message || busy || (shopOnly && photo)) return;
-    onAsk(shopOnly ? { message, shopOnly: true } : { message, photo });
+  const send = (item?: Attachment, shopOnly = false) => {
+    const message = text.trim() || (item?.photoIntent === "look" ? "Find this look" : item ? "What would suit me?" : "");
+    if (!message || busy || (shopOnly && item)) return;
+    onAsk(shopOnly ? { message, shopOnly: true } : { message, photo: item?.photo, photoIntent: item?.photoIntent });
     setText("");
     onDrop();
+  };
+  const submit = (shopOnly = false) => {
+    if (busy || review || group) return;
+    if (photo?.original) { setReview(photo); onDrop(); return; }
+    send(photo, shopOnly);
   };
 
   return (
@@ -159,21 +181,30 @@ function Composer({ busy, first, onAsk, box, photo, problem, onPhoto, onDrop }: 
       {problem && <p role="alert" className="problem">{problem}</p>}
       {photo && (
         <div className="attached">
-          <img src={photo} alt="Photo to send" />
-          <span>Now tell me your style, or where you are going.</span>
+          <img src={photo.photo} alt="Photo to send" />
+          <span>{look ? "Find this look. Tell me if you want just one piece." : photo.photoIntent === "me" ?
+            "Your photo. Tell me your style or where you are going." :
+            <button type="button" className="link" onClick={() => {
+              setGroup(photo.original);
+              onDrop();
+            }}>Group photo? Pick a person</button>}</span>
           <button type="button" className="round" aria-label="Remove photo" onClick={onDrop}><Icon name="close" /></button>
         </div>
       )}
+      {group && <PersonPicker file={group} mode="ask" close={() => setGroup(undefined)} onPick={onPhoto} />}
+      {review?.original && <PersonPicker file={review.original} mode="ask" close={() => setReview(undefined)} onPick={onPhoto}
+        onSolo={photoIntent => { send({ photo: review.photo, photoIntent }); setReview(undefined); }} />}
       <div className="composer-row">
         <PhotoButton className="round" title="Add a photo of yourself or of a garment" onFiles={([file]) => onPhoto(file)}><Icon name="photo" /><span className="unseen">Add a photo of yourself or of a garment</span></PhotoButton>
         <textarea
           ref={box} rows={1} value={text} lang={lang(text)} maxLength={2000} aria-label="What are you looking for?"
-          placeholder={photo ? "70s rock, jeans, nothing pink" : first ? "Brown Docs under $200" : "More, in black, cheaper"}
+          placeholder={look ? "Just the jacket under $100" : photo ? "70s rock, jeans, nothing pink" : first ? "Brown Docs under $200" : "More, in black, cheaper"}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }}
         />
         <button className="round go" aria-label="Send" disabled={busy || (!text.trim() && !photo)}><Icon name="send" /></button>
       </div>
+      {!photo && !first && !text && <PersonButton mode="ask" compact onStart={onDrop} onPick={onPhoto} />}
       {!photo && <button type="button" className="store-search" disabled={busy || !text.trim()} onClick={() => submit(true)}>
         <Icon name="search" />Search stores directly without AI
       </button>}

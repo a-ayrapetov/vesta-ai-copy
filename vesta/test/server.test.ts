@@ -12,6 +12,49 @@ import { isEyes, isPlan, isTryOn, KEY, offered, PHOTO, TINY, plan, RECORDED, say
 afterEach(() => vi.unstubAllGlobals());
 afterAll(stopServer);
 
+test("a missed person gets a closer scan at the tap, including the edges of a crowd", async () => {
+  const { closerView } = await import("../client/subjects");
+  expect(closerView(1200, 400, .5, .5)).toEqual({ left: 300, top: 0, width: 600, height: 400 });
+  expect(closerView(1200, 400, .99, .1)).toMatchObject({ left: 600, top: 0 });
+  expect(closerView(400, 1200, .1, .99)).toMatchObject({ left: 0, top: 600 });
+});
+
+test("choosing a friend keeps only that person, never a bystander or stray pixels", async () => {
+  const { isolate, orderedPeople, personAt } = await import("../client/subjects");
+  const w = 160, h = 120;
+  const body = (x: number) => {
+    const mask = new Uint8Array(w * h);
+    for (let y = 8; y < 112; y++) mask.fill(250, y * w + x - 17, y * w + x + 18);
+    return { x, y: 50, mask };
+  };
+  const left = body(40), right = body(120);
+  right.mask[15 * w + 10] = 255;
+  const people = orderedPeople([right, left]);
+  expect(personAt(people, w, 38, 80)).toBe(0);
+  expect(personAt(people, w, 115, 15)).toBe(1);
+  expect(personAt(people, w, 80, 10)).toBe(-1);
+  left.mask[60 * w + 105] = 165;
+  expect(personAt(people, w, 105, 60)).toBe(-1);
+  const selected = isolate(people, 1, w, h)!;
+  expect(selected.alpha[60 * w + 120]).toBe(255);
+  for (const i of [15 * w + 10, 60 * w + 105, 60 * w + 40, 50 * w + 80]) expect(selected.alpha[i]).toBe(0);
+  expect(selected.left).toBe(103);
+  expect(selected.right).toBe(137);
+});
+
+test("missing, tiny, incomplete or inseparable selections never fall back to the group", async () => {
+  const { isolate } = await import("../client/subjects");
+  const mask = new Uint8Array(120 * 160).fill(255);
+  const one = { x: 55, y: 52, mask };
+  const other = { x: 59, y: 54, mask };
+  expect(isolate([one, other], 0, 160, 120)).toBeNull();
+  expect(isolate([one], 1, 160, 120)).toBeNull();
+  expect(isolate([one, { ...other, mask: mask.slice(3) }], 0, 160, 120)).toBeNull();
+  expect(isolate([{ ...one, mask: mask.fill(0) }], 0, 160, 120)).toBeNull();
+  mask[52 * 160 + 55] = 254;
+  expect(isolate([one], 0, 160, 120)).toBeNull();
+});
+
 const allItems = (data: any) => data.rails.flatMap((r: any) => r.items);
 /** Plans one jacket search, trusts every photo, shows the first three. */
 const good = (over: { plan?: object; eyes?: (q: string, n: number) => number; picks?: number[] } = {}) => (call: AiCall) =>

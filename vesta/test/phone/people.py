@@ -1,0 +1,349 @@
+"""Offline picker exercise. Actual bundled detector. Only shopping and AI replies are fixtures."""
+from base64 import b64decode
+from io import BytesIO
+import json
+import os
+from pathlib import Path
+from urllib.parse import urlsplit
+from PIL import Image
+from playwright.sync_api import sync_playwright, expect
+
+APP = Path(__file__).resolve().parents[2]
+DIST = APP / "dist"
+ORIGIN = "https://vesta.test"
+POLICY = (APP / "worker/index.ts").read_text(encoding="utf8").split('"content-security-policy": "')[1].split('"')[0]
+ITEM = dict(store="Sample", priceCents=8900, currency="USD", sizes=["8"], image="/shop/campaign.webp",
+            images=["/shop/campaign.webp"], url="https://example.invalid", about="Example")
+RAILS = [dict(label=name, items=[dict(ITEM, id="shop-"+str(i), name=name)]) for i, name in enumerate(["Leather jacket", "Black boots"])]
+
+
+def fixture(page, count=2):
+    # One bundled campaign portrait, repeated with distinct colored markers to detect a wrong tap or leakage.
+    src = page.evaluate("""async n => {
+      const img = new Image();
+      img.src = "/shop/campaign.webp";
+      await img.decode();
+      const canvas = document.createElement("canvas");
+      canvas.width = 400 * Math.max(n, 1);
+      canvas.height = 400;
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = "#ddd";
+      ctx.fillRect(0,0,canvas.width,400);
+      for (let i = 0; i < n; i++) {
+        ctx.drawImage(img, i * 400, 0, 400, 400);
+        ctx.fillStyle = ["#0000ff", "#ff0000", "#00ff00"][i];
+        ctx.fillRect(i * 400 + 175, 163, 28, 25);
+      }
+      return canvas.toDataURL();
+    }""", count)
+    return dict(name="fixture.png", mimeType="image/png", buffer=b64decode(src.split(",")[1]))
+
+
+def check_pixels(src, color):
+    img = Image.open(BytesIO(b64decode(src.split(",")[1]))).convert("RGB")
+    assert img.width < 390 and img.height <= 440, img.size
+    assert min(img.getpixel((0, 0))) > 238
+    colors = [rgb for rgb in img.get_flattened_data()] if hasattr(img, "get_flattened_data") else list(img.getdata())
+    red = sum(r > 210 and g < 35 and b < 35 for r, g, b in colors)
+    blue = sum(b > 210 and r < 35 and g < 35 for r, g, b in colors)
+    green = sum(g > 210 and r < 35 and b < 35 for r, g, b in colors)
+    assert (red > 200 and not blue and not green) if color == "red" else (blue > 200 and not red and not green), (red, blue, green)
+    return img.size
+
+
+def exercise(browser, case="group"):
+    name = browser.browser_type.name
+    ctx = browser.new_context(viewport={"width": 384, "height": 740}, is_mobile=True, has_touch=True,
+                              service_workers="block", locale="en-GB", offline=True)
+    # The network stays offline. Simulate connectivity only for Vesta's local queue.
+    ctx.add_init_script("Object.defineProperty(navigator, 'onLine', {get: () => true})")
+    page = ctx.new_page()
+    page.set_default_timeout(15000)
+    external, problems, writes, models = [], [], [], []
+    page.on("pageerror", lambda error: problems.append(error.name))
+    def route_request(route):
+        request = route.request
+        # WebKit routes even object URLs. These resolve inside the offline page.
+        if request.url.startswith("blob:" + ORIGIN + "/"):
+            return route.continue_()
+        if not request.url.startswith(ORIGIN + "/"):
+            external.append((urlsplit(request.url).scheme, urlsplit(request.url).hostname))
+            return route.abort()
+        path = urlsplit(request.url).path
+        if path in ("/", "/fit"):
+            return route.fulfill(path=DIST / "index.html", headers={"Content-Security-Policy": POLICY})
+        if request.method == "POST":
+            writes.append((path, request.post_data_json))
+        if path == "/api/chat":
+            if case == "interrupted":
+                return route.abort()
+            # Deliberately wrong 'you' proves the browser also protects a reference.
+            reply = dict(step="done", ask=writes[-1][1]["message"], reply="Two pieces", rails=RAILS, you=True)
+            return route.fulfill(content_type="application/x-ndjson", body=json.dumps(reply)+"\n")
+        if path == "/api/tryon":
+            return route.fulfill(path=DIST / "shop/campaign.webp")
+        if path.startswith("/api/"):
+            return route.fulfill(content_type="application/json", body="null" if path == "/api/fit" else "[]")
+        if "/models/" in path:
+            models.append(path)
+        asset = DIST / path.lstrip("/")
+        if asset.is_file():
+            return route.fulfill(path=asset)
+        return route.fulfill(status=404)
+    ctx.route("**/*", route_request)
+    def shot(label):
+        if label in ("preview", "tryon"):
+            page.locator(".people .person-preview").evaluate("el => el.decode()")
+        if os.getenv("VESTA_PEOPLE_SHOTS"):
+            page.screenshot(path=str(Path(os.environ["VESTA_PEOPLE_SHOTS"]) / (name+"-"+label+".png")))
+    def button(label):
+        return page.get_by_role("button", name=label, exact=True)
+    def select(scope, payload):
+        page.locator(scope + " .pick-person input").first.set_input_files(payload)
+        page.locator(".person-frame canvas").wait_for()
+        assert page.locator(".people").evaluate("el => el.scrollWidth <= el.clientWidth")
+    def note(key):
+        return page.evaluate("""async key => {
+          const db=await new Promise((ok,no)=>{const r=indexedDB.open('vesta'); r.onsuccess=()=>ok(r.result); r.onerror=no});
+          const tx=db.transaction('notes'), request=tx.objectStore('notes').get(key);
+          await new Promise((ok,no)=>{tx.oncomplete=ok;tx.onabort=no});
+          db.close(); return request.result ?? null;
+        }""", key)
+    def saved_photo():
+        return note("me")
+    try:
+        page.goto(ORIGIN)
+        page.locator(".welcome").wait_for()
+        duo = fixture(page)
+        assert not models
+        if case == "interrupted":
+            # WebKit may abort the in-flight fetch just before it tears down a page.
+            page.locator(".composer-row input").first.set_input_files(duo)
+            page.locator(".attached").wait_for()
+            button("Send").tap()
+            button("Person 2").tap()
+            button("This is me").tap()
+            page.locator(".attached").wait_for()
+            page.locator(".composer textarea").fill("find boots from my photo")
+            button("Send").tap()
+            page.locator(".turn [role=alert]").wait_for()
+            queued = note("outbox")
+            assert queued and queued[0].get("lostPhoto") and "data:image" not in json.dumps(queued), "missing safe interruption notice"
+            page.reload()
+            expect(page.locator(".turn [role=alert]")).to_contain_text("Add your photo again")
+            assert len(writes) == 1 and not note("outbox") and not external and not problems
+            print(name, "PASS interrupted photo leaves one notice, no stored photo or replay", flush=True)
+            return
+        if case == "ordinary":
+            # Enter and the arrow both used to send the entire group without a choice.
+            for enter in (True, False):
+                page.locator(".composer-row input").first.set_input_files(duo)
+                page.locator(".attached").wait_for()
+                if enter:
+                    page.locator(".composer textarea").press("Enter")
+                else:
+                    button("Send").tap()
+                page.locator(".people, .turn").first.wait_for()
+                assert not writes and not page.locator(".turn").count(), "unreviewed group submitted"
+                page.locator(".person-frame canvas").wait_for()
+                expect(page.locator(".person-frame button")).to_have_count(2)
+                assert not button("Send my photo").count()
+                button("Cancel selection").tap()
+                expect(page.locator(".attached")).to_have_count(0)
+            page.locator(".composer-row input").first.set_input_files(duo)
+            page.locator(".attached").wait_for()
+            select(".welcome", duo)
+            button("Cancel selection").tap()
+            expect(page.locator(".attached")).to_have_count(0)
+            assert not writes and not problems and not external
+            print(name, "PASS ordinary input, Enter, Send, cancellation, zero uploads", flush=True)
+            return
+        if case in ("saved", "drop", "garment"):
+            # Mimic a previously saved selfie and a shopper who wants to change it.
+            page.evaluate("""async () => {
+              const img = new Image(); img.src='/shop/campaign.webp'; await img.decode();
+              const c=document.createElement('canvas'); c.width=400; c.height=400;
+              c.getContext('2d').drawImage(img,0,0,400,400);
+              const db=await new Promise((ok,no)=>{const r=indexedDB.open('vesta'); r.onsuccess=()=>ok(r.result);r.onerror=no});
+              const tx=db.transaction('notes','readwrite');
+              tx.objectStore('notes').put(c.toDataURL('image/jpeg'),'me');
+              await new Promise((ok,no)=>{tx.oncomplete=ok;tx.onabort=no}); db.close();
+            }""")
+        if case in ("garment", "garment_empty"):
+            # The fixture's incorrect you=True must never override a deliberate clothing-only choice.
+            before = saved_photo()
+            assert bool(before) == (case == "garment")
+            page.locator(".composer-row input").first.set_input_files(fixture(page, 0))
+            page.locator(".attached").wait_for()
+            page.locator(".composer textarea").fill("black leather jacket")
+            button("Send").tap()
+            button("Send clothing only").tap()
+            button("See this look on me").tap()
+            page.locator(".tryon").wait_for()
+            assert [path for path, _ in writes] == ["/api/chat"]
+            request = writes[0][1]
+            assert request.get("photo") and request["photo"] != before and not request.get("photoIntent")
+            if before:
+                button("Review last photo").wait_for()
+            previous = page.locator(".tryon .last-photo img")
+            stored = saved_photo() == before
+            session = (previous.get_attribute("src") if previous.count() else None) == before
+            assert stored and session, ("clothing changed my photo", "stored intact", stored, "session intact", session)
+            assert not problems and not external
+            print(name, "PASS", case, "clothing search preserved the stored and current photo", flush=True)
+            return
+        if case in ("saved", "drop"):
+            page.locator(".composer textarea").fill("boots")
+            button("Send").tap()
+            button("See this look on me").tap()
+            page.locator(".last-photo, .dressing, .worn").first.wait_for()
+            assert len(writes) == 1 and not page.locator(".dressing,.worn").count(), "remembered photo silently sent"
+            shot("reuse")
+            button("Review last photo").tap()
+            button("Use my solo photo").wait_for()
+            shot("solo")
+            assert len(writes) == 1
+            if case == "drop":
+                button("Use my solo photo").tap()
+                page.locator(".worn").wait_for()
+                keep = page.locator(".tryon .keep input")
+                expect(keep).to_be_checked()
+                before = saved_photo()
+                assert before and before == writes[-1][1]["photo"]
+                # Abort the real deletion transaction once, after it has issued its request.
+                page.evaluate("""() => {
+                  const proto=IDBObjectStore.prototype, remove=proto.delete;
+                  proto.delete=function(key) {
+                    const request=remove.call(this,key);
+                    if (this.name==='notes' && key==='me') {
+                      proto.delete=remove;
+                      this.transaction.addEventListener('abort',()=>{document.documentElement.dataset.deleteAborted='yes'});
+                      this.transaction.abort();
+                    }
+                    return request;
+                  };
+                }""")
+                keep.tap()
+                expect(page.locator("html")).to_have_attribute("data-delete-aborted", "yes")
+                assert saved_photo() == before
+                alert = page.locator(".tryon [role=alert]")
+                expect(keep).to_be_checked()
+                expect(alert).to_be_visible()
+                assert any(word in alert.inner_text().lower() for word in ("remove", "still saved"))
+                keep.tap()
+                expect(keep).not_to_be_checked()
+                expect(alert).to_be_hidden()
+                assert saved_photo() is None
+                page.locator("dialog[open] .sheet-close").first.tap()
+                button("See this look on me").tap()
+                page.locator(".tryon").wait_for()
+                assert not page.locator(".tryon .last-photo").count(), "deleted photo remained in session"
+                page.reload()
+                page.locator(".composer textarea").wait_for()
+                assert saved_photo() is None
+                assert [path for path, _ in writes] == ["/api/chat", "/api/tryon"]
+                assert not problems and not external
+                print(name, "PASS interrupted photo removal, warning, explicit retry and reload", flush=True)
+                return
+            button("Cancel photo").tap()
+            select(".tryon", duo)
+            button("Person 1").tap()
+            button("Try it on me").tap()
+            page.locator(".worn").wait_for()
+            assert [w[0] for w in writes] == ["/api/chat", "/api/tryon"]
+            check_pixels(writes[-1][1]["photo"], "blue")
+            assert not problems and not external
+            print(name, "PASS prior photo waits, only the newly confirmed person sent", flush=True)
+            return
+        shot("ask")
+        select(".welcome", duo)
+        shot("choose")
+        expect(page.locator(".person-frame button")).to_have_count(2)
+        button("Person 1").tap()
+        page.locator(".person-preview").wait_for()
+        button("Choose someone else").tap()
+        button("Person 2").tap()
+        page.locator(".person-preview").wait_for()
+        shot("preview")
+        button("Find this look").tap()
+        photo = page.locator(".attached img")
+        photo.wait_for()
+        right = check_pixels(photo.get_attribute("src"), "red")
+        assert not writes
+        button("Send").tap()
+        button("See this look on me").wait_for()
+        assert [w[0] for w in writes] == ["/api/chat"]
+        assert writes[0][1]["message"] == "Find this look" and writes[0][1]["photoIntent"] == "look"
+        check_pixels(writes[0][1]["photo"], "red")
+        button("See this look on me").tap()
+        page.locator(".tryon input[type=file]").first.set_input_files(duo)
+        expect(page.locator(".person-frame button")).to_have_count(2)
+        assert not button("Use my solo photo").count()
+        assert len(writes) == 1, "The solo picker must wait for confirmation"
+        button("Cancel selection").tap()
+        select(".tryon", duo)
+        button("Person 1").tap()
+        page.locator(".person-preview").wait_for()
+        shot("tryon")
+        assert len(writes) == 1
+        button("Try it on me").tap()
+        page.locator(".worn").wait_for()
+        assert [w[0] for w in writes] == ["/api/chat", "/api/tryon"]
+        left = check_pixels(writes[1][1]["photo"], "blue")
+        print(name, "reference and fitting OK, selected dimensions", right, left, flush=True)
+
+        page.goto(ORIGIN + "/fit")
+        page.locator("#height").fill("175")
+        select(".from-photo", duo)
+        button("Person 2").tap()
+        button("Measure me").tap()
+        # The campaign portrait ends above the knees. Measurement must still require a full body.
+        expect(page.locator(".problem").first).to_contain_text("head to feet")
+        print(name, "measurement held:", page.locator(".problem").first.inner_text()[:105], flush=True)
+        assert len(writes) == 2
+        page.goto(ORIGIN)
+        page.locator(".composer textarea").wait_for()
+        page.locator(".composer-row input").first.set_input_files(duo)
+        button("Group photo? Pick a person").tap()
+        button("Person 2").tap()
+        button("Cancel selection").tap()
+        expect(page.locator(".people")).to_have_count(0)
+        assert not page.locator(".attached").count(), "Original group could be sent after cancel"
+        assert len(writes) == 2
+        page.goto(ORIGIN)
+        page.locator(".composer-row input").first.set_input_files(fixture(page, 3))
+        button("Group photo? Pick a person").tap()
+        canvas = page.locator(".person-frame canvas")
+        canvas.wait_for()
+        shot("wide")
+        rect = canvas.bounding_box()
+        canvas.tap(position={"x": rect["width"]*.5, "y": rect["height"]*.53})
+        button("This is me").tap()
+        photo.wait_for()
+        check_pixels(photo.get_attribute("src"), "red")
+        button("Remove photo").tap()
+        page.locator(".composer-row input").first.set_input_files(fixture(page, 0))
+        button("Group photo? Pick a person").tap()
+        canvas.tap()
+        page.locator(".people [role=alert]").wait_for()
+        assert not page.locator(".person-preview").count()
+        button("Cancel selection").tap()
+        assert not problems and not external and len(writes) == 2 and models, (problems, external, len(writes))
+        print(name, "PASS, group tap, reselect, reference, try-on, fit, cancel, wide tap, blank. Two mocked posts. No external requests.", flush=True)
+    except Exception:
+        shot("failure")
+        print(name, "failure", problems, external, "writes", len(writes), page.locator("body").inner_text()[-400:])
+        raise
+    finally:
+        ctx.close()
+
+
+if __name__ == "__main__":
+    with sync_playwright() as api:
+        for engine in (api.chromium, api.webkit):
+            browser = engine.launch()
+            try:
+                for case in ("group", "ordinary", "saved", "drop", "garment", "garment_empty", "interrupted"):
+                    exercise(browser, case)
+            finally:
+                browser.close()

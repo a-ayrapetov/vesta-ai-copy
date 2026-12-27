@@ -39,6 +39,8 @@ export interface ChatRequest {
   chatId?: string;
   /** A photo of the shopper or of a garment, as a data URL. */
   photo?: string;
+  /** A selected person is either a clothing reference or the shopper. Neither photo goes to a store. */
+  photoIntent?: "look" | "me";
   /** Ask about a piece in the wardrobe. */
   wardrobeId?: string;
 }

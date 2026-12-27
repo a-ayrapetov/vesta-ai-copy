@@ -15,6 +15,20 @@ Owner: Arkadiy Ayrapetov. No coding background. He directs, the AI does the work
 
 If the head of `vesta-cloud` is not the commit you were told, another session wrote in between: read its commits first.
 
+## Private fitting room, phase one, 2026-12-27 UTC
+
+Ask, Try on and My fit share a local person picker. Open **Pick a person in a photo** or **Pick me from a group**. Tap a number or tap an unmarked outfit to scan that area again. Check the cutout. In Ask, **Find this look** attaches an outfit reference and **This is me** attaches a shopper. Then press **Send**. In Try on, **Try it on me** sends the reviewed cutout. In My fit, **Measure me** uses the cutout locally. No new public route, key, storage service or package.
+
+The existing [MediaPipe pose model](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker/web_js) loads on demand. It looks for up to six people. The picker drops shared and disconnected pixels and checks the result again. If separation fails, reselect or use a clearer photo. On an ordinary attachment or a remembered try-on photo, multiple detections force selection. A solo confirmation sends the whole resized image. People can be missed, especially at a distance. Check the preview and choose **Pick a person instead** whenever anyone else appears. A photo of just a garment can still use the existing verified product search.
+
+Keep the original group out of the picker output, local queue and storage. Keep `photoIntent` with the chosen cutout. Never use a reference as the remembered shopper or forward a selected person to a store. If the photo check is unavailable, discard the photo plan before labels or catalog requests. Store searches can still use explicit words. Never auto-submit a remembered photo when opening Try on.
+
+Only an explicit shopper choice may supply a session selfie. A model flag alone cannot turn a garment or outfit reference into one. Long-term storage requires choosing to keep that exact photo. Replacing the stored copy is a separate choice. The shopper can remove it before requesting another preview. A failed write or removal keeps the prior checkbox state and reports the error. Clearing the saved photo also clears the matching session shortcut. Existing chat images in an open tab have a separate lifetime.
+
+The existing [Clef 2](https://developers.cloudflare.com/workers-ai/models/clef-2/) comparison now sees each eligible product photo alongside the input and proposed result. Require one adult on both sides, a matching face, a score of at least 0.85 for every visible requested product and at least 0.90 for other visible clothing when preservation applies. Keep the coverage, proportions, framing, hands and retry checks. Extra reference images can increase input tokens. Keep the same spending limits and give the laid-out items when the preview cannot pass.
+
+Run the normal checks, build and run `python -B test/phone/people.py` with Playwright, Pillow, Chromium and WebKit. Set `VESTA_PEOPLE_SHOTS` to an existing local folder to inspect screenshots. Both engines at 384 by 740 ran the local model, checked color markers in intercepted requests and blocked uploads on cancellation. Separate offline trials isolated three people in a spaced portrait and declined both people in an overlapping pair. Some edges and accessories were clipped. The 466 automated tests include simulated model replies, no live generation. Next, with permission and a consenting adult, check visual identity, item details, unrelated clothes and false refusals on real phones. Keep live inference off during automated testing.
+
 ## Shopping and browser storage review, 2026-12-27 UTC
 
 Use `/shop` as the stable public website, including when already signed in. Keep the private destinations, paid models and photos behind the existing sign-in. The Android wrapper and the desktop shortcut open the hosted app. No new installation is needed for a site update.

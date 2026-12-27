@@ -21,7 +21,7 @@ function getLandmarker() {
         {
           baseOptions: { modelAssetPath: '/models/pose_landmarker_full.task', delegate: 'CPU' },
           runningMode: 'IMAGE',
-          numPoses: 2,
+          numPoses: 6,
           outputSegmentationMasks: true,
         },
       ),
@@ -31,6 +31,18 @@ function getLandmarker() {
       throw error;
     });
   return landmarker;
+}
+
+/** One engine for the group picker and the separate measurement pass. Always release the WASM masks. */
+export async function readPoses<T>(canvas: HTMLCanvasElement, read: (result: import('@mediapipe/tasks-vision').PoseLandmarkerResult) => T) {
+  let result;
+  try {
+    result = (await getLandmarker()).detect(canvas);
+  } catch (error) {
+    landmarker = null;
+    throw error;
+  }
+  try { return read(result); } finally { result.close(); }
 }
 
 export async function measureBodyPhoto(file: File, heightCm: number, audience: ProfileAudience): Promise<PhotoMeasurements> {
@@ -44,14 +56,7 @@ export async function measureBodyPhoto(file: File, heightCm: number, audience: P
   canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close();
 
-  let result;
-  try {
-    result = (await getLandmarker()).detect(canvas);
-  } catch (error) {
-    landmarker = null; // a crashed engine cannot be reused; the next photo gets a fresh one
-    throw error;
-  }
-  try {
+  return readPoses(canvas, result => {
     if (result.landmarks.length === 0) throw new PhotoMeasureError('I could not find a person in this photo.');
     if (result.landmarks.length > 1) throw new PhotoMeasureError('There is more than one person in this photo. Use one with only you in it.');
     const mask = result.segmentationMasks![0];
@@ -60,7 +65,5 @@ export async function measureBodyPhoto(file: File, heightCm: number, audience: P
       heightCm,
       audience,
     );
-  } finally {
-    result.close();
-  }
+  });
 }

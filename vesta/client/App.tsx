@@ -27,7 +27,7 @@ const kept = () => { try { return sessionStorage.getItem(KEPT) ?? undefined; } c
 const keep = (id?: string) => { try { id ? sessionStorage.setItem(KEPT, id) : sessionStorage.removeItem(KEPT); } catch { /* private mode: then it is not kept */ } };
 
 /** A question on its way: being answered, waiting for a connection, or not answered. More than one can wait, also in different chats. */
-interface Question extends Sent { chatId: string; at: number; tries: number; unsent?: boolean }
+interface Question extends Sent { chatId: string; at: number; tries: number; unsent?: boolean; interruptedPhoto?: boolean }
 const OUTBOX = "outbox", TRIES = 5, STALE_MS = 12 * 3600_000;
 const WAITING = "No connection. I'll send this by itself as soon as you're back.";
 
@@ -77,7 +77,10 @@ function Vesta() {
     setQuestions(list);
     // A phone closes apps as it likes. What waits is kept with its photo until it is sent; what is being answered without
     // An older app would replay everything in this outbox as a paid stylist question.
-    const outbox = list.filter((q) => !q.request.shopOnly && q.state !== "failed").map((q) => (q.state === "waiting" || !q.request.photo ? q : { ...q, request: { ...q.request, photo: undefined }, lostPhoto: true }));
+    // A reload can cancel fetch before unloading the old page. Keep one notice in
+    // that case too. Restoring it consumes the notice and never retries the upload.
+    const outbox = list.filter(q => !q.request.shopOnly && (q.state !== "failed" || (q.interruptedPhoto && q.request.photo)))
+      .map(q => q.state === "waiting" || !q.request.photo ? q : { ...q, request: { ...q.request, photo: undefined }, lostPhoto: true });
     void (outbox.length ? store.put("notes", OUTBOX, outbox) : store.drop("notes", OUTBOX)).catch(() => {});
   };
   const set = (id: string, part: Partial<Question>) => change((all) => all.map((q) => (q.id === id ? { ...q, ...part } : q)));
@@ -89,7 +92,7 @@ function Vesta() {
       set(id, { state: "waiting", message: WAITING, tries, unsent: tries === 0 });
       return false;
     }
-    set(id, { state: "asking", labels: undefined, message: undefined, tries, unsent: false });
+    set(id, { state: "asking", labels: undefined, message: undefined, tries, unsent: false, interruptedPhoto: false });
     const before = now.current.mine.turnsOf(chatId);
     try {
       if (unsent && !await store.claimQueued(id, STALE_MS)) {
@@ -105,7 +108,8 @@ function Vesta() {
       const answered: Turn = again === undefined ? turn : { ...turn, rails: before[before.length - 1 - again]?.rails ?? [] };
       if (request.photo) photos.current.set(answered, request.photo);
       now.current.mine.addTurn(chatId, request.message.slice(0, 80), answered);
-      if (done.you && request.photo) rememberMe(request.photo);
+      // A model can mistake a garment or a reference for the shopper. Trust the explicit choice.
+      if (done.you && request.photo && request.photoIntent === "me") rememberMe(request.photo);
       change((all) => all.filter((q) => q.id !== id));
       return true;
     } catch (e) {
@@ -115,7 +119,7 @@ function Vesta() {
         return false;
       }
       if (offline && (request.photo || request.wardrobeId)) {
-        set(id, { state: "failed", message: "The reply was interrupted. Your photo won't be sent again unless you ask." });
+        set(id, { state: "failed", interruptedPhoto: !!request.photo, message: "The reply was interrupted. Your photo won't be sent again unless you ask." });
         return true;
       }
       const enough = offline && tries + 1 >= TRIES;

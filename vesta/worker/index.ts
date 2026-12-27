@@ -85,6 +85,7 @@ const chatSchema = z.object({
   message: z.string().trim().min(1, "say what you are looking for").max(20_000).transform((s) => s.slice(0, 2000)),
   chatId: z.string().max(64).optional(),
   photo: z.string().max(MAX_BODY).optional(),
+  photoIntent: z.enum(["look", "me"]).optional(),
   wardrobeId: z.string().max(64).optional(),
   /** What the phone keeps and Vesta needs for this one question. With it the server reads and writes nothing about the visitor. */
   mine: z.object({
@@ -120,6 +121,7 @@ async function throttle(request: Request, env: Env, what: string, owner: string,
 
 async function chat(request: Request, env: Env, owner: string, ctx: ExecutionContext): Promise<Response> {
   const input = await body(request, chatSchema);
+  if (input.photoIntent && !input.photo) throw new HttpError(400, "Attach the selected photo again.");
   if (input.retryWithoutAI && (input.photo || input.wardrobeId)) throw new HttpError(400, "Send your photo again when you're ready.");
   await throttle(request, env, "chat", owner, "That's a lot of messages at once. Give me a minute.");
 
@@ -141,7 +143,7 @@ async function chat(request: Request, env: Env, owner: string, ctx: ExecutionCon
   const run = async (onPlan?: (labels: string[]) => void) => {
     // The original reply may have been lost after inference. A background retry never starts another model.
     const { reply, rails, by, seen, you, again } = await answer(input.retryWithoutAI ? { ...env, AI: undefined } : env, {
-      message: input.message, photo, past: mine ? mine.past : pastFrom(before, input.history), fit, audience, closet, onPlan,
+      message: input.message, photo, photoIntent: input.photoIntent, past: mine ? mine.past : pastFrom(before, input.history), fit, audience, closet, onPlan,
       used: new Set(mine ? mine.used : before.flatMap((t) => t.rails.flatMap((r) => r.items.filter((i) => !i.owned).map((i) => i.id)))),
     });
     const turn: Turn = { ask: input.message, reply, rails, ...(seen ? { seen } : {}), ...(you ? { you } : {}), ...(again === undefined ? {} : { again }) };

@@ -299,6 +299,18 @@ The first Android 15 run opened the app twice without crashing. Chrome exposed a
 | A slow sign-in response could replace a newer product selection. Back could leave the site. | Cancel stale attempts and restore same-tab searches and filters from memory. | Twelve browser cases including offline Back and Forward, interrupted requests and rapid selection. |
 | Common budget phrases lost price limits, cents or the lower end of a range. A photo lookup could skip the cap. | Share price parsing, keep age and measurements separate, and prioritize explicit shopper bounds over conflicting model suggestions. | Free catalog, simulated stylist and rules tests plus follow-up colors and garment photo queries. |
 
+## Private fitting room, phase one, 2026-12-27 UTC
+
+| What went wrong | Change | Evidence |
+|---|---|---|
+| Group shots gave the stylist no reliable subject. | Pick and review one outline on the device. Tap an unmarked outfit for a closer scan or reject an unclear cutout. Keep references separate from the shopper. | Two browser engines, distinct pixel markers, three-person wide tap, reselect, blank and incomplete measurement. |
+| Enter or Send could submit an ordinary group attachment. Changing the selection and cancelling could leave it attached. Opening Try on could send an old photo. | Clear prior attachments, scan ordinary uploads, require review and keep saved photos idle until confirmed. | Reproduced both unwanted submissions. Rechecked ordinary Send, Enter, cancellation, saved photo replacement and interrupted chat recovery offline. |
+| An inconclusive photo check could still produce a label and store queries based on the picture. | Discard that plan before displaying or using it. Keep explicit words available for a search. | The original test observed two store requests. Selected-photo tests now cover no labels or picture searches on this path. |
+| An interrupted removal could leave a selfie on the device while its checkbox was off. A clothing-only search misidentified as the shopper could overwrite the selfie. | Wait for the storage transaction, report failures and allow a retry. Remember only an explicitly identified shopper in this tab. Require a separate choice to keep or replace a particular photo. | Abort a real browser deletion, retry and reload. Simulate a wrong shopper flag with and without an existing saved photo. |
+| A WebKit check tried to evaluate a string blocked by the site's security policy. Another check read the loading text before the restored chat appeared. | Use browser locators and wait for the restored question. Keep the security policy intact. | Verify the interrupted photo requires a new choice and makes no second upload. |
+| A cancelled network request just before reload could erase the notice that a photo question was interrupted. | Keep the question text and notice for one reopen, without the image. The shopper must attach the photo again. | Abort the chat request, check local storage, reload, check the notice and count uploads. |
+| A changed outfit could pass even when the chosen shorts were absent. | Compare each original product again, require the same adult and unchanged unrelated clothes, reject invalid results and keep new face and age scores out of diagnostics. | Wrong shorts previously returned an image. Simulated mismatches now stop after at most two attempts. Real image quality and false refusals still need a separate trial. |
+
 ## Open
 
 | What | Matters when |
