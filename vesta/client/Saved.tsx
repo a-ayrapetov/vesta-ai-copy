@@ -10,8 +10,6 @@ import { useMine } from "./Mine";
 import * as store from "./store";
 import "./Saved.css";
 
-interface Look { id: string; name: string; pieces: string[] }
-const LOOKS = "saved-looks";
 // A different offer for the same product must never silently replace a chosen variant.
 const offer = (item: Item) => JSON.stringify([item.id, item.url]);
 const price = (items: Item[]) => items.every(item => item.priceCents !== undefined && (!item.currency || item.currency === "USD"))
@@ -21,7 +19,7 @@ export function Saved({ message, savingOffer }: { message?: string; savingOffer?
   const { ready, saved, problem, temporary } = useMine();
   const open = useOpenItem(), wear = useWear();
   const builder = useRef<HTMLElement>(null);
-  const [looks, setLooks] = useState<Look[]>();
+  const [looks, setLooks] = useState<store.Look[]>();
   const [active, setActive] = useState("");
   const [name, setName] = useState("");
   const [keys, setKeys] = useState<string[]>([]);
@@ -29,7 +27,7 @@ export function Saved({ message, savingOffer }: { message?: string; savingOffer?
   const [busy, setBusy] = useState(false);
   const [removing, setRemoving] = useState(false);
   useEffect(() => {
-    void store.get<Look[]>("notes", LOOKS).then(list => setLooks(list ?? []), (e: Error) => setNotice(e.message));
+    void store.get<store.Look[]>("notes", store.LOOKS).then(list => setLooks(list ?? []), (e: Error) => setNotice(e.message));
   }, []);
   const available = new Map(saved.map(item => [offer(item), item]));
   const chosen = keys.flatMap(key => available.get(key) ?? []);
@@ -42,7 +40,7 @@ export function Saved({ message, savingOffer }: { message?: string; savingOffer?
     setRemoving(false);
     setKeys(selected.includes(key) ? selected.filter(id => id !== key) : [...selected, key]);
   };
-  const edit = (look?: Look) => {
+  const edit = (look?: store.Look) => {
     setActive(look?.id ?? "");
     setKeys(look?.pieces ?? []);
     setName(look?.name ?? "");
@@ -53,12 +51,17 @@ export function Saved({ message, savingOffer }: { message?: string; savingOffer?
     if (busy || !looks || (!remove && (!chosen.length || !name.trim()))) return;
     setBusy(true);
     try {
-      const list = await store.get<Look[]>("notes", LOOKS) ?? [];
-      const rest = list.filter(look => look.id !== active);
+      const previous = looks.find(look => look.id === active);
       const entry = { id: active || crypto.randomUUID(), name: name.trim(), pieces: selected };
-      const next = remove ? rest : [entry, ...rest];
-      await store.put("notes", LOOKS, next);
-      setLooks(next);
+      const result = await store.writeLook(previous, remove ? undefined : entry);
+      setLooks(result.looks);
+      if (!result.changed) {
+        const latest = result.looks.find(look => look.id === active);
+        edit(latest);
+        setNotice(latest ? "This look changed in another tab. Review the latest version before editing it." :
+          "This look was removed in another tab. Your changes weren't saved.");
+        return;
+      }
       edit(remove ? undefined : entry);
       setNotice(temporary ? (remove ? "Look removed from this tab." : "Look kept in this tab until you reload or close it.")
         : remove ? "Look removed. Your pieces are still saved." : active ? "Look updated." : "Look saved on this device.");

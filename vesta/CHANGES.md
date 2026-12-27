@@ -3,6 +3,25 @@
 Anisa's original is untouched: `AnisaAl/vesta-ai-copy`, and the `main` branch here. Everything below is on
 branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git log -- vesta`.
 
+## 2026-12-27 | Architecture review and offline fault tests
+
+| Area | Change and evidence |
+|---|---|
+| Direct search | Match the requested size to its available price and seller. A request for size 9 no longer returns the cheaper size 8. |
+| Shopping limits | Keep the size separate from a following maximum or minimum. A $149 size 9 fails a $100 ceiling on both catalog paths. |
+| Product photos | Keep the selected offer’s views and unassigned product photos. Exclude pictures belonging only to a different size, including sold out and over budget variants. |
+| Save from the stylist | Use the product ID and offer link for Saved state. Commit before showing success and protect a different saved size from stale additions and removals. |
+| Named outfits | Compare the outfit being edited in the same transaction as the update. A tab can no longer overwrite a newer edit or restore an outfit after deletion. |
+| Chat | Route waiting questions through the ordered queue on reconnect and manual retry. Preserve an explicit retry after an error. |
+| Fit | Merge an Ask preference change into the stored profile so an older tab keeps measurements saved elsewhere. |
+| Legacy files | Reserve a hidden entry before upload. Publish it only after storage confirms the write. Cancel in-flight writes and undo late uploads even if the cancellation update fails. |
+| Legacy removal | Retain the exact references through bucket failures. A second attempt can remove the files and cannot drop a later upload from the database. |
+| Nightly cleanup | Bound removal to 1,000 pieces per run, skip active references, retry overflow and timeouts, and collect abandoned uploads after a day. |
+| Deletion feedback | Warn members when server deletion after import or local erasure is unconfirmed. Retry only on request. Visitors remain local. |
+| AI deadline | Count the time spent waiting on the cost reservation. Release a hold only for an undispatched call, keeping earlier uncertain charges and all existing caps. |
+| Isolated checks | Provide the group picker test with its own media query stub so the links filter also works by itself. |
+| Architecture | [Map the shipped application](ARCHITECTURE.md), its storage boundaries, failure behavior, mobile packages and offline checks. |
+
 ## 2026-12-27 | First tap on a slow connection
 
 | Area | Change |

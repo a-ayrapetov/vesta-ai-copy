@@ -53,15 +53,20 @@ function priceTokens(message: string, currencyAllowance: number) {
     const end = m.index + m[0].length;
     const after = message.slice(end, end + 24).trimStart();
     const currency = m[1] ?? m[3];
-    const upper = (UP_TO.test(before) && !/\bno less than$/i.test(before)) || /^(?:or less|max(?:imum)?|at most)\b/i.test(after);
-    const lower = (!upper && AT_LEAST.test(before)) || /^(?:or more|min(?:imum)?|at least)\b/i.test(after);
+    // In "size 8 or 9 max $100" the qualifier belongs to the next number, unlike "$100 max".
+    const next = numbers[i + 1];
+    const between = next ? message.slice(end, next.index).trim() : "";
+    const suffix = /^(?:max(?:imum)?|min(?:imum)?|at most|at least)\s*:?$/i.test(between) ? "" : after;
+    const upper = (UP_TO.test(before) && !/\bno less than$/i.test(before)) || /^(?:or less|max(?:imum)?|at most)\b/i.test(suffix);
+    const lower = (!upper && AT_LEAST.test(before)) || /^(?:or more|min(?:imum)?|at least)\b/i.test(suffix);
     // A size, age, height or model name is not a dollar amount. Require a currency for bare ranges.
     if (!currency) {
       if (AGE.test(before) || /\bair\s+max$/i.test(before) || UNIT.test(after) || /\p{L}/u.test(message[end] ?? "")) continue;
+      if (/\b(?:sizes?|eu|us|uk)\s*[:#]?$/i.test(before)) continue;
       if (!upper && !lower) {
         // A dash can separate a size from the budget, even when one side has a currency sign.
-        if (/\b(?:sizes?|eu|us|uk)\s*:?$/i.test(before) || /^(?:wide|narrow|long|short|regular|tall|petite|[lrsw])\b/i.test(after)) continue;
-        const prev = numbers[i - 1], next = numbers[i + 1];
+        if (/^(?:wide|narrow|long|short|regular|tall|petite|[lrsw])\b/i.test(after)) continue;
+        const prev = numbers[i - 1];
         const to = next && (next[1] || next[3]) && joinsPrices(message, m.index, end, next.index);
         const from = prev && (prev[1] || prev[3]) && joinsPrices(message, prev.index, prev.index + prev[0].length, m.index);
         if (!to && !from) continue;

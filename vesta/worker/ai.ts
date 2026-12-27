@@ -56,7 +56,13 @@ export async function ask<T>(env: Env, q: Question<T>): Promise<T | null> {
     try {
       const settle = await reserveAI(env.DB, limit, maximum, env.visitLimits);
       if (!settle) continue;
-      const { raw, cost } = await run(env, id, model, q, deadline - started);
+      const remaining = deadline - Date.now();
+      if (remaining <= 0) {
+        // No provider call was made for this reservation. Leave earlier uncertain charges alone.
+        await settle(0).catch(() => console.error(`${id} could not confirm the AI refund`));
+        return null;
+      }
+      const { raw, cost } = await run(env, id, model, q, remaining);
       let held = maximum;
       if (cost !== null) {
         try {

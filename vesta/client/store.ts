@@ -1,4 +1,5 @@
 import { localKey, visitorScope } from "./workspace";
+import type { BodyProfileInput, ProfileAudience } from "../shared/bodyProfile";
 /** The phone's own storage (IndexedDB). Everything a person has in Vesta lives here and nowhere else. */
 export type Shelf = "chats" | "saved" | "closet" | "notes";
 const SHELVES: Shelf[] = ["chats", "saved", "closet", "notes"];
@@ -77,6 +78,21 @@ export const get = <T,>(shelf: Shelf, key: string) => run<T | undefined>(shelf, 
 export const put = (shelf: Shelf, key: string, value: unknown, durability: IDBTransactionDurability = "relaxed") =>
   run<void>(shelf, "readwrite", (s) => s.put(value, key), (m) => void m.set(key, value), durability);
 export const drop = (shelf: Shelf, key: string) => run<void>(shelf, "readwrite", (s) => s.delete(key), (m) => void m.delete(key));
+
+/** Ask edits just this preference. Another tab may have saved measurements since Ask opened. */
+export async function saveAudience(audience: ProfileAudience) {
+  const update = (fit?: BodyProfileInput) => ({ ...fit, audience });
+  const previous = await run<BodyProfileInput | undefined>("notes", "readwrite", notes => {
+    const read = notes.get("fit");
+    read.onsuccess = () => notes.put(update(read.result), "fit");
+    return read;
+  }, notes => {
+    const fit = notes.get("fit") as BodyProfileInput | undefined;
+    notes.set("fit", update(fit));
+    return fit;
+  });
+  return update(previous);
+}
 
 /** Back can reopen the app the instant an answer appears. Keep the reply and
  * consume its pending question together, preserving other tabs' questions. */
@@ -204,6 +220,32 @@ async function updateChat(id: string, chat?: { id: string }, questionId?: string
   return accepted;
 }
 
+export interface Look { id: string; name: string; pieces: string[] }
+export const LOOKS = "saved-looks";
+
+/** Compare just the edited outfit inside the write. Other tabs can add unrelated outfits. */
+export async function writeLook(previous?: Look, next?: Look) {
+  const id = previous?.id ?? next?.id;
+  let changed = false;
+  let looks: Look[] = [];
+  const apply = (list: Look[] = [], save: (items: Look[]) => void) => {
+    const current = list.find(row => row.id === id);
+    looks = list;
+    if (!id || (next && next.id !== id) || current?.name !== previous?.name ||
+        JSON.stringify(current?.pieces) !== JSON.stringify(previous?.pieces)) return;
+    looks = list.filter(row => row.id !== id);
+    if (next) looks.unshift(next);
+    save(looks);
+    changed = true;
+  };
+  await run("notes", "readwrite", notes => {
+    const read = notes.get(LOOKS);
+    read.onsuccess = () => apply(read.result, items => notes.put(items, LOOKS));
+    return read;
+  }, notes => apply(notes.get(LOOKS) as Look[] | undefined, items => notes.set(LOOKS, items)), "strict");
+  return { changed, looks };
+}
+
 export const UNNAMED = "New piece";
 
 /** After reading the photo, start naming only while the piece and reset marker
@@ -261,6 +303,20 @@ export async function saveShopOffer<T>(id: string, entry: T) {
     return prior;
   });
   return existing === undefined ? { entry, added: true } : { entry: existing, added: false };
+}
+
+/** A stale result must not remove a different size saved under the same product ID. */
+export async function removeSavedOffer<T extends { item: { url?: string } }>(id: string, url?: string) {
+  const prior = await run<T | undefined>("saved", "readwrite", saved => {
+    const check = saved.get(id);
+    check.onsuccess = () => { if (check.result && check.result.item.url === url) saved.delete(id); };
+    return check;
+  }, memory => {
+    const current = memory.get(id) as T | undefined;
+    if (current && current.item.url === url) memory.delete(id);
+    return current;
+  });
+  return prior?.item.url === url ? undefined : prior;
 }
 
 // A temporary tab may still share a deletion marker, never the photo or the draft.

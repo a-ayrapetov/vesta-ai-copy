@@ -185,12 +185,18 @@ function Vesta() {
       return !offline;
     }
   };
+  const sending = (id: string) => now.current.questions.some(q => q.chatId === id && q.state === "asking");
   const flushing = useRef(false);
-  const flush = async () => {
+  const flush = async (retryId?: string) => {
     if (flushing.current) return;
     flushing.current = true;
-    for (let next; (next = now.current.questions.find((q) => q.state === "waiting")); ) if (!(await send(next))) break;
-    flushing.current = false;
+    try {
+      for (;;) {
+        const next = now.current.questions.find(q => q.state === "waiting" && !sending(q.chatId));
+        // Even a deliberate retry needs the answers to earlier questions for context.
+        if (!next || !await send(next.id === retryId ? { ...next, tries: 0 } : next)) break;
+      }
+    } finally { flushing.current = false; }
   };
 
   // Once, when what is on the phone has been read: the chat that was open, and the questions that never got their answer
@@ -247,7 +253,7 @@ function Vesta() {
     toChat();
     const id = now.current.chatId ?? crypto.randomUUID();
     // Three taps before the screen has changed once are one question
-    if (now.current.questions.some((q) => q.chatId === id && q.state === "asking")) return;
+    if (sending(id)) return;
     now.current.chatId = id;
     const question: Question = { id: crypto.randomUUID(), chatId: id, pieceId, request, photoReviewed, state: "asking", at: Date.now(), tries: 0 };
     const queue = !request.shopOnly && now.current.questions.some((q) => q.chatId === id && q.state === "waiting");
@@ -259,7 +265,9 @@ function Vesta() {
   };
   const again = (id: string) => {
     const q = now.current.questions.find((x) => x.id === id);
-    if (q && !q.lostPhoto && q.state !== "asking") void send({ ...q, tries: 0 }).then((through) => { if (through) void flush(); });
+    if (!q || q.lostPhoto || sending(q.chatId)) return;
+    if (q.state === "waiting") void flush(id);
+    else void send({ ...q, tries: 0 }).then((through) => { if (through) void flush(); });
   };
 
   const open = (id?: string) => {

@@ -35,7 +35,8 @@ export function SheetHost({ children }: { children: ReactNode }) {
 export function Card({ item, children, showSizes }: { item: Item; children?: ReactNode; showSizes?: boolean }) {
   const open = useOpenItem();
   const mine = useMine();
-  const kept = mine.isSaved(item.id);
+  const kept = mine.isSaved(item);
+  const [saveProblem, setSaveProblem] = useState("");
   const own = item.owned && mine.closet.find((p) => p.id === item.id); // its photo is on this phone only
   return (
     <li className="card">
@@ -50,10 +51,11 @@ export function Card({ item, children, showSizes }: { item: Item; children?: Rea
         <OfferSummary item={item} showSizes={showSizes} />
       </button>
       {!item.owned && (
-        <button className="card-save" aria-pressed={kept} aria-label={`${kept ? "Remove from saved" : "Save"}: ${item.name}`} onClick={() => mine.toggleSaved(item)}>
+        <button className="card-save" aria-pressed={kept} aria-label={`${kept ? "Remove from saved" : "Save"}: ${item.name}`} onClick={() => void mine.toggleSaved(item).then(setSaveProblem)}>
           <Icon name="saved" filled={kept} />
         </button>
       )}
+      {saveProblem && <p role="alert" className="problem">{saveProblem}</p>}
       {children}
     </li>
   );

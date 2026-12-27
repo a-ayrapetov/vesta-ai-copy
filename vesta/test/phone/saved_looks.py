@@ -90,12 +90,24 @@ def exercise(browser, width):
     expect(button("Try on this look")).to_have_count(0)
     button("Remove from look: Brown boots").click()
     expect(button("Try on this look")).to_be_visible()
+    stale = context.new_page()
+    stale.route("**/*", local)
+    stale.goto(p.url)
+    stale.get_by_role("button", name="Rainy evening", exact=True).click()
+    stale.get_by_label("Look name", exact=True).fill("Earlier draft")
     button("Delete look").click()
     button("Cancel").click()
     expect(button("Rainy evening")).to_be_visible()
     button("Delete look").click()
     button("Confirm removal").click()
     expect(button("Rainy evening")).to_have_count(0)
+    stale.get_by_role("button", name="Update look", exact=True).click()
+    expect(stale.get_by_role("status")).to_contain_text("removed in another tab")
+    stale.screenshot(path=shots / f"{browser.browser_type.name}-{width}-conflict.png")
+    stale.reload()
+    expect(stale.locator(".wall .card")).to_have_count(5)
+    expect(stale.get_by_role("button", name="Earlier draft", exact=True)).to_have_count(0)
+    stale.close()
     expect(p.locator(".wall .card")).to_have_count(5)
     button("Add to look: Boots").click()
     p.evaluate("document.documentElement.style.fontSize='200%'")
@@ -105,9 +117,60 @@ def exercise(browser, width):
     context.close()
 
 
+def different_offers(browser):
+    """Two direct searches can share a product ID while pointing to different sizes."""
+    context = browser.new_context(viewport={"width": 384, "height": 740}, has_touch=True,
+                                  is_mobile=True, service_workers="block")
+    def search(size):
+        page = context.new_page()
+        page.set_default_timeout(5000)
+        offer = dict(items[2], sizes=[str(size)], url=f"https://example.com/boot?variant={size}")
+        def serve(route):
+            req = route.request
+            if req.url.startswith("https://cdn.shopify.com/"):
+                return route.fulfill(path=icon)
+            if not req.url.startswith(base + "/"):
+                return route.abort()
+            if req.method == "POST":
+                assert urlsplit(req.url).path == "/api/search"
+                answer = dict(step="done", reply="Boots", ask=f"size {size}", rails=[dict(label="Boots", items=[offer])])
+                return route.fulfill(content_type="application/x-ndjson", body=json.dumps(answer) + "\n")
+            return route.continue_()
+        page.route("**/*", serve)
+        page.goto(base)
+        page.fill("textarea", f"boots size {size}")
+        page.get_by_role("button", name="Search stores directly without AI").click()
+        expect(page.locator(".card-save").last).to_be_visible()
+        return page
+    eight, nine = search(8), search(9)
+    eight.locator(".card-save").last.click()
+    expect(eight.locator(".card-save").last).to_have_attribute("aria-pressed", "true")
+    nine.locator(".card-save").last.click()
+    expect(nine.get_by_role("alert").filter(has_text="different offer")).to_be_visible()
+    assert nine.locator(".card .problem").last.evaluate("""notice => {
+      const box = notice.getBoundingClientRect()
+      return document.elementFromPoint(box.left + 5, box.bottom - 3) === notice
+    }"""), "The reply bar covers the end of the warning"
+    expect(nine.locator(".card-save").last).to_have_attribute("aria-pressed", "false")
+    nine.screenshot(path=shots / f"{browser.browser_type.name}-384-offer.png")
+    nine.locator(".card-open").last.click()
+    sheet = nine.locator("dialog[open]")
+    expect(sheet.get_by_role("button", name="Save", exact=True)).to_have_attribute("aria-pressed", "false")
+    sheet.get_by_role("button", name="Save", exact=True).click()
+    expect(sheet.get_by_role("alert").filter(has_text="different offer")).to_be_visible()
+    sheet.locator(".sheet-close").click()
+    nine.get_by_role("link", name="Saved", exact=True).click()
+    nine.reload()
+    nine.locator(".card-open").click()
+    expect(nine.locator("dialog[open] a.main")).to_have_attribute("href", "https://example.com/boot?variant=8")
+    context.close()
+    print(browser.browser_type.name, "two sizes OK", flush=True)
+
+
 with sync_playwright() as api:
     for engine in [api.chromium, api.webkit]:
         browser = engine.launch()
+        different_offers(browser)
         for width in [384, 320]:
             exercise(browser, width)
         browser.close()

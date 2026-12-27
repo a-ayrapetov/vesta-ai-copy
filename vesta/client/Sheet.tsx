@@ -95,7 +95,7 @@ export function Sheet({ item, onItem, onClose }: { item: Item; onItem: (item: It
                   {item.store ? `View at ${item.store}` : "View in store"}<span aria-hidden="true">↗</span>
                 </a> : <p className="quiet">Store link unavailable.</p>}
                 <button className="button fitting-action" onClick={() => setTrying(true)}><Icon name="photo" />Try it on</button>
-                <button className="button" aria-pressed={mine.isSaved(item.id)} onClick={() => mine.toggleSaved(item)}><Icon name="saved" filled={mine.isSaved(item.id)} />{mine.isSaved(item.id) ? "Saved" : "Save"}</button>
+                <button className="button" aria-pressed={mine.isSaved(item)} onClick={() => void mine.toggleSaved(item).then(setProblem)}><Icon name="saved" filled={mine.isSaved(item)} />{mine.isSaved(item) ? "Saved" : "Save"}</button>
                 {item.gid && <button className="button similar-action" onClick={findSimilar} disabled={similar === "loading"}>{similar === "loading" ? "Looking" : "More like this"}</button>}
               </div>
               {problem && <p role="alert" className="problem">{problem}</p>}

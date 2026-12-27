@@ -87,7 +87,7 @@ export function Ask({ turns, questions, opening, busy, onAsk, onAgain }: AskProp
           ) : (
             <>
               <p role="alert" className="problem">{message}</p>
-              {!lostPhoto && <button className="button" onClick={() => onAgain(id)}>{request.shopOnly ? "Search again" : state === "waiting" ? "Try now" : "Send it again"}</button>}
+              {!lostPhoto && <button className="button" disabled={busy} onClick={() => onAgain(id)}>{request.shopOnly ? "Search again" : state === "waiting" ? "Try now" : "Send it again"}</button>}
             </>
           )}
         </article>
@@ -135,7 +135,7 @@ function AppleGuide() {
 
 function Welcome({ busy, onAsk, onPhoto }: { busy: boolean; onAsk: (r: ChatRequest) => void; onPhoto: Attach }) {
   const [ideas, setIdeas] = useState<Idea[] | null>(null);
-  const { ready, fit, keepFit } = useMine();
+  const { ready, fit, keepAudience } = useMine();
   const who = fit?.audience === "masculine" ? "masculine" : "feminine";
   // The looks from last time at once, today's when they arrive
   useEffect(() => {
@@ -160,7 +160,7 @@ function Welcome({ busy, onAsk, onPhoto }: { busy: boolean; onAsk: (r: ChatReque
           <PersonButton mode="ask" onStart={() => onPhoto()} onPick={onPhoto} />
         </div>
         {/* Asked here, not only in My fit: a man who never opened that page was shown women's coats */}
-        <Choice legend="I shop for" value={fit?.audience} options={SHOP_FOR} onChange={(audience) => void keepFit({ ...fit, audience }).catch(() => {})} />
+        <Choice legend="I shop for" value={fit?.audience} options={SHOP_FOR} onChange={(audience) => void keepAudience(audience).catch(() => {})} />
         <p className="quiet small-print">Review your photo before sending it to Vesta’s AI. <PhotoPrivacy /></p>
           {/Android/.test(navigator.userAgent) && !IN_APP && <a tabIndex={0} className="button" href="/download/Vesta.apk" download="Vesta-1.4.apk">Install the Android app</a>}
         <AppleGuide />

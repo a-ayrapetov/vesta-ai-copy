@@ -47,7 +47,8 @@ function httpsUrl(value: unknown): string | null {
 }
 
 type SizeOffer = Pick<Item, "url" | "store" | "image"> & { size: string; priceCents: number };
-export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "minPriceCents" | "maxPriceCents" | "sizeOffers" | "requestedSize"> = {}): (Item & { sizeOffers?: SizeOffer[] }) | null {
+type CatalogItem = Item & { sizeOffers?: SizeOffer[] };
+export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "minPriceCents" | "maxPriceCents" | "sizeOffers" | "requestedSize"> = {}): CatalogItem | null {
   if (!Array.isArray(product?.variants)) return null;
   const size = (options: any) => Array.isArray(options) ? options.find(o => /size/i.test(o?.name ?? "")) : undefined;
   const sizes = size(product.options)?.values;
@@ -66,7 +67,12 @@ export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "
     .filter((m: any) => (m?.type ?? "image") === "image")
     .map((m: any) => httpsUrl(m?.url))
     .filter((u): u is string => Boolean(u));
-  const gallery = pictures(product.media);
+  // The product gallery can repeat any variant's photos, even for sold-out or
+  // over-budget offers. Only unassigned photos are common to the whole product.
+  const photos = new Map<unknown, string[]>();
+  for (const v of product.variants) photos.set(v, pictures(v?.media));
+  const assigned = new Set([...photos.values()].flat());
+  const gallery = pictures(product.media).filter(url => !assigned.has(url));
   let variant, selected;
   const wanted = bounds.requestedSize;
   for (const v of product.variants) {
@@ -80,10 +86,11 @@ export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "
       labels.add(label);
       offers.set(label, eligible || offers.get(label) === true);
     }
-    if (!eligible) continue;
+    const image = photos.get(v)?.[0] ?? gallery[0];
+    if (!eligible || !image) continue;
     variant ??= v;
     if (wanted && label.toLowerCase() === wanted && (!selected || selected.price.amount > amount) &&
-        (gallery.length || pictures(v.media).length) && !isFake(String(product.title), amount)) {
+        !isFake(String(product.title), amount)) {
       selected = v;
     }
     // Product option labels alone do not tell us a size's price, image or buy link.
@@ -93,8 +100,7 @@ export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "
       // Keep a place for the requested offer even when a long size run lists it last.
       const limit = wanted && !selected ? 19 : 20;
       if (previous ? previous.priceCents <= amount : bySize.size >= limit) continue;
-      const image = pictures(v.media)[0] ?? gallery[0];
-      if (image && !isFake(String(product.title), amount)) bySize.set(key, {
+      if (!isFake(String(product.title), amount)) bySize.set(key, {
         size: label, url: httpsUrl(v.url)!, priceCents: amount, store: plain(v.seller?.name), image,
       });
     }
@@ -106,8 +112,7 @@ export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "
     if (bounds.sizeOffers || (labels.size && !unpriced)) variant = selected;
   }
   if (!variant) return null;
-  const images = [...pictures(variant.media), ...gallery];
-  if (!images[0]) return null;
+  const images = [...(photos.get(variant) ?? []), ...gallery];
   const price = variant.price;
   const name = plain(product.title);
   if (!name || isHate(String(product.title)) || isFake(String(product.title), price.amount)) return null;
@@ -139,7 +144,7 @@ export function clearShopCache() {
   retryAt = 0;
 }
 
-export async function searchShops(asked: ShopQuery): Promise<Item[]> {
+export async function searchShops(asked: ShopQuery): Promise<CatalogItem[]> {
   // The store refuses a range that ends below its start; the highest price is the one that matters
   const q = asked.minPriceCents && asked.maxPriceCents && asked.minPriceCents > asked.maxPriceCents ? { ...asked, minPriceCents: undefined } : asked;
   const key = q.image ? "" : JSON.stringify(q);

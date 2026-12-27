@@ -331,7 +331,12 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, 
     case "POST search": {
       const { message } = await body(request, z.strictObject({ message: z.string().trim().min(1).max(2000) }));
       await throttle(request, env, "search", owner, "Too many searches at once. Try again in a minute.");
-      const items = await catalog(message);
+      const requestedSize = singleSize(message);
+      const matches = await catalog(message, requestedSize ? { sizeOffers: true, requestedSize } : {});
+      // A direct result can go straight into Saved. Keep only the size linked to this offer.
+      const items = !requestedSize ? matches : matches.map(({ sizeOffers, ...item }) => ({
+        ...item, sizes: item.sizes.filter(size => size.toLowerCase() === requestedSize),
+      }));
       const turn = {
         step: "done", chatId: "", by: "store", ask: message,
         reply: items.length ? "Here's what I found in stores." : "No matches. Try fewer words or a different color.",
@@ -408,11 +413,22 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, 
       const pieceId = crypto.randomUUID();
       const key = `closet/${owner}/${pieceId}`;
       const name = (await nameGarment(env, photo)) ?? "New piece";
-      await env.PHOTOS.put(key, photo.bytes, { httpMetadata: { contentType: photo.contentType } });
-      const item = await data.addPiece(db, owner, { id: pieceId, name, photo_key: key });
-      if (!item) {
-        await env.PHOTOS.delete(key);
-        throw new HttpError(400, `Your closet holds ${data.MAX_CLOSET} pieces. Remove one to add another.`);
+      // Reserve a unique, owner-scoped reference before creating a legacy object.
+      const item = await data.reservePiece(db, owner, { id: pieceId, name, photo_key: key });
+      if (!item) throw new HttpError(400, `Your closet holds ${data.MAX_CLOSET} pieces. Remove one to add another.`);
+      try {
+        await env.PHOTOS.put(key, photo.bytes, { httpMetadata: { contentType: photo.contentType } });
+        if (!await data.finishPiece(db, owner, pieceId, name)) throw new HttpError(409, "That piece was removed.");
+      } catch (error) {
+        // A timeout can arrive after the write. Deleting an absent key is safe to retry.
+        try {
+          await data.abandonPiece(db, owner, pieceId);
+        } finally {
+          // Even if D1 is offline, the settled PUT can now be safely undone.
+          await env.PHOTOS.delete(key);
+          await data.dropPiece(db, owner, pieceId);
+        }
+        throw error;
       }
       return Response.json(item, { status: 201 });
     }
@@ -422,8 +438,7 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, 
       return Response.json({ ok: true });
     }
     case "DELETE closet/:id": {
-      const gone = await data.dropPiece(db, owner, id);
-      if (gone) await env.PHOTOS.delete(gone.photo_key);
+      await data.removeLegacy(db, owner, (keys) => env.PHOTOS.delete(keys), id);
       return Response.json({ ok: true });
     }
     case "GET photos/:id": {
@@ -433,8 +448,7 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, 
       return new Response(file.body, { headers: { "content-type": file.httpMetadata?.contentType || "image/jpeg", "cache-control": "private, no-store" } });
     }
     case "DELETE me": {
-      const keys = await data.forgetVisitor(db, owner);
-      if (keys.length) await env.PHOTOS.delete(keys);
+      await data.removeLegacy(db, owner, (keys) => env.PHOTOS.delete(keys));
       return Response.json({ ok: true });
     }
     default: throw new HttpError(404, "There is nothing here.");
@@ -530,8 +544,7 @@ export default {
 
   /** Every night: fresh looks for the first screen, and a year-old leftovers clean-up. */
   async scheduled(_event, env) {
-    const keys = await data.tidy(env.DB);
-    if (keys.length) await env.PHOTOS.delete(keys.slice(0, 1000));
+    await data.tidy(env.DB, keys => env.PHOTOS.delete(keys));
     await refreshIdeas(env.DB);
   },
 } satisfies ExportedHandler<Env>;

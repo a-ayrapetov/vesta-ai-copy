@@ -13,6 +13,96 @@ import { isEyes, isPlan, isTryOn, KEY, offered, PHOTO, TINY, plan, RECORDED, say
 afterEach(() => vi.unstubAllGlobals());
 afterAll(stopServer);
 
+async function nightlyCloset(remove: (keys: string[], db: D1Database) => Promise<void>) {
+  const { worker, env } = await server({ store: () => ({ result: { structuredContent: { products: [] } } }) });
+  const PHOTOS = { delete: (keys: string[]) => remove(keys, env.DB) } as unknown as R2Bucket;
+  const sweep = () => worker.scheduled({} as ScheduledController, { ...env, PHOTOS });
+  const count = () => env.DB.prepare("SELECT COUNT(*) AS n FROM wardrobe").first<number>("n");
+  return { db: env.DB, sweep, count };
+}
+
+test("nightly closet: retain overflow for the next bounded batch", async () => {
+  const batches: string[][] = [];
+  const { db, sweep, count } = await nightlyCloset(async keys => { batches.push(keys); });
+  await db.prepare("INSERT INTO wardrobe SELECT 'id-'||value, 'owner-'||(value/100), 'coat', 'key-'||value, 0 FROM json_each(?)")
+    .bind(JSON.stringify(Array.from({ length: 1001 }, (_, i) => i))).run();
+  await sweep();
+  expect(await count()).toBe(1);
+  await sweep();
+  expect(await count()).toBe(0);
+  expect(batches.map(keys => keys.length)).toEqual([1000, 1]);
+  expect(new Set(batches.flat()).size).toBe(1001);
+});
+
+test("nightly closet: keep the photo reference until removal succeeds", async () => {
+  const remove = vi.fn().mockRejectedValueOnce(new Error("bucket timeout")).mockResolvedValue(undefined);
+  const { db, sweep, count } = await nightlyCloset(remove);
+  await db.prepare("INSERT INTO wardrobe VALUES ('id', 'owner', 'coat', 'photo', 0)").run();
+  await expect(sweep()).rejects.toThrow("bucket timeout");
+  expect(await count()).toBe(1);
+  await sweep();
+  expect(remove.mock.calls.map(([keys]) => keys)).toEqual([["photo"], ["photo"]]);
+  expect(await count()).toBe(0);
+});
+
+test("nightly closet: recover abandoned uploads without touching in-flight writes or active clothes", async () => {
+  const batches: string[][] = [];
+  const { db, sweep, count } = await nightlyCloset(async keys => { batches.push(keys.sort()); });
+  const now = Date.now(), stalled = now - 2 * 86400000;
+  await db.prepare("INSERT INTO chats VALUES ('recent', 'active', '', '[]', ?)").bind(now).run();
+  await db.prepare("INSERT INTO wardrobe VALUES ('a','active','','cancelled',?), ('b','active','','upload',?), " +
+    "('c','active','','stalled',?), ('d','active','','closed',0), ('e','active','shirt','visible',0), ('f','active','','old-cancel',?)")
+    .bind(-now, now, stalled, -stalled).run();
+  await sweep();
+  expect(batches).toEqual([["closed","old-cancel","stalled"]]);
+  expect(await count()).toBe(3);
+});
+
+test("nightly closet: protect shared active photos and recheck changes during removal", async () => {
+  const { db, sweep, count } = await nightlyCloset(async (keys, pending) => {
+    expect(keys.sort()).toEqual(["old", "other"]);
+    await pending.prepare("UPDATE wardrobe SET photo_key='replacement' WHERE id='one'").run();
+    await pending.prepare("INSERT INTO chats VALUES ('new', 'returning', '', '[]', ?)").bind(Date.now()).run();
+  });
+  await db.prepare("INSERT INTO chats VALUES ('chat', 'active', '', '[]', ?)").bind(Date.now()).run();
+  await db.prepare("INSERT INTO wardrobe VALUES ('one','away','coat','old',0), ('two','returning','coat','other',0), " +
+    "('three','away','coat','shared',0), ('four','active','coat','shared',0), ('five','away','coat','fresh',?)").bind(Date.now()).run();
+  await sweep();
+  expect(await count()).toBe(5);
+});
+
+test.each(["first", "fallback"])("budget guard: a slow %s reservation cannot start AI past the deadline", async attempt => {
+  const { env, aiCalls } = await server({ ai: () => {
+    if (attempt === "fallback" && aiCalls.length === 1) {
+      vi.setSystemTime(Date.now() + 24_980);
+      throw new Error("3040: busy");
+    }
+    return says({});
+  } });
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date("2026-12-27T12:00:00Z"));
+    const DB = { prepare(sql: string) {
+      if (sql.includes("INSERT INTO counters")) {
+        if (attempt === "first") vi.setSystemTime(Date.now() + 25_000);
+        else if (aiCalls.length) vi.setSystemTime(Date.now() + 100);
+      }
+      return env.DB.prepare(sql);
+    } } as D1Database;
+    const visitLimits = attempt === "first" ? { day: day(), device: "device", network: "network" } : undefined;
+    expect(await ask({ ...env, DB, visitLimits }, tinyQuestion)).toBeNull();
+    expect(aiCalls).toHaveLength(attempt === "first" ? 0 : 1);
+    if (visitLimits) {
+      const { results } = await env.DB.prepare("SELECT n FROM counters").all<{ n: number }>();
+      expect(results.map(row => row.n)).toEqual([0, 0, 0]);
+    } else {
+      expect(await balance(env.DB)).toBe(314_693); // Only the first, uncertain provider call.
+    }
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("production updates preserve existing Worker variables without enabling visitor mode by default", () => {
   expect(deploymentArgs(true)).toEqual(["deploy", "--keep-vars"]);
   expect(deploymentArgs(false)).toEqual(["deploy"]);
@@ -76,6 +166,7 @@ test("group picker: keep both people selectable when numbered targets overlap on
 });
 
 test("group picker: block a touch in the gap even when it is redirected to a number", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
   vi.doMock("../client/people.css", () => ({}));
   const { guardMarkerGap } = await import("../client/PersonPicker");
   vi.doUnmock("../client/people.css");
@@ -375,6 +466,19 @@ test("chat: deletion removes even unseen pending questions without losing a diff
   }
 });
 
+test("Ask: changing the shopping preference keeps the latest saved fit, even in temporary storage", async () => {
+  const store = await import("../client/store");
+  const fit = { audience: "any", heightCm: 172, measurements: { bust: 96 }, fitPreference: "regular" };
+  try {
+    await store.put("notes", "fit", fit);
+    const updated = { ...fit, audience: "masculine" };
+    expect(await store.saveAudience("masculine")).toEqual(updated);
+    expect(await store.get("notes", "fit")).toEqual(updated);
+    await store.drop("notes", "fit");
+    expect(await store.saveAudience("any")).toEqual({ audience: "any" });
+  } finally { await store.drop("notes", "fit"); }
+});
+
 test("chat: a failed queue read offers a retry and the photo entry stays fresh", async () => {
   const { default: app } = await import("../client/App.tsx?raw");
   expect(app).toContain("Retry loading chats");
@@ -467,7 +571,10 @@ test("storefront: overlapping saves in temporary storage keep the first offer un
   expect(await store.all("saved")).toEqual([first]);
   await store.drop("saved", id);
   expect(await store.saveShopOffer(id, other)).toEqual({ entry: other, added: true });
-  await store.drop("saved", id);
+  expect(await store.removeSavedOffer(id, first.item.url)).toEqual(other);
+  expect(await store.all("saved")).toEqual([other]);
+  expect(await store.removeSavedOffer(id, other.item.url)).toBeUndefined();
+  expect(await store.all("saved")).toEqual([]);
 });
 
 test("storefront: a fitting request never turns into a save or silently changes offers", () => {
@@ -1094,6 +1201,24 @@ test("another website can't act for a visitor", async () => {
   expect((await (await browser()).send("DELETE", "/api/me", undefined, { origin: "https://evil.example" })).status).toBe(403);
 });
 
+test("saved looks from two tabs merge additions and refuse stale updates and removals", async () => {
+  const store = await import("../client/store");
+  const a = { id: "a", name: "Dinner", pieces: ["boots"] };
+  const b = { id: "b", name: "Work", pieces: ["shirt"] };
+  const edited = { ...a, pieces: ["coat"] };
+  await store.drop("notes", "saved-looks");
+  await Promise.all([store.writeLook(undefined, a), store.writeLook(undefined, b)]);
+  expect(await store.get("notes", "saved-looks")).toEqual(expect.arrayContaining([a, b]));
+  expect((await store.writeLook(a, edited)).changed).toBe(true);
+  expect((await store.writeLook(a)).changed).toBe(false);
+  expect((await store.writeLook(a, { ...a, name: "Stale" })).changed).toBe(false);
+  expect(await store.get("notes", "saved-looks")).toEqual([edited, b]);
+  expect((await store.writeLook(edited)).changed).toBe(true);
+  expect((await store.writeLook(edited, a)).changed).toBe(false);
+  expect(await store.get("notes", "saved-looks")).toEqual([b]);
+  await store.drop("notes", "saved-looks");
+});
+
 test("forgetting also stops the old page from claiming or restoring an offline photo", async () => {
   // No IndexedDB in this process. A temporary tab can have a pending reply too.
   const store = await import("../client/store");
@@ -1103,6 +1228,137 @@ test("forgetting also stops the old page from claiming or restoring an offline p
   await expect(store.put("chats", "stale", { title: "Late reply" })).rejects.toBeInstanceOf(store.StorageError);
   expect(await store.get("notes", "outbox")).toBeUndefined();
   expect(await store.all("chats")).toEqual([]);
+});
+
+test.each(["piece", "account"])("legacy %s deletion can retry a failed photo removal", async (what) => {
+  const { browser, env } = await server();
+  const shopper = await browser();
+  const { data: piece, status } = await shopper.send("POST", "/api/closet", { photo: PHOTO });
+  expect(status).toBe(201);
+  const url = what === "piece" ? "/api/closet/" + piece.id.slice(4) : "/api/me";
+  const bucket = env.PHOTOS;
+  env.PHOTOS = { delete: async () => { throw new Error("bucket temporarily offline"); } } as unknown as R2Bucket;
+  try {
+    expect((await shopper.send("DELETE", url)).status).toBe(500);
+  } finally { env.PHOTOS = bucket; }
+  expect((await bucket.list()).objects).toHaveLength(1);
+  expect((await shopper.send("DELETE", url)).status).toBe(200);
+  expect((await bucket.list()).objects).toHaveLength(0);
+  expect((await shopper.send("GET", "/api/closet")).data).toEqual([]);
+});
+
+test("legacy closet write failure leaves no untracked photo", async () => {
+  const { browser, env } = await server();
+  const shopper = await browser();
+  const db = env.DB;
+  env.DB = new Proxy(db, { get(target, name) {
+    if (name === "prepare") return (sql: string) => {
+      if (/INSERT INTO wardrobe/i.test(sql)) throw new Error("write unavailable");
+      return target.prepare(sql);
+    };
+    return Reflect.get(target, name);
+  } });
+  try {
+    expect((await shopper.send("POST", "/api/closet", { photo: PHOTO })).status).toBe(500);
+  } finally { env.DB = db; }
+  expect((await env.PHOTOS.list()).objects).toHaveLength(0);
+  expect((await shopper.send("GET", "/api/closet")).data).toEqual([]);
+});
+
+test("legacy closet upload with a lost acknowledgement leaves neither an orphan nor a broken card", async () => {
+  const { browser, env } = await server();
+  const shopper = await browser();
+  const bucket = env.PHOTOS;
+  env.PHOTOS = {
+    put: async (key: string, body: ArrayBuffer) => { await bucket.put(key, body); throw new Error("lost confirmation"); },
+    delete: (key: string) => bucket.delete(key),
+  } as unknown as R2Bucket;
+  try {
+    expect((await shopper.send("POST", "/api/closet", { photo: PHOTO })).status).toBe(500);
+  } finally { env.PHOTOS = bucket; }
+  expect((await bucket.list()).objects).toHaveLength(0);
+  expect((await shopper.send("GET", "/api/closet")).data).toEqual([]);
+});
+
+test.each(["piece", "account"])("legacy %s removal during upload keeps failed cleanup retryable without showing a broken card", async (what) => {
+  const { browser, env } = await server();
+  const shopper = await browser();
+  const bucket = env.PHOTOS;
+  let removed = 0, listed: unknown, rejectDelete = false;
+  env.PHOTOS = {
+    put: async (key: string, body: ArrayBuffer) => {
+      listed = (await shopper.send("GET", "/api/closet")).data;
+      const path = what === "piece" ? "/api/closet/" + key.split("/").pop() : "/api/me";
+      removed = (await shopper.send("DELETE", path)).status;
+      rejectDelete = true;
+      return bucket.put(key, body);
+    },
+    delete: async (key: string | string[]) => {
+      if (rejectDelete) throw new Error("temporarily unavailable");
+      await bucket.delete(key);
+    },
+  } as unknown as R2Bucket;
+  try {
+    expect((await shopper.send("POST", "/api/closet", { photo: PHOTO })).status).toBe(500);
+  } finally { env.PHOTOS = bucket; }
+  expect(removed).toBe(200);
+  expect((await bucket.list()).objects).toHaveLength(1);
+  expect((await shopper.send("DELETE", "/api/me")).status).toBe(200);
+  expect((await bucket.list()).objects).toHaveLength(0);
+  expect(listed).toEqual([]);
+});
+
+test("legacy closet still removes a late object when the cancellation acknowledgement fails", async () => {
+  const { browser, env } = await server();
+  const shopper = await browser();
+  const bucket = env.PHOTOS, db = env.DB;
+  let interrupted = false;
+  const intercepted = new Proxy(db, { get(target, name) {
+    if (name === "prepare") return (sql: string) => {
+      if (sql.includes("added_at = 0 WHERE")) {
+        interrupted = true;
+        throw new Error("cancellation interrupted");
+      }
+      return target.prepare(sql);
+    };
+    if (name === "batch") return target.batch.bind(target);
+    return Reflect.get(target, name);
+  } });
+  env.DB = intercepted;
+  env.PHOTOS = {
+    put: async (key: string, body: ArrayBuffer) => {
+      await shopper.send("DELETE", "/api/me");
+      return bucket.put(key, body);
+    },
+    delete: (key: string | string[]) => bucket.delete(key),
+  } as unknown as R2Bucket;
+  try {
+    expect((await shopper.send("POST", "/api/closet", { photo: PHOTO })).status).toBe(500);
+  } finally { env.PHOTOS = bucket; env.DB = db; }
+  expect(interrupted).toBe(true);
+  expect((await bucket.list()).objects).toHaveLength(0);
+  expect(await db.prepare("SELECT count(*) AS n FROM wardrobe").first("n")).toBe(0);
+});
+
+test("legacy account deletion keeps the reference to a later upload outside the original removal", async () => {
+  const { browser, env } = await server();
+  const shopper = await browser();
+  expect((await shopper.send("POST", "/api/closet", { photo: PHOTO })).status).toBe(201);
+  const bucket = env.PHOTOS;
+  env.PHOTOS = {
+    put: (key: string, body: ArrayBuffer) => bucket.put(key, body),
+    delete: async (keys: string[]) => {
+      expect((await shopper.send("POST", "/api/closet", { photo: PHOTO })).status).toBe(201);
+      await bucket.delete(keys);
+    },
+  } as unknown as R2Bucket;
+  try {
+    expect((await shopper.send("DELETE", "/api/me")).status).toBe(200);
+  } finally { env.PHOTOS = bucket; }
+  expect((await bucket.list()).objects).toHaveLength(1);
+  expect((await shopper.send("GET", "/api/closet")).data).toHaveLength(1);
+  expect((await shopper.send("DELETE", "/api/me")).status).toBe(200);
+  expect((await bucket.list()).objects).toHaveLength(0);
 });
 
 test("delete everything really deletes everything", async () => {
@@ -3281,4 +3537,105 @@ test("stylist startup: restore the local queue before allowing a new question fr
   expect(app).toContain("const busy = !queueReady || opening ||");
   expect(ask).toContain("<Welcome busy={busy}");
   expect(ask).toMatch(/disabled=\{busy\}[^>]*onClick=\{\(\) => onAsk\(\{ message: idea.ask/);
+});
+
+test.each([
+  ["boots size 9 up to $100", null, { max: 10000 }],
+  ["boots size 9 up to $150", "9", { max: 15000 }],
+  ["boots size 10 up to $150", null, { max: 15000 }], // sold out
+  ["boots size 11 up to $150", null, { max: 15000 }], // label only
+  ["boots size 9 max $100", null, { max: 10000 }],
+  ["boots size 9 maximum $100", null, { max: 10000 }],
+  ["boots size 9 at most $100", null, { max: 10000 }],
+  ["boots size #9 max 148.99", null, { max: 14899 }],
+  ["boots size 9 $149 max", "9", { max: 14900 }],
+  ["boots size 8 max $100", "8", { max: 10000 }],
+  ["boots size 8 $100 max", "8", { max: 10000 }],
+  ["boots size 8 or 9 up to $150", "8", { max: 15000 }],
+  ["boots size 8 min $100", null, { min: 10000 }],
+  ["boots size 9 at least $149", "9", { min: 14900 }],
+  ["boots size 9, max $100", null, { max: 10000 }],
+  ["boots size 8 or 9 max $100", "8", { max: 10000 }],
+  ["boots US size 9 max $100", "8", { max: 10000 }],
+] as const)("direct shopping parity: price and linked offer, case %#", async (message, expected, price) => {
+  const variants = ["8", "9", "10"].map((label, i) => ({
+    options: [{ name: "Size", label }], availability: { available: i !== 2 },
+    url: "https://shop.example/boots/" + label, seller: { name: "Shop " + label },
+    price: { currency: "USD", amount: [8900, 14900, 4900][i] },
+    media: [{ url: "https://cdn.shopify.com/boot" + label + ".jpg" }],
+  }));
+  const product = { id: "901", title: "Sample boots", variants, media: variants[0].media,
+    options: [{ name: "Size", values: [{ label: "11" }] }] };
+  const { browser, aiCalls, storeCalls } = await server({ env: { LIMITER: allowSearch },
+    store: () => ({ result: { structuredContent: { products: [product] } } }) });
+  const shop = await (await browser(false)).send("POST", publicSearch, { message });
+  const direct = await (await browser()).send("POST", "/api/search", { message });
+  expect([shop.status, direct.status]).toEqual([200, 200]);
+  expect(aiCalls).toHaveLength(0);
+  expect(storeCalls.length).toBeGreaterThan(0);
+  for (const call of storeCalls) expect(call.filters.price).toEqual(price);
+  const rail = allItems(direct.data);
+  for (const items of [shop.data.items, rail]) {
+    if (!expected) expect(items).toEqual([]);
+    else {
+      const chosen = variants.find(v => v.options[0].label === expected)!;
+      expect(items).toMatchObject([{ url: chosen.url, image: chosen.media[0].url,
+        priceCents: chosen.price.amount, store: chosen.seller.name }]);
+    }
+  }
+  if (expected && shop.data.requestedSize) {
+    expect(rail[0].sizes).toEqual([expected]);
+    expect(rail[0].images).toEqual([rail[0].image]);
+    expect(rail[0]).not.toHaveProperty("sizeOffers");
+    expect(shop.data.items[0].sizeOffers).toBeDefined();
+  }
+});
+test.each(["available", "sold out", "over budget"])("variant gallery isolation: sibling is %s", async state => {
+  const picture = (name: string) => ({ url: "https://cdn.shopify.com/" + name + ".jpg" });
+  const other = [picture("other"), picture("other-back")], own = [picture("front"), picture("back")];
+  const sibling = { url: "https://store.example/8", options: [{ name: "Size", label: "8" }], media: other,
+    availability: { available: state !== "sold out" }, price: { currency: "USD", amount: state === "over budget" ? 20000 : 8900 } };
+  const nine = { url: "https://store.example/9", options: [{ name: "Size", label: "9" }], price: { currency: "USD", amount: 14900 } };
+  const products = [
+    { id: "1", title: "Missing photo", variants: [sibling, nine], media: other },
+    { id: "2", title: "Two angles", variants: [sibling, { ...nine, media: own }], media: [...other, ...own] },
+    { id: "3", title: "One size", variants: [nine], media: [own[0]] },
+    { id: "4", title: "Shared product photo", variants: [sibling, nine], media: [own[0]] },
+    { id: "5", title: "Same explicit photo", variants: [sibling, { ...nine, media: [other[0]] }], media: other },
+  ];
+  const { browser, aiCalls } = await server({ env: { LIMITER: allowSearch },
+    store: () => ({ result: { structuredContent: { products } } }) });
+  const message = "boots size 9 up to $150";
+  const shop = await (await browser(false)).send("POST", publicSearch, { message });
+  const direct = await (await browser()).send("POST", "/api/search", { message });
+  expect([shop.status, direct.status]).toEqual([200, 200]);
+  for (const items of [shop.data.items, allItems(direct.data)]) {
+    expect(items).toMatchObject([
+      { id: "shop-2", image: own[0].url, images: own.map(i => i.url) },
+      { id: "shop-3", image: own[0].url, images: [own[0].url] },
+      { id: "shop-4", image: own[0].url, images: [own[0].url] },
+      { id: "shop-5", image: other[0].url, images: [other[0].url] },
+    ]);
+  }
+  expect(aiCalls).toHaveLength(0);
+});
+
+test("legacy acknowledgement: only an explicit successful deletion counts as confirmed", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  vi.stubGlobal("navigator", { userAgent: "Test" });
+  const { confirmLegacyDeletion } = await import("../client/Mine");
+  const remove = vi.fn()
+    .mockResolvedValueOnce(Response.json({ ok: false }))
+    .mockResolvedValueOnce(Response.json({ ok: true }, { status: 503 }))
+    .mockRejectedValueOnce(new TypeError("offline"))
+    .mockResolvedValueOnce(Response.json({ ok: true }));
+  vi.stubGlobal("fetch", remove);
+  for (const confirmed of [false, false, false, true]) {
+    expect(await confirmLegacyDeletion()).toBe(confirmed);
+  }
+  expect(remove).toHaveBeenCalledTimes(4);
+  for (const [url, init] of remove.mock.calls) {
+    expect(url).toBe("/api/me");
+    expect(init.method).toBe("DELETE");
+  }
 });

@@ -1,6 +1,6 @@
 import { visitorScope } from "./workspace";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import type { BodyProfileInput } from "../shared/bodyProfile";
+import type { BodyProfileInput, ProfileAudience } from "../shared/bodyProfile";
 import { SIZE } from "../shared/asked";
 import type { ChatSummary, Item, Turn } from "../shared/types";
 import { api } from "./api";
@@ -19,10 +19,11 @@ interface Mine {
   ready: boolean;
   temporary: boolean;
   chats: Chat[]; turnsOf: (id?: string) => Turn[]; addTurn: (id: string, title: string, turn: Turn, questionId: string) => Promise<boolean>; dropChat: (id: string) => void;
-  saved: Item[]; isSaved: (id: string) => boolean; toggleSaved: (item: Item) => void;
+  saved: Item[]; isSaved: (item: Item) => boolean; toggleSaved: (item: Item) => Promise<string>;
   addFromShop: (item: Item) => Promise<"added" | "existing" | "different" | undefined>;
   closet: Item[]; addPiece: (photo: Blob, name: string) => Promise<string>; renamePiece: (id: string, name: string, expected?: string) => Promise<boolean>; dropPiece: (id: string) => Promise<void>; pieceFile: (id: string) => Blob | undefined;
   fit: BodyProfileInput | null; keepFit: (fit: BodyProfileInput) => Promise<void>;
+  keepAudience: (audience: ProfileAudience) => Promise<void>;
   forget: () => Promise<void>;
   problem: string;
 }
@@ -32,9 +33,19 @@ export const useMine = () => useContext(Context);
 const MAX_CHATS = 100, MAX_CLOSET = 200;
 const newest = <T extends { updatedAt?: number; at?: number }>(list: T[]) => [...list].sort((a, b) => (b.updatedAt ?? b.at ?? 0) - (a.updatedAt ?? a.at ?? 0));
 
+/** No automatic retry. A later visit could belong to a different member. */
+export async function confirmLegacyDeletion(): Promise<boolean> {
+  if (visitorScope) return false;
+  try {
+    return (await api<{ ok: boolean }>("DELETE", "me"))?.ok === true;
+  } catch {
+    return false;
+  }
+}
+
 /** Until 2026-12-25 all this was kept on the server. It comes over once, and only when it has all arrived is it deleted there. */
-async function moveIn(): Promise<boolean> {
-  if (await store.get("notes", "moved")) return false;
+async function moveIn() {
+  if (await store.get("notes", "moved")) return;
   const [chats, saved, closet, fit] = await Promise.all([api<ChatSummary[]>("GET", "chats"), api<Item[]>("GET", "saved"), api<Item[]>("GET", "closet"), api<BodyProfileInput | null>("GET", "fit")]);
   const now = Date.now();
   // The server may hold the last copy. Request a disk flush before acknowledging each import.
@@ -53,13 +64,15 @@ async function moveIn(): Promise<boolean> {
   await copy("notes", "moved", true);
   const came = chats.length + saved.length + closet.length > 0 || Boolean(fit);
   // The in-memory marker avoids importing twice in this tab. It cannot authorize deleting the originals.
-  if (came && !(await store.temporary)) await api("DELETE", "me").catch(() => {});
-  return came;
+  if (!came) return;
+  if (!(await store.temporary) && await store.isCurrentPage() && !await confirmLegacyDeletion()) return "unconfirmed";
+  return "copied";
 }
 
 export function MineProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
-  const [cleared, setCleared] = useState(false);
+  const [cleared, setCleared] = useState<"pending" | "unconfirmed">();
+  const [importWarning, setImportWarning] = useState(false);
   const [temporary, setTemporary] = useState(false);
   const [chats, showChats] = useState<Chat[]>([]);
   /** The chats as they are now: an answer can arrive when other chats have come and gone since it was asked. */
@@ -78,12 +91,21 @@ export function MineProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     void store.temporary.then(setTemporary);
     load().catch((e: Error) => setProblem(e.message)).finally(() => setReady(true));
-    const move = () => void moveIn().then((came) => {
-      if (came) void load().catch((e: Error) => setProblem(e.message));
-    }, (e) => {
-      if (e instanceof store.StorageError) setProblem(e.message + " Your original items are still on the server.");
-    });
     if (visitorScope) return;
+    let moving = false;
+    const move = async () => {
+      if (moving || store.forgotten) return;
+      moving = true;
+      try {
+        const result = await moveIn();
+        if (result === "unconfirmed") setImportWarning(true);
+        if (result && !store.forgotten) await load().catch((e: Error) => setProblem(e.message));
+      } catch (e) {
+        if (e instanceof store.StorageError) setProblem(e.message + " Your original items are still on the server.");
+      } finally {
+        moving = false;
+      }
+    };
     move();
     addEventListener("online", move);
     return () => removeEventListener("online", move);
@@ -98,6 +120,13 @@ export function MineProvider({ children }: { children: ReactNode }) {
   const address = (p: Piece) => {
     if (!addresses.current.has(p.id)) addresses.current.set(p.id, URL.createObjectURL(unpacked(p)));
     return addresses.current.get(p.id)!;
+  };
+
+  const finishDeletion = async () => {
+    setCleared("pending"); // Keep the old workspace hidden, including after a failed acknowledgement.
+    if (visitorScope || await confirmLegacyDeletion()) return true;
+    setCleared("unconfirmed");
+    return false;
   };
 
   const mine = useMemo<Mine>(() => ({
@@ -121,7 +150,7 @@ export function MineProvider({ children }: { children: ReactNode }) {
     },
     dropChat: (id) => { setChats(shelf.current.filter((c) => c.id !== id)); void keep(store.removeChat(id)); },
     saved: saved.map((s) => s.item),
-    isSaved: (id) => saved.some((s) => s.item.id === id),
+    isSaved: (item) => saved.some(s => s.item.id === item.id && s.item.url === item.url),
     addFromShop: async (item) => {
       const kept = await keep(store.saveShopOffer(item.id, { item, at: Date.now() }));
       if (!kept) return;
@@ -129,10 +158,16 @@ export function MineProvider({ children }: { children: ReactNode }) {
       if (kept.added) return "added";
       return kept.entry.item.url === item.url ? "existing" : "different";
     },
-    toggleSaved: (item) => {
-      const has = saved.some((s) => s.item.id === item.id), entry = { item, at: Date.now() };
-      setSaved((old) => (has ? old.filter((s) => s.item.id !== item.id) : [entry, ...old]));
-      void keep(has ? store.drop("saved", item.id) : store.put("saved", item.id, entry));
+    toggleSaved: async (item) => {
+      const has = saved.some(s => s.item.id === item.id && s.item.url === item.url);
+      const result = await keep(has
+        ? store.removeSavedOffer<SavedItem>(item.id, item.url).then(entry => ({ entry }))
+        : store.saveShopOffer(item.id, { item, at: Date.now() }));
+      if (!result) return "Couldn't change Saved. Please try again.";
+      const { entry } = result;
+      setSaved(old => newest([...(entry ? [entry] : []), ...old.filter(s => s.item.id !== item.id)]));
+      return entry && entry.item.url !== item.url
+        ? "A different offer is already saved." : "";
     },
     closet: pieces.map((p) => ({ id: p.id, name: p.name, image: address(p), images: [address(p)], sizes: [], about: "", owned: true })),
     addPiece: async (photo, name) => {
@@ -158,14 +193,29 @@ export function MineProvider({ children }: { children: ReactNode }) {
     })()),
     pieceFile: (id) => { const p = pieces.find((x) => x.id === id); return p && unpacked(p); },
     keepFit: async (next) => { await store.put("notes", "fit", next); setFit(next); },
+    keepAudience: async audience => setFit(await store.saveAudience(audience)),
     forget: async () => {
       await store.empty();
-      setCleared(true); // The legacy acknowledgement can take a while. Hide old chats now.
-      if (!visitorScope) await api("DELETE", "me").catch(() => {});
+      if (!await finishDeletion()) throw new Error("Vesta could not confirm server deletion.");
     },
   }), [ready, temporary, problem, chats, saved, pieces, fit]);
-  return cleared ? <p className="page" role="status">Finishing deletion…</p>
-    : <Context.Provider value={mine}>{children}</Context.Provider>;
+  if (cleared === "pending") return <p className="page" role="status">Finishing deletion…</p>;
+  if (cleared === "unconfirmed") return <main className="page">
+    <h1>Cleared on this device</h1>
+    <p role="alert" className="problem">Vesta could not confirm deletion of older copies on the server.</p>
+    <p className="lead">Retry only if you’re still using the same account. Continuing leaves any server copies in place.</p>
+    <div className="actions">
+      <button className="button main" onClick={async () => { if (await finishDeletion()) location.replace("/"); }}>Retry server deletion</button>
+      <button className="button" onClick={() => location.replace("/")}>Continue</button>
+    </div>
+  </main>;
+  return <Context.Provider value={mine}>
+    {importWarning && <aside role="alert" className="problem" style={{ padding: "1rem var(--gutter)" }}>
+      Your items are saved on this device. Vesta could not confirm deletion of the older server copies.{" "}
+      <button className="link" onClick={() => setImportWarning(false)}>Dismiss</button>
+    </aside>}
+    {children}
+  </Context.Provider>;
 }
 
 /** What a question takes along, so the server needs to keep nothing. */

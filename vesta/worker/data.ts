@@ -66,29 +66,46 @@ interface Piece { id: string; name: string; photo_key: string }
 export const pieceToItem = (p: { id: string; name: string }): Item => ({ id: `own-${p.id}`, name: p.name, image: `/api/photos/${p.id}`, images: [`/api/photos/${p.id}`], sizes: [], about: "", owned: true });
 
 export async function listCloset(db: D1Database, owner: string): Promise<Item[]> {
-  const { results } = await db.prepare("SELECT id, name, photo_key FROM wardrobe WHERE owner = ? ORDER BY added_at DESC").bind(owner).all<Piece>();
+  const { results } = await db.prepare("SELECT id, name, photo_key FROM wardrobe WHERE owner = ? AND name <> '' ORDER BY added_at DESC").bind(owner).all<Piece>();
   return results.map(pieceToItem);
 }
 export const getPiece = (db: D1Database, owner: string, id: string) =>
-  db.prepare("SELECT id, name, photo_key FROM wardrobe WHERE id = ? AND owner = ?").bind(id, owner).first<Piece>();
-export async function addPiece(db: D1Database, owner: string, piece: Piece): Promise<Item | null> {
+  db.prepare("SELECT id, name, photo_key FROM wardrobe WHERE id = ? AND owner = ? AND name <> ''").bind(id, owner).first<Piece>();
+// A real garment always has a name. Leave it blank until the upload succeeds.
+// A negative timestamp cancels an in-flight write. Zero marks a closed write ready for cleanup.
+export async function reservePiece(db: D1Database, owner: string, piece: Piece): Promise<Item | null> {
   const done = await db
     .prepare("INSERT INTO wardrobe (id, owner, name, photo_key, added_at) SELECT ?1, ?2, ?3, ?4, ?5 WHERE (SELECT COUNT(*) FROM wardrobe WHERE owner = ?2) < ?6")
-    .bind(piece.id, owner, piece.name, piece.photo_key, Date.now(), MAX_CLOSET)
+    .bind(piece.id, owner, "", piece.photo_key, Date.now(), MAX_CLOSET)
     .run();
   return done.meta.changes > 0 ? pieceToItem(piece) : null;
 }
 export async function renamePiece(db: D1Database, owner: string, id: string, name: string): Promise<boolean> {
-  return (await db.prepare("UPDATE wardrobe SET name = ? WHERE id = ? AND owner = ?").bind(name, id, owner).run()).meta.changes > 0;
+  return (await db.prepare("UPDATE wardrobe SET name = ? WHERE id = ? AND owner = ? AND name <> ''").bind(name, id, owner).run()).meta.changes > 0;
 }
+export const finishPiece = async (db: D1Database, owner: string, id: string, name: string) =>
+  (await db.prepare("UPDATE wardrobe SET name = ? WHERE id = ? AND owner = ? AND name = '' AND added_at > 0").bind(name, id, owner).run()).meta.changes > 0;
+export const abandonPiece = (db: D1Database, owner: string, id: string) =>
+  db.prepare("UPDATE wardrobe SET name = '', added_at = 0 WHERE id = ? AND owner = ?").bind(id, owner).run();
 export const dropPiece = (db: D1Database, owner: string, id: string) =>
-  db.prepare("DELETE FROM wardrobe WHERE id = ? AND owner = ? RETURNING photo_key").bind(id, owner).first<{ photo_key: string }>();
+  db.prepare("DELETE FROM wardrobe WHERE id = ? AND owner = ?").bind(id, owner).run();
 
-/** Deletes everything about a visitor and gives back the photo keys to remove. */
-export async function forgetVisitor(db: D1Database, owner: string): Promise<string[]> {
-  const { results } = await db.prepare("SELECT photo_key FROM wardrobe WHERE owner = ?").bind(owner).all<{ photo_key: string }>();
-  await db.batch(["fit", "chats", "saved", "wardrobe"].map((table) => db.prepare(`DELETE FROM ${table} WHERE owner = ?`).bind(owner)));
-  return results.map((r) => r.photo_key);
+/** Keep the only reference until storage confirms removal. A new upload has a new key. */
+export async function removeLegacy(db: D1Database, owner: string, remove: (keys: string[]) => Promise<void>, id?: string): Promise<void> {
+  const scope = "owner = ?1 AND (?2 IS NULL OR id = ?2)";
+  // Serialize cancellation and selection with finalization. Never drop the reference
+  // for an upload that can still finish after the bucket delete.
+  const [, selected] = await db.batch([
+    db.prepare(`UPDATE wardrobe SET added_at = -added_at WHERE ${scope} AND name = '' AND added_at > 0`).bind(owner, id ?? null),
+    db.prepare(`SELECT photo_key FROM wardrobe WHERE ${scope} AND (name <> '' OR added_at = 0)`).bind(owner, id ?? null),
+  ]);
+  const results = selected.results as { photo_key: string }[];
+  const keys = results.map((r) => r.photo_key);
+  if (keys.length) await remove(keys);
+  await db.batch([
+    ...(id ? [] : ["fit", "chats", "saved"]).map((table) => db.prepare(`DELETE FROM ${table} WHERE owner = ?`).bind(owner)),
+    db.prepare(`DELETE FROM wardrobe WHERE ${scope} AND photo_key IN (SELECT value FROM json_each(?3))`).bind(owner, id ?? null, JSON.stringify(keys)),
+  ]);
 }
 
 // ---------- the site ----------
@@ -150,17 +167,29 @@ export async function countToday(db: D1Database, name: string): Promise<number> 
   return row?.n ?? 1;
 }
 
-/** Run daily: what nobody has touched for a year goes, and gives back the photo keys to remove. */
-export async function tidy(db: D1Database): Promise<string[]> {
+/** Run daily. Keep the references for overflow and failed bucket deletes until the next run. */
+export async function tidy(db: D1Database, removePhotos: (keys: string[]) => Promise<void>): Promise<void> {
   const old = Date.now() - 365 * 24 * 60 * 60_000;
-  const { results } = await db.prepare("DELETE FROM wardrobe WHERE added_at < ?1 AND owner NOT IN (SELECT owner FROM chats WHERE updated_at >= ?1) RETURNING photo_key").bind(old).all<{ photo_key: string }>();
   await db.batch([
     db.prepare("DELETE FROM chats WHERE updated_at < ?").bind(old),
     db.prepare("DELETE FROM saved WHERE saved_at < ?1 AND owner NOT IN (SELECT owner FROM chats WHERE updated_at >= ?1)").bind(old),
     db.prepare("DELETE FROM fit WHERE updated_at < ?1 AND owner NOT IN (SELECT owner FROM chats WHERE updated_at >= ?1)").bind(old),
     db.prepare("DELETE FROM counters WHERE day < ?").bind(new Date(Date.now() - 60 * 24 * 60 * 60_000).toISOString().slice(0, 10)),
   ]);
-  return results.map((r) => r.photo_key);
+  // A shared key is ineligible if even one piece or owner is still active.
+  const active = "(name <> '' AND (added_at >= ?1 OR owner IN (SELECT owner FROM chats WHERE updated_at >= ?1))) " +
+    "OR (name = '' AND abs(added_at) >= ?1 + 364 * 86400000)"; // Give unfinished uploads one day.
+  const { results } = await db.prepare(
+    `SELECT id, photo_key FROM wardrobe WHERE photo_key NOT IN (SELECT photo_key FROM wardrobe WHERE ${active}) ` +
+    "ORDER BY added_at, id LIMIT 1000"
+  ).bind(old).all<{ id: string; photo_key: string }>();
+  if (!results.length) return;
+  await removePhotos([...new Set(results.map(row => row.photo_key))]);
+  // Match the original piece and key, and recheck activity after the bucket call.
+  await db.prepare(
+    `DELETE FROM wardrobe WHERE NOT (${active}) AND (id, photo_key) IN ` +
+    "(SELECT json_extract(value, '$.id'), json_extract(value, '$.photo_key') FROM json_each(?2))"
+  ).bind(old, JSON.stringify(results)).run();
 }
 export async function recall<T>(db: D1Database, name: string): Promise<{ value: T; age: number } | null> {
   const row = await db.prepare("SELECT value, kept_at FROM kept WHERE name = ?").bind(name).first<{ value: string; kept_at: number }>();
