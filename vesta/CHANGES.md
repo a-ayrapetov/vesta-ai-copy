@@ -393,6 +393,12 @@ The laptop had the test kit only. Separate visitor spending limits, new storefro
 |---|---|---|
 | The campaign led only to jackets. | Open Shop the look for separate searches for a brown bomber, cream tank or pleated trousers. Show the photo first on phones and keep My stylist in the header. | The cover test first found only one query. Edge at 320, 384, 820 and 1440 px opened all three searches and the guest stylist dialog. The preview uses /shop with the existing access rules. |
 
+## Storefront product photos, 2026-12-27
+
+| What | Change | Evidence |
+|---|---|---|
+| People had to leave search to inspect the fabric or cut. Three repeated actions competed with each photo. | Open the seller’s photo in a native dialog and show alternate views when supplied. Keep the size, price and seller tied to the displayed offer. Put mobile filters in one row and show Reset only when relevant. | The viewer test failed before the change. Edge checked keyboard return, alternate photos, seller links and filters at 320, 384 and 1440 pixels. A separate 820 px check also covered missing images. |
+
 ## Open
 
 | What | Matters when |

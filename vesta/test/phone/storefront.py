@@ -14,10 +14,11 @@ from playwright.sync_api import expect, sync_playwright
 
 SHOP = Path(__file__).resolve().parents[2] / "client" / "public" / "shop"
 PHOTO = "https://cdn.shopify.com/example.webp"
+SECOND_PHOTO = "https://cdn.shopify.com/back.webp"
 SEARCH = "/api/store-search"
 ITEMS = [
     dict(id=f"shop-{i}", name=name, store="Example", priceCents=price, currency="USD",
-         sizes=[size], image=PHOTO, images=[PHOTO], url=f"https://store.example/products/{i}")
+         sizes=[size], image=PHOTO, images=[PHOTO, SECOND_PHOTO] if i == 0 else [PHOTO], url=f"https://store.example/products/{i}")
     for i, (name, price, size) in enumerate([
         ("Wool coat", 12000, "M"), ("Cotton coat", 8000, "S"), ("Linen coat", 10000, "M")
     ])
@@ -76,7 +77,7 @@ def exercise(browser, server, width, height):
 
     def guard(route):
         url = route.request.url
-        if url == PHOTO:
+        if url in (PHOTO, SECOND_PHOTO):
             route.fulfill(content_type="image/webp", body=server.assets["/shop/campaign.webp"][1])
         elif url == origin + SEARCH:
             if offline:
@@ -137,6 +138,22 @@ def exercise(browser, server, width, height):
         page.wait_for_function("() => document.querySelector('#products article img')?.naturalWidth > 0")
         fits()
         shot("results")
+
+        cover = cards.first.locator(".inspect")
+        cover.focus()
+        page.keyboard.press("Enter")
+        viewer = page.locator("#viewer")
+        expect(viewer).to_be_visible()
+        expect(viewer.locator("#piece-store")).to_have_attribute("href", ITEMS[0]["url"])
+        viewer.locator("#angles button").nth(1).click()
+        expect(viewer.locator("#piece-image")).to_have_attribute("src", SECOND_PHOTO)
+        fits()
+        shot("detail")
+        page.keyboard.press("Escape")
+        expect(cover).to_be_focused()
+        cards.nth(1).locator(".inspect").click()
+        expect(viewer.locator("#angles")).to_be_hidden()
+        viewer.get_by_role("button", name="Close").click()
 
         page.locator("#sort").select_option("low")
         expect(cards.first).to_contain_text("Cotton coat")

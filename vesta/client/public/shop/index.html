@@ -71,16 +71,16 @@
         <div id="filters" hidden>
           <select id="size" aria-label="Filter by size"><option value="">All sizes</option></select>
           <select id="price" aria-label="Maximum price">
-            <option value="">Price per item</option>
+            <option value="">Price</option>
             <option value="50">Up to $50</option>
             <option value="100">Up to $100</option>
             <option value="200">Up to $200</option>
             <option value="500">Up to $500</option>
           </select>
           <select id="sort" aria-label="Sort results">
-            <option value="">Best match</option>
-            <option value="low">Lowest price</option>
-            <option value="high">Highest price</option>
+            <option value="">Sort</option>
+            <option value="low">Price ↑</option>
+            <option value="high">Price ↓</option>
           </select>
           <button id="reset">Reset filters</button>
         </div>
@@ -92,6 +92,13 @@
     </section>
   </main>
   <footer><span>US stores &nbsp; / &nbsp; USD</span><button id="member" hidden>Member sign-in</button><button id="about">How shopping works</button></footer>
+  <dialog id="viewer" aria-labelledby="piece-name">
+    <form method="dialog"><button aria-label="Close" autofocus>×</button></form>
+    <h2 id="piece-name"></h2>
+    <img id="piece-image" alt="" referrerpolicy="no-referrer">
+    <div id="angles" role="group" aria-label="Product photos"></div>
+    <a id="piece-store" target="_blank" rel="noopener noreferrer"></a>
+  </dialog>
   <dialog id="info" aria-labelledby="info-title">
     <form method="dialog"><button aria-label="Close">×</button></form>
     <h2 id="info-title">How shopping works</h2>

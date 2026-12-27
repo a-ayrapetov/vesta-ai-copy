@@ -111,7 +111,7 @@ select { border: 1px solid var(--line); border-radius: 3px; background: var(--pa
   #products[aria-busy] { animation: shimmer 2s linear infinite; }
   @keyframes shimmer { to { background-position: -150% 0; } }
 }
-article a { display: block; text-decoration: none; overflow-wrap: anywhere; }
+article a { text-decoration: none; overflow-wrap: anywhere; }
 article { display: flex; flex-direction: column; min-width: 0; }
 article a { flex: 1; display: flex; flex-direction: column; padding-bottom: 8px; }
 article a:focus-visible { outline-offset: 1px; }
@@ -119,21 +119,49 @@ article a:focus-visible { outline-offset: 1px; }
 .offer strong { font-size: 18px; }
 .offer span { font-size: 14px; color: var(--wine); font-weight: 600; }
 article a:hover h3 { text-decoration: underline; }
-article .save { width: 100%; border: 1px solid var(--wine); color: var(--wine); border-radius: 24px; font-size: 14px; font-weight: 500; }
-article .try { background: var(--wine); color: white; font-size: 16px; }
-article .try:hover { background: #511226; }
-article .try:disabled { opacity: .65; }
-article .save::before { content: "+"; font-size: 19px; font-weight: normal; }
-article .save:hover { background: #f4eae6; border-color: var(--wine); }
-article .save:disabled { opacity: .6; }
+article .save, article .try { color: var(--wine); font-size: 15px; }
+article .try { border: 1px solid var(--wine); }
+article .try:hover { background: var(--wine); color: white; }
+article .save::before { content: "+"; font-size: 19px; }
+article .save:hover { text-decoration: underline; text-underline-offset: 4px; }
+article :disabled { opacity: .65; }
 article p[role=alert], #access p[role=alert] { margin: 8px 0; color: var(--wine); font-size: 14px; }
-article div { width: 100%; aspect-ratio: 4 / 5; background: #f1ede8; display: grid; place-items: center; overflow: hidden; }
-article img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
-article small { display: block; margin: 0 0 6px; overflow-wrap: anywhere; text-transform: uppercase; letter-spacing: .09em; font-size: 12px; color: var(--muted); }
-h3 { font-size: 17px; font-weight: 500; line-height: 1.28; margin: 3px 0; }
-.go { margin-top: auto; display: grid; place-items: center; text-align: center; min-height: 44px; padding: 4px;
-  font-size: 14px; border-radius: 24px; background: var(--wine); color: white; }
-article a:hover .go { background: #511226; }
+.inspect {
+  width: 100%;
+  aspect-ratio: 4 / 5;
+  position: relative;
+  cursor: zoom-in;
+  border: 0;
+  padding: 0;
+  color: var(--muted);
+  font-size: 14px;
+  background: white;
+  overflow: hidden;
+}
+.inspect:not(:disabled)::after {
+  content: "+";
+  position: absolute;
+  right: 6px;
+  bottom: 6px;
+  background: var(--paper);
+  color: var(--ink);
+  width: 30px;
+  font: 24px/30px var(--serif);
+}
+.inspect:disabled { cursor: default; }
+article img { position: absolute; inset: 0; width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+article small { display: block; margin-top: auto; padding: 8px 0; color: var(--wine); font-size: 14px; }
+article a:hover small { text-decoration: underline; text-underline-offset: 4px; }
+h3 { font: 21px/1.12 var(--serif); letter-spacing: -.025em; margin: 5px 0; }
+#viewer { width: min(94vw, 680px); max-height: 95svh; padding: 16px; }
+body:has(#viewer[open]) { overflow: hidden; }
+#piece-name { font: 22px/1.16 var(--serif); padding: 0 46px 14px 0; overflow-wrap: anywhere; }
+#piece-image { width: 100%; height: 58svh; object-fit: contain; display: block; background: white; }
+#angles { display: flex; gap: 8px; overflow-x: auto; padding: 8px 3px; }
+#angles button { flex: 0 0 48px; background: white; }
+#angles img { width: 48px; height: 60px; object-fit: contain; }
+#angles [aria-pressed=true] { outline: 2px solid var(--wine); }
+#piece-store { display: block; text-align: center; background: var(--wine); color: white; padding: 12px; margin-top: 10px; overflow-wrap: anywhere; text-decoration: none; }
 #home { display: flex; margin: 30px auto 0; }
 dialog { padding: 46px 28px 32px; border: 0; width: min(450px, 92vw); background: var(--paper); color: var(--ink); }
 dialog::backdrop { background: #1f140e80; }
@@ -159,7 +187,6 @@ dialog .primary { width: 100%; }
   nav { order: 1; gap: 0 8px; width: 100%; flex-wrap: wrap; justify-content: space-between; }
   header button { overflow-wrap: anywhere; }
   .tools, #filters, #products, .intro { min-width: 0; }
-  #filters { grid-template-columns: repeat(auto-fit, minmax(min(100%, 8em), 1fr)); }
   dialog { overflow-wrap: anywhere; }
   .hero { grid-template-columns: 1fr; }
   .intro { padding-block: 28px 16px; }
@@ -184,15 +211,28 @@ dialog .primary { width: 100%; }
   .shopping .tools { gap: 10px; }
   h2 { font-size: 32px; }
   #products { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 25px 12px; }
-  #filters { display: grid; width: 100%; }
+  #filters {
+    display: flex;
+    width: 100%;
+    gap: 0;
+    border-block: 1px solid var(--line);
+  }
+  #filters select {
+    flex: 1 1 5em;
+    border: none;
+    background: transparent;
+    border-radius: 0;
+    padding-inline: 2px;
+  }
+  #filters select:not(:first-child) { border-left: 1px solid var(--line); }
+  #filters select:has(option:checked:not([value=""])) { color: var(--wine); font-weight: 600; }
+  #reset { flex-basis: 100%; border-top: 1px solid var(--line); }
+  article .save, article .try { font-size: 14px; }
   select { max-width: 100%; padding-inline: 6px; width: 100%; }
-  article div { aspect-ratio: 1; }
-  article small { font-size: 12px; letter-spacing: .05em; }
-  h3 { font-size: 15px; }
+  article small { font-size: 13px; }
+  h3 { font-size: 18px; }
   #hint { font-size: 14px; margin: 8px 0 14px; }
-  .shopping .intro { padding-block: 12px; }
   .tools { gap: 8px; }
-  #filters { gap: 6px; }
   select { font-size: 16px; min-width: 0; }
   .offer strong { font-size: 16px; }
   footer { font-size: 12px; }

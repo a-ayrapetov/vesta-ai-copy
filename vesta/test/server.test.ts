@@ -2381,3 +2381,12 @@ test("the cover offers three distinct garment searches and a separate stylist en
   expect(queries).toEqual(["Women's brown leather bomber jacket", "Cream ribbed tank top", "Women's pleated trousers"]);
   expect(page).toContain('id="studio"');
 });
+
+test("the storefront includes a keyboard-dismissable photo viewer with a seller link", async () => {
+  const { default: html } = await import("../client/public/shop/index.html?raw");
+  expect(html).toContain('<dialog id="viewer" aria-labelledby="piece-name">');
+  const viewer = html.split('<dialog id="viewer"')[1].split("</dialog>")[0];
+  expect(viewer).toContain('method="dialog"');
+  expect(viewer).toContain('id="piece-store"');
+  expect(viewer).toContain('referrerpolicy="no-referrer"');
+});

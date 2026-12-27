@@ -20,34 +20,85 @@ function label(tag, text) {
   return node;
 }
 
+const viewer = byId("viewer"), fullPhoto = byId("piece-image"), angles = byId("angles");
+
+function preview(item, offer, photos) {
+  byId("piece-name").textContent = item.name;
+  const shop = byId("piece-store");
+  shop.href = item.url;
+  shop.textContent = offer + " · " + (item.store || new URL(item.url).hostname) + " ↗";
+  fullPhoto.alt = item.name;
+  fullPhoto.src = photos[0];
+  angles.hidden = photos.length < 2;
+  if (!angles.hidden) {
+    photos.forEach((url, index) => {
+      const button = document.createElement("button");
+      button.setAttribute("aria-label", "Photo " + (index + 1) + " of " + photos.length);
+      button.setAttribute("aria-pressed", String(index === 0));
+      const thumb = new Image();
+      thumb.alt = "";
+      thumb.referrerPolicy = "no-referrer";
+      thumb.onerror = () => {
+        if (button.parentNode !== angles) return;
+        button.remove();
+        angles.hidden = angles.childElementCount < 2;
+        if (fullPhoto.src === thumb.src) angles.firstElementChild?.click();
+      };
+      thumb.src = url;
+      button.append(thumb);
+      button.onclick = () => {
+        fullPhoto.src = url;
+        for (const choice of angles.children) choice.setAttribute("aria-pressed", String(choice === button));
+      };
+      angles.append(button);
+    });
+  }
+  viewer.showModal();
+}
+
+viewer.addEventListener("close", () => {
+  fullPhoto.removeAttribute("src");
+  angles.replaceChildren();
+});
+
 function card(item, sizeLabel) {
   const article = document.createElement("article");
   const link = document.createElement("a");
   link.href = item.url;
   link.rel = "noopener noreferrer";
   link.target = "_blank";
-  const frame = document.createElement("div");
+  const frame = document.createElement("button");
+  frame.className = "inspect";
+  frame.setAttribute("aria-haspopup", "dialog");
+  frame.setAttribute("aria-label", "See photos of " + item.name);
   const image = document.createElement("img");
   image.alt = "";
   image.loading = "lazy";
   image.referrerPolicy = "no-referrer";
   const photos = [...new Set([item.image, ...(item.images || [])].filter(secure))];
   function nextPhoto() {
-    if (photos.length) image.src = photos.shift();
-    else frame.replaceChildren(label("span", "View photo in store"));
+    if (photos.length) {
+      image.src = photos[0];
+    } else {
+      frame.disabled = true;
+      frame.removeAttribute("aria-haspopup");
+      frame.removeAttribute("aria-label");
+      frame.replaceChildren(label("span", "View photo in store"));
+    }
   }
-  image.addEventListener("error", nextPhoto);
+  image.addEventListener("error", () => {
+    photos.shift();
+    nextPhoto();
+  });
   frame.append(image);
   nextPhoto();
   const details = label("span", "");
   details.className = "offer";
   details.append(label("strong", money.format(item.priceCents / 100)));
   if (sizeLabel) details.append(" ", label("span", "Size " + sizeLabel));
-  link.append(frame, details, label("h3", item.name),
-    label("small", item.store || new URL(item.url).hostname));
-  const go = label("span", "View in store ↗");
-  go.className = "go";
-  link.append(go);
+  frame.addEventListener("click", () => preview(item, details.textContent, photos));
+  const seller = item.store || new URL(item.url).hostname;
+  link.append(details, label("h3", item.name), label("small", "Shop at " + seller + " ↗"));
   const save = label("button", "Save to outfit"), issue = label("p", "");
   save.className = "save";
   save.setAttribute("aria-label", "Save to outfit");
@@ -59,7 +110,7 @@ function card(item, sizeLabel) {
   fit.className = "try";
   fit.setAttribute("aria-description", save.getAttribute("aria-description"));
   fit.addEventListener("click", () => enter(fit, item, issue, "try", details.textContent));
-  article.append(link, fit, save, issue);
+  article.append(frame, link, fit, save, issue);
   return article;
 }
 
@@ -88,10 +139,12 @@ function render() {
   statusLine.textContent = visible.length ? visible.length + (visible.length === 1 ? " result" : " results") : "No matches";
   hint.textContent = visible.length ? "Prices per item. Check stock in store." :
     items.length ? "Try another size or reset the filters." : "Try a broader search, like “boots” or “linen shirt”.";
+  byId("reset").hidden = !(price.value || size.value || sort.value);
   products.replaceChildren(...visible.map(({ item, sizeLabel }) => card(item, sizeLabel)));
 }
 
 function reset() {
+  if (document.activeElement === byId("reset")) (size.hidden ? price : size).focus();
   size.value = price.value = sort.value = "";
   render();
 }
@@ -130,6 +183,7 @@ history.scrollRestoration = "manual";
 
 function leaveView() {
   stopEntry();
+  if (viewer.open) viewer.close();
   if (access.open) access.close();
   if (pending) {
     pending.abort();
