@@ -13,6 +13,13 @@ import { isEyes, isPlan, isTryOn, KEY, offered, PHOTO, TINY, plan, RECORDED, say
 afterEach(() => vi.unstubAllGlobals());
 afterAll(stopServer);
 
+test("short phones: keep portrait cards clear and make the landscape follow-up accessible", async () => {
+  const { readFileSync } = await import("node:fs");
+  const css = readFileSync("client/style.css", "utf8");
+  expect(css).toContain(".ask:has(.turn) .composer { position: static; }");
+  expect(css).toMatch(/@media[^{}]*orientation: landscape[^{}]*\{[^}]*\.ask:has\(\.turn\) \.composer:not\(\.photo-draft\)[^{]*\{[^}]*position: sticky/);
+});
+
 async function nightlyCloset(remove: (keys: string[], db: D1Database) => Promise<void>) {
   const { worker, env } = await server({ store: () => ({ result: { structuredContent: { products: [] } } }) });
   const PHOTOS = { delete: (keys: string[]) => remove(keys, env.DB) } as unknown as R2Bucket;
@@ -565,6 +572,23 @@ test("closet: an untouched piece gets one suggested name and can still be rename
   await store.renameClosetPiece(id, "Blue sweater");
   expect(await store.get("closet", id)).toEqual({ id, name: "Blue sweater" });
   await store.drop("closet", id);
+});
+
+test("stylist: overlapping taps on one offer preserve toggle order without changing another size", async () => {
+  const store = await import("../client/store");
+  const id = "tap-order";
+  const entry = { item: { id, url: "https://example.com/size8" }, at: 1 };
+  const other = { item: { id, url: "https://example.com/size9" }, at: 2 };
+  const pending = new Map<string, Promise<typeof entry | undefined>>();
+  const tap = (offer = entry) => store.toggleOffer(pending, offer, false);
+  await Promise.all([tap(), tap()]);
+  expect(await store.get("saved", id)).toBeUndefined();
+  await Promise.all([tap(), tap(), tap()]);
+  expect(await store.get("saved", id)).toEqual(entry);
+  await Promise.all([tap(other), tap(other)]);
+  expect(await store.get("saved", id)).toEqual(entry);
+  expect(pending.size).toBe(0);
+  await store.drop("saved", id);
 });
 
 test("storefront: overlapping saves in temporary storage keep the first offer until removal", async () => {

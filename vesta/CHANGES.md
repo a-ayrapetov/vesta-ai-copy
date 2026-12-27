@@ -3,6 +3,15 @@
 Anisa's original is untouched: `AnisaAl/vesta-ai-copy`, and the `main` branch here. Everything below is on
 branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git log -- vesta`.
 
+## 2026-12-27 | Phone stress follow-up
+
+| Area | Change and evidence |
+|---|---|
+| Repeated taps | Process overlapping Save taps for the same product in order. Three quick taps should keep one copy and leave a different saved offer alone. |
+| Landscape | Keep the reply box, person choice and direct search in a compact row on wide, short screens. The outfit total sits next to the fitting action. Check hit targets, portrait reflow and enlarged text. |
+| Photo review timing | Enter could arrive while review was disabled during startup. Wait for the enabled control and verify that no request went out beforehand. Keep the existing review and send safeguards. |
+| Shopper tests | Use one local server for the page and its test controls. Return a failure exit code when any assertion fails so unattended runs notice it. |
+
 ## 2026-12-27 | Architecture review and offline fault tests
 
 | Area | Change and evidence |

@@ -9,7 +9,11 @@ T=tempfile.mkdtemp(); os.makedirs(T+'/bad'); os.makedirs(T+'/shots'); os.chdir(T
 for n,size in(('man_full.jpg',(900,1400)),('garment.jpg',(800,800)),('bad/dog.jpg',(700,500)),('bad/black.jpg',(1200,1600)),('bad/one_pixel.png',(1,1)),('bad/man.webp',(900,1400)),('bad/man.gif',(900,1400)),('bad/stretched.jpg',(2400,300)),('bad/huge.jpg',(12000,9000))): Image.new('RGB',size,(90,120,160)).save(n)
 open('bad/text.jpg','w').write('not a photo'); open('bad/empty.jpg','w').close(); open('bad/doc.pdf','w').write('%PDF-1.4')
 from playwright.sync_api import sync_playwright
-B=os.environ.get('B','http://localhost:8898'); g=lambda p: json.load(U.urlopen('http://localhost:8898'+p))
+B=os.environ.get('B','http://localhost:8898')
+from urllib.parse import urlsplit
+if urlsplit(B).hostname not in ('localhost','127.0.0.1') or urlsplit(B).scheme != 'http':
+    raise SystemExit("Use the local test server.")
+g=lambda p: json.load(U.urlopen(B+p))
 UA='Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1' if os.environ.get('IPHONE') else 'Mozilla/5.0 (Linux; Android 16; SM-S916U) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36'
 bad=[]
 def t(name,c,extra=''):
@@ -165,6 +169,12 @@ def fit(p,c):
     p.fill('#height','5\'10'); p.fill('#bust','40'); p.fill('#waist','34'); p.fill('#hips','40'); p.click('text=Save my fit'); p.wait_for_function("/Rect|Hour|Pear|Tri|App|Oval/i.test(document.querySelector('.result h2')?.innerText)"); t('a shape comes out',p.inner_text('.result h2')!='',p.inner_text('.result h2')); p.click('text=Centimetres'); p.wait_for_timeout(200); t('switch to cm converts',p.input_value('#bust') in('101.5','102','101.6'),p.input_value('#bust'))
 def small(p,c):
     p.set_viewport_size({'width':320,'height':480}); ask(p,'boots'); w=p.evaluate('[document.documentElement.scrollWidth,innerWidth]'); t('320 wide: no sideways scroll',w[0]<=w[1],w); p.screenshot(path='shots/S_320.png'); p.set_viewport_size({'width':740,'height':360}); p.wait_for_timeout(300); p.screenshot(path='shots/S_land.png'); t('on its side: typing box in view',p.locator('textarea').bounding_box()['y']<360)
+    for selector in ('.composer textarea', '.composer .pick-link', '.store-search', '.wear-look p'):
+        t('landscape can reach '+selector, p.locator(selector).first.evaluate("""el => {
+            const r = el.getBoundingClientRect()
+            return r.y >= 0 && r.bottom <= innerHeight &&
+                el.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2))
+        }"""))
     if os.environ.get('IPHONE'): return # an iPhone does not enlarge the letters of a page this way
     p.set_viewport_size({'width':384,'height':740}); p.add_style_tag(content='html{font-size:200%!important}'); p.wait_for_timeout(300); p.screenshot(path='shots/S_big.png'); w=p.evaluate('[document.documentElement.scrollWidth,innerWidth]'); t('letters twice as big: no sideways scroll',w[0]<=w[1],w); vw=384
     for l in('My fit','Closet','Saved'):
@@ -228,8 +238,9 @@ def twotabs(p,c):
 def nostore(p,c):
     c2=b.new_context(viewport={'width':384,'height':740},is_mobile=True,has_touch=True,user_agent=UA); q=c2.new_page(); e=[]; q.on('pageerror',lambda x:e.append(str(x)[:200])); q.add_init_script("Object.defineProperty(window,'indexedDB',{get(){throw new Error('no')}});Object.defineProperty(window,'sessionStorage',{get(){throw new Error('no')}})"); q.goto(B); q.wait_for_selector('.welcome'); ask(q,'boots'); t('a browser that stores nothing still answers',turns(q)==1 and not e,e); c2.close()
 with sync_playwright() as pw:
-    IP=os.environ.get('IPHONE'); b=(pw.webkit if IP else pw.chromium).launch(**({'proxy':{'server':os.environ['HTTPS_PROXY'],'bypass':'localhost'}} if os.environ.get('HTTPS_PROXY') else {}))
+    IP=os.environ.get('IPHONE'); b=(pw.webkit if IP else pw.chromium).launch(**({'proxy':{'server':os.environ['HTTPS_PROXY'],'bypass':'localhost,127.0.0.1'}} if os.environ.get('HTTPS_PROXY') else {}))
     only=sys.argv[1:]
     for f in(upgrade,shared_queue,endless,left,closed,nothing,search,double,triple,back,top,looks,fitsave,names,long,code,typed,switch,overtaken,errors,tunnel,tunnel_closed,files,sheet,tryon,closet,fit,small,history,swipe,many,twotabs,nostore):
         if not only or f.__name__ in only: part(f.__name__,f)
 print('\nFAILED:',bad or 'nothing')
+raise SystemExit(int(bool(bad)))

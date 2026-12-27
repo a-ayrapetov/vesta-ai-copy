@@ -384,6 +384,9 @@ def exercise(browser, case="group"):
             for enter in (True, False):
                 page.locator(".composer-row input").first.set_input_files(duo)
                 page.locator(".attached").wait_for()
+                # The draft can appear while the outbox is still loading. Enter bypasses button actionability.
+                expect(button("Review photo")).to_be_enabled()
+                assert not writes and not page.locator(".turn").count(), "group submitted before review was ready"
                 if enter:
                     page.locator(".composer textarea").press("Enter")
                 else:

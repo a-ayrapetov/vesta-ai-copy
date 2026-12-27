@@ -214,6 +214,29 @@ main { min-width: 0; padding-bottom: var(--bottom); }
 @media (max-height: 560px) {
   .ask:has(.turn) .composer { position: static; }
 }
+/* A short, wide phone has room for one row below the conversation.
+   Keep the scrolling layout for large text, very short keyboards and photo review. */
+@container (min-width: 39rem) {
+  @media (orientation: landscape) and (min-height: 320px) and (max-height: 560px) {
+    .ask:has(.turn) .composer:not(.photo-draft) {
+      position: sticky;
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding-block: 6px;
+    }
+    .ask:has(.turn) .composer:not(.photo-draft) .composer-row { flex: 1; min-width: 0; }
+    .ask .turn > .wear-look { display: flex; flex-wrap: wrap; align-items: center; gap: .8rem; }
+    .ask:has(.turn) .composer :is(.pick-link, .store-search) {
+      width: 24%;
+      min-height: 44px;
+      margin: 0;
+      text-align: center;
+      font-size: .875rem;
+      line-height: 1.2;
+    }
+  }
+}
 .ask .track, .ask .card button, .ask .idea .button { scroll-margin-block-end: 11rem; }
 
 /* Pages */

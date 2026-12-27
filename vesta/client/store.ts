@@ -319,6 +319,24 @@ export async function removeSavedOffer<T extends { item: { url?: string } }>(id:
   return prior?.item.url === url ? undefined : prior;
 }
 
+/** Rapid taps may reach the handler before the previous write paints. Only
+ * chain this tab's taps, and still verify the actual offer in each transaction. */
+export async function toggleOffer<T extends { item: { id: string; url?: string } }>(
+  pending: Map<string, Promise<T | undefined>>, entry: T, displayedAsSaved: boolean,
+) {
+  const { id, url } = entry.item;
+  const earlier = pending.get(id);
+  const change = (async () => {
+    const committed = earlier && await earlier;
+    const remove = earlier ? !!committed && committed.item.url === url : displayedAsSaved;
+    if (remove) return removeSavedOffer<T>(id, url);
+    return (await saveShopOffer(id, entry)).entry;
+  })();
+  pending.set(id, change);
+  try { return await change; }
+  finally { if (pending.get(id) === change) pending.delete(id); }
+}
+
 // A temporary tab may still share a deletion marker, never the photo or the draft.
 async function readRevision() {
   if (!await temporary) return get<string>("notes", RESET);

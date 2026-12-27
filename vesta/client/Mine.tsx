@@ -79,6 +79,7 @@ export function MineProvider({ children }: { children: ReactNode }) {
   const shelf = useRef<Chat[]>([]);
   const setChats = (next: Chat[]) => showChats((shelf.current = next));
   const [saved, setSaved] = useState<SavedItem[]>([]);
+  const pendingSaves = useRef(new Map<string, Promise<SavedItem | undefined>>());
   const [pieces, setPieces] = useState<Piece[]>([]);
   const [fit, setFit] = useState<BodyProfileInput | null>(null);
   const [problem, setProblem] = useState("");
@@ -160,9 +161,7 @@ export function MineProvider({ children }: { children: ReactNode }) {
     },
     toggleSaved: async (item) => {
       const has = saved.some(s => s.item.id === item.id && s.item.url === item.url);
-      const result = await keep(has
-        ? store.removeSavedOffer<SavedItem>(item.id, item.url).then(entry => ({ entry }))
-        : store.saveShopOffer(item.id, { item, at: Date.now() }));
+      const result = await keep(store.toggleOffer(pendingSaves.current, { item, at: Date.now() }, has).then(entry => ({ entry })));
       if (!result) return "Couldn't change Saved. Please try again.";
       const { entry } = result;
       setSaved(old => newest([...(entry ? [entry] : []), ...old.filter(s => s.item.id !== item.id)]));
