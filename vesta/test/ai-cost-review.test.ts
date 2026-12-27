@@ -1,5 +1,5 @@
 import { afterAll, afterEach, describe, expect, test, vi } from "vitest";
-import { ask, reserveDrawing } from "../worker/ai";
+import { ask, reserveDrawing, reserveModel } from "../worker/ai";
 import { reserveAI, spentToday } from "../worker/data";
 import { says, server, stopServer } from "./helpers";
 
@@ -150,6 +150,65 @@ describe("drawing budget", () => {
     const { env, amounts } = await setup(site, 0);
     expect(await reserveDrawing({ ...env, AI_DOLLARS_PER_DAY: "0.34" }, klein)).toBeNull();
     expect(await amounts()).toEqual({});
+  });
+
+  test("parallel checks keep the full hold until inspection ends and refund each receipt only once", async () => {
+    const used = 500_000 - checks - dev;
+    const { draw, amounts } = await setup(device, used);
+    const finish = (await draw(dev))!;
+    const [eyes, hands] = await Promise.all([reserveModel(finish.review, 15_729), reserveModel(finish.review, 315_000)]);
+    expect(await reserveModel(finish.review, 1)).toBeNull();
+    await eyes!(240);
+    await eyes!(0);
+    await hands!(420);
+    const final = await reserveModel(finish.review, 314_957);
+    await final!(420);
+    expect(await amounts()).toEqual({ ...all(dev + checks), [device]: 500_000 });
+    await finish(true);
+    await finish(false);
+    expect(await reserveModel(finish.review, 1)).toBeNull();
+    const cost = dev + 240 + 420 + 420;
+    expect(await amounts()).toEqual({ ...all(cost), [device]: used + cost });
+  });
+
+  test("an unknown review charge stays held even if the provider reports late", async () => {
+    const { draw, amounts } = await setup(site, 0);
+    const finish = (await draw(klein))!;
+    const late = await reserveModel(finish.review, 315_000);
+    const bad = await reserveModel(finish.review, 15_729);
+    await bad!(NaN);
+    await bad!(0);
+    await finish(true);
+    await late!(420);
+    await finish(true);
+    expect(await amounts()).toEqual(all(klein + checks));
+  });
+
+  test.each([376, 377])("review needs exactly 377 more microdollars when %i are left", async remaining => {
+    const used = 500_000 - checks - klein - remaining;
+    const { draw, amounts } = await setup(device, used);
+    const finish = (await draw(klein))!;
+    await reserveModel(finish.review, 15_729); // No usage report from this reviewer.
+    const hands = await reserveModel(finish.review, 315_000);
+    await hands!(420);
+    const final = await reserveModel(finish.review, 314_957);
+    expect(Boolean(final)).toBe(remaining === 377);
+    await final?.(420);
+    await finish(true);
+    const cost = klein + 15_729 + 420 + (final ? 420 : 0);
+    expect(await amounts()).toEqual({ ...all(cost), [device]: used + cost });
+  });
+
+  test("at UTC midnight a visitor cannot use yesterday's review hold for a new call", async () => {
+    const { draw, amounts } = await setup(site, 0);
+    const finish = (await draw(dev))!;
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.now() + 86_400_000);
+      expect(await reserveModel(finish.review, 315_000)).toBeNull();
+      await finish(true);
+    } finally { vi.useRealTimers(); }
+    expect(await amounts()).toEqual(all(dev));
   });
 
   test("a visitor with twelve cents spent can afford only the 9b preview", async () => {

@@ -22,6 +22,8 @@ export interface Env {
   visitLimits?: import("./data").VisitLimits;
   /** Only a fitting request sets this. Leave time to deliver the result before the phone times out. */
   fittingDeadline?: number;
+  /** Only a drawing's reviewers can use the allowance already held for it. */
+  reserveReview?: (maximum: number) => ReturnType<typeof import("./data").reserveAI>;
 }
 
 /** An answer with a status and a message written for the shopper. */

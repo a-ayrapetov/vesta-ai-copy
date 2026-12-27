@@ -376,31 +376,26 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
     if (timeLeft < MIN_DRAW_WINDOW_MS) break;
     let model = full && tries === 1 && timeLeft >= 25_000 ? outfitEditor : MODELS[full || tries > 1 ? 1 : 0];
     let dispatched = false;
-    let released = false;
+    let finish: Awaited<ReturnType<typeof reserveDrawing>> = null;
     try {
       // A generation must leave enough allowance for the two parallel checks.
       // Only a definite refusal can select a less expensive model before dispatch.
       const cost = "steps" in model ? model.cost(pictures, width, height) : Math.ceil(model.dollars * 1e6);
-      let finish = await reserveDrawing(env, cost);
+      finish = await reserveDrawing(env, cost);
       if (!finish && "steps" in model) {
         model = MODELS[1];
         finish = await reserveDrawing(env, Math.ceil(model.dollars * 1e6));
       }
       if (!finish) throw new HttpError(503, "There isn't enough AI allowance left to make and check a preview today.");
-      let image: string;
-      try {
-        image = await make(model, () => { dispatched = true; });
-      } finally {
-        await finish(dispatched);
-        released = true;
-      }
+      const { review } = finish;
+      const image = await make(model, () => { dispatched = true; });
       made++;
       if (Date.now() >= deadline) break;
       const bytes = Uint8Array.from(atob(image), (c) => c.charCodeAt(0));
       const contentType = bytes[0] === 0x89 ? "image/png" : "image/jpeg";
       const [seen, hands] = await Promise.all([
-        compare(env, { content_type: photo.contentType, base64: photo.base64 }, { content_type: contentType, base64: image }, selection),
-        countHands(env, { contentType, base64: image }),
+        compare(review, { content_type: photo.contentType, base64: photo.base64 }, { content_type: contentType, base64: image }, selection),
+        countHands(review, { contentType, base64: image }),
       ]);
       // Keep the separate age and face checks out of diagnostics.
       console.log(JSON.stringify({
@@ -444,7 +439,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       }
       // A selfie that came back as a whole person: the face is right, the body is somebody else's. The head gives it away, it got
       // smaller. Asking the eyes was too close to call: a good picture scored 0.43 (2026-12-25)
-      const after = body.hips ? null : await readPerson(env, { contentType: photo.contentType, base64: image }, { ...person, width: side(person.width), height: side(person.height) });
+      const after = body.hips ? null : await readPerson(review, { contentType: photo.contentType, base64: image }, { ...person, width: side(person.width), height: side(person.height) });
       if (!body.hips && !after?.head) {
         why = "Trying on isn't working right now. Try again in a minute.";
         break;
@@ -462,14 +457,14 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
           prompt += " Use the face from image 1 exactly. Keep the hair and head from image 0.";
         } else if (made === 1) {
           const headless = await Promise.all(visible.map(async (g) => {
-            const model = await readPerson(env, { contentType: g.photo.content_type, base64: g.photo.base64 }, g.picture);
+            const model = await readPerson(review, { contentType: g.photo.content_type, base64: g.photo.base64 }, g.picture);
             return model?.head ? { ...g, picture: cover(g.picture, model.head) } : g;
           }));
           ({ pictures, prompt } = arrange(person, head, headless, needsCover, !body.hips, body.footwear));
         }
         continue;
       }
-      const pair = full ? await checkOutfit(env, person, bytes, visible[0].kind, body.footwear) : null;
+      const pair = full ? await checkOutfit(review, person, bytes, visible[0].kind, body.footwear) : null;
       if (full && !pair) {
         why = "I couldn't check the finished preview. Please try again in a minute.";
         break;
@@ -500,16 +495,24 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       }
       const message = (error instanceof Error ? error.message : String(error)).slice(0, 300);
       console.error(`${model.id} failed after ${Date.now() - started} ms`);
-      if (error instanceof DrawTimeout && dispatched && released && "steps" in model && tries === 1) {
+      if (error instanceof DrawTimeout && dispatched && "steps" in model && tries === 1) {
         why = "The preview took too long. Please try again in a minute.";
         continue;
       }
       // Their filter now and then flags a harmless picture (3030). Every try comes out different, so trying again is fair
-      if (!dispatched || !released || !/\b3030\b/.test(message)) {
+      if (!dispatched || !/\b3030\b/.test(message)) {
         why = "Trying on isn't working right now. Try again in a minute.";
         break;
       }
       why = "I couldn't make a good picture with these pieces. Try other ones.";
+    } finally {
+      // Settle once on success, refusal, retry or timeout. A lost acknowledgement
+      // may be a committed refund. Do not refund again or purchase another draw.
+      try {
+        await finish?.(dispatched);
+      } catch {
+        throw new HttpError(503, "I couldn't confirm the preview allowance. Please try again later.");
+      }
     }
   }
   throw new HttpError(503, why);

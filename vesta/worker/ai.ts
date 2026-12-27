@@ -3,7 +3,7 @@
  * Cloudflare account, with a daily limit in dollars. Gives null when the money for
  * today is spent or no model answers, and the caller goes on without AI, for free.
  */
-import { reserveAI } from "./data";
+import { reserveAI, today } from "./data";
 import type { Env } from "./env";
 
 export interface Photo { contentType: string; base64: string }
@@ -44,16 +44,53 @@ export const outfitEditor = {
 class ModelTimeout extends Error {}
 const CONTEXT_TOKENS = 1_048_576;
 
-/** Hold the drawing price plus one hand count and a parallel Clef check until generation ends.
- * Only a refused hold permits a cheaper draw. A failed write may already have committed.
- * Finish once before the checks reserve their own usage. A dispatched draw can still be billed
- * on timeout, so release the entire hold only when we know the request never left. */
+export function reserveModel(env: Env, maximum: number) {
+  return env.reserveReview ? env.reserveReview(maximum)
+    : reserveAI(env.DB, Number(env.AI_DOLLARS_PER_DAY), maximum, env.visitLimits);
+}
+
+/** Hold the drawing and its checks together. Refunding before inspection lets
+ * another request take the funds between the refund and the next debit. */
 export async function reserveDrawing(env: Env, cost: number) {
   const checks = 315_000 + Math.ceil(65_536 * 0.24);
   if (!Number.isSafeInteger(cost) || cost <= 0 || !Number.isSafeInteger(cost + checks)) throw new RangeError("Invalid drawing price");
-  const settle = await reserveAI(env.DB, Number(env.AI_DOLLARS_PER_DAY), cost + checks, env.visitLimits);
+  const day = today();
+  const limit = Number(env.AI_DOLLARS_PER_DAY);
+  const settle = await reserveAI(env.DB, limit, cost + checks, env.visitLimits);
   if (!settle) return null;
-  return (dispatched: boolean) => settle(dispatched === false ? 0 : cost);
+  let available = checks;
+  let closed = false;
+  const reserveReview: NonNullable<Env["reserveReview"]> = async maximum => {
+    if (closed || !Number.isSafeInteger(maximum) || maximum <= 0) return null;
+    if (day !== today()) return reserveAI(env.DB, limit, maximum, env.visitLimits);
+    // Claim synchronously. A large or unmetered first check may leave the
+    // final reviewer a little short. Admit only the difference at every cap.
+    const held = Math.min(maximum, available);
+    available -= held;
+    let extra: Awaited<ReturnType<typeof reserveAI>> = null;
+    if (held < maximum) {
+      try {
+        extra = await reserveAI(env.DB, limit, maximum - held, env.visitLimits);
+      } finally {
+        if (!extra) available += held;
+      }
+      if (!extra) return null;
+    }
+    let reported = false;
+    return async (used: number) => {
+      if (closed || reported) return;
+      reported = true;
+      if (!Number.isSafeInteger(used) || used < 0 || used > maximum) return;
+      available += Math.max(0, held - used);
+      await extra?.(Math.max(0, used - held));
+    };
+  };
+  const finish = async (dispatched: boolean) => {
+    if (closed) return;
+    closed = true;
+    await settle((dispatched === false ? 0 : cost) + checks - available);
+  };
+  return Object.assign(finish, { review: { ...env, reserveReview } });
 }
 
 // The Workers AI binding prefixes the message with the provider code. Only 3036
@@ -67,7 +104,6 @@ function outOfQuota(error: unknown): boolean {
 
 export async function ask<T>(env: Env, q: Question<T>): Promise<T | null> {
   if (!env.AI) return null;
-  const limit = Number(env.AI_DOLLARS_PER_DAY) || 0;
   const deadline = Math.min(Date.now() + TIMEOUT_MS, env.fittingDeadline ?? Infinity);
   const models = new Set((env.AI_MODELS || "").split(",").map((name) => name.trim()).filter(Boolean));
   for (const id of models) {
@@ -78,7 +114,7 @@ export async function ask<T>(env: Env, q: Question<T>): Promise<T | null> {
     const started = Date.now();
     if (started >= deadline) return null;
     try {
-      const settle = await reserveAI(env.DB, limit, maximum, env.visitLimits);
+      const settle = await reserveModel(env, maximum);
       if (!settle) continue;
       const remaining = deadline - Date.now();
       if (remaining <= 0) {

@@ -1775,6 +1775,38 @@ const dresser = (over: Record<string, number> = {}, head: object | null = { left
 const wear = (over: object = {}) => ({ photo: PHOTO, garments: [garment("Brown jacket")], ...over });
 const sentForm = (call: AiCall) => new Response(call.input.multipart.body, { headers: { "content-type": call.input.multipart.contentType } }).formData();
 
+test("try it on: other shoppers cannot take a drawing's verification allowance between reviews", async () => {
+  const balances: number[] = [];
+  const { browser, env, aiCalls } = await server({ ai: async call => {
+    // Observe the real ledger at each provider boundary, including the separate outfit review.
+    if (isTryOn(call) || balances.length) balances.push(await balance(env.DB));
+    return dresser()(call);
+  } });
+  const result = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment("Navy two-piece suit")] }));
+  expect(result.status).toBe(200);
+  expect(aiCalls.filter(isDressReview)).toHaveLength(1);
+  expect(balances.length).toBeGreaterThanOrEqual(4);
+  expect(balances.every(n => n === balances[0])).toBe(true);
+  // Release only the unused portion after all three checks have reported usage.
+  expect(balances[0] - await balance(env.DB)).toBe(315_000 + 15_729 - 240 - 2 * 420);
+});
+
+test.each([undefined, 65_000])("try it on: cover only the shortfall after a large or missing review receipt (%s)", async tokens => {
+  const { browser, env, aiCalls } = await server({ ai: call => {
+    const response = dresser()(call);
+    if (isEyes(call) && call.input.questions.match3) {
+      return { ...response, usage: tokens === undefined ? undefined : { input_tokens: tokens } };
+    }
+    return response;
+  } });
+  await seedSpend(env.DB, 3_545_000);
+  const result = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment("Navy two-piece suit")] }));
+  expect(result.status).toBe(200);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(1);
+  expect(aiCalls.filter(isDressReview)).toHaveLength(1);
+  expect(await balance(env.DB)).toBeLessThanOrEqual(4_000_000);
+});
+
 test("try it on: her photo, her face and the garment go in, a picture comes out, nothing is stored", async () => {
   const { browser, aiCalls, env } = await server({ ai: dresser() });
   const answer = await (await browser()).send("POST", "/api/tryon", wear());

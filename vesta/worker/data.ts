@@ -110,7 +110,7 @@ export async function removeLegacy(db: D1Database, owner: string, remove: (keys:
 
 // ---------- the site ----------
 
-const today = () => new Date().toISOString().slice(0, 10);
+export const today = () => new Date().toISOString().slice(0, 10);
 
 /** What AI has cost today, in dollars. */
 export async function spentToday(db: D1Database): Promise<number> {

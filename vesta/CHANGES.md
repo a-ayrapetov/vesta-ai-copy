@@ -11,6 +11,12 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 | A retry could lose the correct garment while fixing an accessory. | Compare shared body landmarks, footwear and accessories. If the garment, person and proportions pass, correct an accessory discrepancy in memory and rerun every check against the originals. | Regressions cover shoes, jewelry, conflicting inventory, extra hands, body changes, failed review and full product matching. |
 | Concurrent draws could consume the allowance needed for review. A stalled generation could consume the remaining time. | Reserve drawing and review funds together under the existing limits. Count actual input and output tiles. Release unused funds before the checks. Charge dispatched draws even on timeout. Allow the faster fallback after a stalled Dev draw when affordable and within the shared deadline. | Tests cover overlapping requests, low balances, unconfirmed writes, deadlines, pre-send cancellation and fallback verification. No changes to price limits, account settings or retention. |
 
+## 2026-12-27 | Keeping a preview's review funds available
+
+| Problem | Change | Evidence |
+|---|---|---|
+| Releasing review funds immediately after drawing let a second shopper spend them before the first picture had passed its final check. | Keep the allowance reserved through the final review. Count each check once, release only known unused funds and retain charges on timeouts. Keep the same limits and UTC reset. | The ledger test failed before the change. Local checks cover concurrent shoppers, late replies, invalid usage, double refunds and midnight. |
+
 ## 2026-12-27 | Waiting for a preview
 
 | Problem | Change |

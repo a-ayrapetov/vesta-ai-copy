@@ -4,7 +4,8 @@
  * for up to 32 photos in one call of about a third of a second.
  * https://developers.cloudflare.com/workers-ai/models/clef-2/
  */
-import { reserveAI, spentToday } from "./data";
+import { reserveModel } from "./ai";
+import { spentToday } from "./data";
 import type { Env } from "./env";
 import type { Garment } from "./words";
 
@@ -76,7 +77,7 @@ async function judge(env: Env, state: string, images: Picture[], questions: Reco
     if (!env.AI || started >= (env.fittingDeadline ?? Infinity) || images.length > MAX_PHOTOS || Object.keys(questions).length > MAX_QUESTIONS ||
         images.reduce((sum, p) => sum + imageBytes(p), 0) > MAX_IMAGE_BYTES) return null;
     // clef-2 counts both the images and questions inside its 65,536-token input window.
-    const settle = await reserveAI(env.DB, Number(env.AI_DOLLARS_PER_DAY), Math.ceil(MAX_TOKENS * MICRODOLLARS_PER_TOKEN), env.visitLimits);
+    const settle = await reserveModel(env, Math.ceil(MAX_TOKENS * MICRODOLLARS_PER_TOKEN));
     if (!settle) return null;
     const left = Math.min(LOOK_MS, (env.fittingDeadline ?? Infinity) - Date.now());
     if (left <= 0) {
