@@ -10,9 +10,9 @@ Analogy: Cloudflare is a shopping mall that rents a stall by the visit. The stal
 | Piece | Name | Made by | Does |
 |---|---|---|---|
 | Worker | `vesta` | `wrangler deploy` | All of it: screens, API, connector `/mcp`, daily job |
-| Static files | `dist/`, binding `ASSETS` | the build | Screens. The Worker runs first, so the password covers every file |
+| Static files | `dist/`, binding `ASSETS` | the build | The Worker runs first. Guests see the storefront and its approved assets. Private screens require sign-in. |
 | Database D1 | `vesta`, binding `DB` | `scripts/deploy.mjs` | The day's AI money, picture limit, leftovers of old visitors. One migration, `migrations/0001_start.sql` |
-| Storage R2 | `vesta-photos`, binding `PHOTOS` | `scripts/deploy.mjs` | Only old photos from before 2026-12-25. New ones never leave the phone |
+| Storage R2 | `vesta-photos`, binding `PHOTOS` | `scripts/deploy.mjs` | Legacy photos. New private features can send photos to Cloudflare for processing. Only a garment photo cleared by the person check may go to store image search. |
 | Workers AI | binding `AI` | `wrangler.jsonc` | Text, eyes, pictures. No API key, nothing that expires |
 | Rate limiter | binding `LIMITER`, 20 a minute | `wrangler.jsonc` | Per visitor |
 | Cron | `17 8 * * *` UTC | `wrangler.jsonc` | Daily clean-up |

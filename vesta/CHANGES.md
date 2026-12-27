@@ -259,6 +259,19 @@ it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 | Store throttling could trigger more requests, and a sold-out variant could be shown first. | Observe Shop retry instructions, retry temporary errors once, share concurrent matching text results within a Worker instance and skip offers explicitly marked unavailable. | Thirteen catalog regressions cover busy stores, retry timing, cache behavior, missing inventory and unavailable variants. |
 | The old release guard demanded a locked homepage. | Accept the old lock only before updating. Afterwards require two marked shop pages and four private routes that refuse guest access. | Release tests check both versions, leaked cookies, bad pages and unexpected public access. |
 
+## Reliability review, 2026-12-27 UTC
+
+| Problem | Change | Regression evidence |
+|---|---|---|
+| A model could return a valid answer and a failed refund could buy another answer. | Keep the answer and conservative reservation. Validate reported usage and stop model fallback on account exhaustion or local timeout. | Simulated refund failure, inconsistent usage, capacity errors and deadline expiry. |
+| A broken stream or page reload could repeat paid work or send a photo again. | Mark automatic text retries for rules only. Require a tap for uncertain photo delivery. Share an offline first-send claim between tabs and treat old waiting records as uncertain. | Browser scenarios cover five interrupted sends, a reload, an upgrade and two tabs reconnecting. Server tests refuse automatic photo retries and check that the AI counter stays unchanged. |
+| A store could list the expensive option first or expose sold-out sizes. | Select an eligible offer within the price range and keep its link and media. Hide unavailable options. | A $69 offer survives a $100 cap when the first option costs $140. |
+| A $100 outfit could lead with $150 of clothes. Measurements or a second per-piece cap could erase the total. | Apply the total to the proposed set with or without the planner. Choose cheaper matches or explain when no set fits. Label relaxed single-item prices even without the final picker. | Tests cover age, height, a mixed cap, an inaccurate plan, exhausted AI and missing matches. |
+| Rules could suggest children's wear to adults or skip required product checks. | Preserve explicit requests for children's clothing and withhold sensitive designs when vision is unavailable. | Local catalog fixtures cover general, targeted and follow-up requests. |
+| Malformed vision scores could permit a transfer or show an unchecked or repeatedly slimmed try-on. Large catalogs could exceed model limits. | Require valid probabilities and all required checks. Bound downloads to six at once, stop oversized files and split requests by bytes, images and questions. | Simulated photo and catalog checks include 62 products, absent and invalid scores, and failed second attempts. |
+
+The combined local suite passed 343 tests. Model and merchant responses in these tests are fixtures. Physical devices and paid model quality still need separate checks.
+
 ## Open
 
 | What | Matters when |
