@@ -18,5 +18,7 @@ const offline = (): Plugin => ({
 export default defineConfig({
   root: "client",
   plugins: [react(), offline()],
+  // On Windows Vite climbs out of this folder, finds the old version's Tailwind settings at the top of the repository and fails
+  css: { postcss: {} },
   build: { outDir: "../dist", emptyOutDir: true, assetsInlineLimit: 0 },
 });
