@@ -39,24 +39,28 @@ export function PersonPicker({ mode, file, onPick, close, onSolo }: Props & {
   const [picking, setPicking] = useState(false);
   // A missed person is possible. Even a presumed solo photo needs an explicit review.
   const solo = onSolo && group && group.people.length <= 1 && !picking;
-  const frame = useRef<HTMLCanvasElement>(null);
+  const frame = useRef<HTMLDivElement>(null);
   const number = useRef(0);
 
   useEffect(() => {
     const sheet = dialog.current!;
     sheet.showModal();
-    let active = true;
-    void import("./groupPhoto").then(m => m.groupPhoto(file)).then(data => {
-      if (!active) return;
-      setGroup(data);
+    const job = new AbortController();
+    const { signal } = job;
+    void import("./groupPhoto").then(m => m.groupPhoto(file, signal)).then(data => {
+      if (!signal.aborted) setGroup(data);
     }).catch(() => {
-      if (active) setProblem("I couldn't read this photo on this device. Try a clear JPEG or PNG, or describe the outfit.");
-    }).finally(() => { if (active) setReading(false); });
-    return () => { active = false; number.current++; sheet.close(); };
+      if (!signal.aborted) setProblem("I couldn't read this photo on this device. Try a clear JPEG or PNG, or describe the outfit.");
+    }).finally(() => { if (!signal.aborted) setReading(false); });
+    return () => { job.abort(); number.current++; sheet.close(); };
   }, [file]);
 
   useEffect(() => {
-    if (group && !preview && frame.current) frame.current.getContext("2d")!.drawImage(group.source, 0, 0);
+    // Show the decoded canvas itself, even after reselecting. No second full-size copy.
+    if (group && !preview && frame.current) {
+      group.source.setAttribute("aria-label", "Your photo");
+      frame.current.replaceChildren(group.source);
+    }
     if (!preview) return;
     const url = URL.createObjectURL(preview);
     setPicture(url);
@@ -116,7 +120,7 @@ export function PersonPicker({ mode, file, onPick, close, onSolo }: Props & {
               const x = (e.clientX - box.left) / box.width, y = (e.clientY - box.top) / box.height;
               void pick(personAt(group.people, group.width, x * group.width, y * group.height), { x, y });
             }}>
-            <canvas ref={frame} width={group.source.width} height={group.source.height} aria-label="Your photo" />
+            <div ref={frame} style={{ height: "100%" }} />
             {!solo && group.people.map(({ x, y }, i) => <button key={i} type="button" aria-label={"Person " + (i + 1)}
               style={{ left: 100 * x / group.width + "%", top: 100 * y / group.height + "%" }}
               disabled={reading} onClick={e => { e.stopPropagation(); void pick(i); }}>{i + 1}</button>)}

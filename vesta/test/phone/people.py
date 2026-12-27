@@ -317,7 +317,43 @@ def exercise(browser, case="group"):
             print(name, "PASS prior photo waits, only the newly confirmed person sent", flush=True)
             return
         shot("ask")
+        # Hold the first decode until after Cancel, then reopen with the same file.
+        page.evaluate("""() => {
+          const decode=window.createImageBitmap, draw=CanvasRenderingContext2D.prototype.drawImage;
+          const close=ImageBitmap.prototype.close, read=CanvasRenderingContext2D.prototype.getImageData;
+          let cancelled;
+          window.createImageBitmap=async (...args) => {
+            window.createImageBitmap=decode;
+            cancelled=await decode(...args);
+            return new Promise(ok=>{
+              window.finishDecode=()=>ok(cancelled);
+              document.documentElement.dataset.decoded="yes";
+            });
+          };
+          ImageBitmap.prototype.close=function() {
+            if(this===cancelled) document.documentElement.dataset.released="yes";
+            return close.call(this);
+          };
+          CanvasRenderingContext2D.prototype.drawImage=function(img,...args) {
+            if(img===cancelled) window.drewCancelled=true;
+            else if(img instanceof ImageBitmap) window.sourceForTest=this.canvas;
+            return draw.call(this,img,...args);
+          };
+          window.readAreas=[];
+          CanvasRenderingContext2D.prototype.getImageData=function(...args) {
+            if(this.canvas===window.sourceForTest) window.readAreas.push(args[2]*args[3]);
+            return read.apply(this,args);
+          };
+        }""")
+        page.locator(".welcome .pick-person input").first.set_input_files(duo)
+        page.locator("html[data-decoded=yes]").wait_for()
+        button("Cancel selection").tap()
+        page.locator(".people").wait_for(state="detached")
+        page.evaluate("() => window.finishDecode()")
+        page.locator("html[data-released=yes]").wait_for()
+        assert not page.evaluate("() => !!window.drewCancelled") and not models and not writes, "cancelled image was drawn"
         select(".welcome", duo)
+        assert page.locator(".person-frame canvas").evaluate("el => el === window.sourceForTest")
         shot("choose")
         expect(page.locator(".person-frame button")).to_have_count(2)
         button("Person 1").tap()
@@ -326,6 +362,9 @@ def exercise(browser, case="group"):
         button("Person 2").tap()
         page.locator(".person-preview").wait_for()
         shot("preview")
+        areas = page.evaluate("() => window.readAreas")
+        assert len(areas) == 2 and all(0 < size < 800*400 for size in areas), areas
+        print(name, "cancel skipped drawing and scanning, selected pixel reads", areas, "instead of 320000 each", flush=True)
         button("Find this look").tap()
         photo = page.locator(".attached img")
         photo.wait_for()

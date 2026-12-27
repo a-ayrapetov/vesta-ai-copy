@@ -15,6 +15,12 @@ Owner: Arkadiy Ayrapetov. No coding background. He directs, the AI does the work
 
 If the head of `vesta-cloud` is not the commit you were told, another session wrote in between: read its commits first.
 
+## Photo processing on busy devices, 2026-12-27 UTC
+
+Each open picker has a separate cancellation signal. Close a decoded bitmap even when the user leaves before the image loads. Check again after the shared model loads, before starting detection. A cancelled request must never reset the engine for the next one. A [MediaPipe detection](https://ai.google.dev/edge/api/mediapipe/js/tasks-vision.poselandmarker) already running is synchronous and can still finish. The picker reuses its source canvas. Read only the [pixel rectangle](https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/getImageData) around the selected outline, round outward and keep the original mask, sample positions and final single-person check.
+
+Run `test/photo-work.test.ts` for delayed decoding, shared engine reuse and exact pixels at odd dimensions. The group case in `test/phone/people.py` pauses a real decode, cancels, reopens, counts the pixels read and checks the submitted markers. Under a deliberately low CPU ceiling, a 15-second wait expired on a subsequent measurement screen. Both engines completed with additional time and the same assertions. The eight selection screenshots matched the prior build exactly. Pixel counts measure this operation only. Physical phone speed is unmeasured.
+
 ## Private fitting room, phase one, 2026-12-27 UTC
 
 Ask, Try on and My fit share a local person picker. Open **Pick a person in a photo** or **Pick me from a group**. Tap a number or tap an unmarked outfit to scan that area again. Check the cutout. In Ask, **Find this look** attaches an outfit reference and **This is me** attaches a shopper. Then press **Send**. In Try on, **Try it on me** sends the reviewed cutout. In My fit, **Measure me** uses the cutout locally. No new public route, key, storage service or package.

@@ -8,7 +8,8 @@ function canvas(width: number, height: number) {
   return c;
 }
 
-async function detect(source: HTMLCanvasElement) {
+async function detect(source: HTMLCanvasElement, signal?: AbortSignal) {
+  if (signal?.aborted) throw signal.reason;
   const { width, height } = source;
   const scale = Math.min(1, 1024 / Math.max(width, height));
   const grid = canvas(Math.floor(width * scale / 8) * 8, Math.floor(height * scale / 8) * 8);
@@ -28,29 +29,35 @@ async function detect(source: HTMLCanvasElement) {
     const x = Math.round(chest("x") * grid.width), y = Math.round(chest("y") * grid.height);
     if (!(x >= 0 && x < grid.width && y >= 0 && y < grid.height)) throw new Error("Person out of frame");
     return { x, y, mask };
-  })));
+  })), signal);
   return { people, width: grid.width, height: grid.height };
 }
 
-export async function groupPhoto(file: File) {
+export async function groupPhoto(file: File, signal?: AbortSignal) {
+  if (signal?.aborted) throw signal.reason;
   const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 2048 / Math.max(bitmap.width, bitmap.height));
-  const source = canvas(Math.round(bitmap.width * scale), Math.round(bitmap.height * scale));
-  try { source.getContext("2d")!.drawImage(bitmap, 0, 0, source.width, source.height); }
-  finally { bitmap.close(); }
-  return { source, ...await detect(source) };
+  let source: HTMLCanvasElement;
+  try {
+    if (signal?.aborted) throw signal.reason;
+    const scale = Math.min(1, 2048 / Math.max(bitmap.width, bitmap.height));
+    source = canvas(Math.round(bitmap.width * scale), Math.round(bitmap.height * scale));
+    source.getContext("2d")!.drawImage(bitmap, 0, 0, source.width, source.height);
+  } finally { bitmap.close(); }
+  return { source, signal, ...await detect(source, signal) };
 }
 
-export type GroupPhoto = Awaited<ReturnType<typeof groupPhoto>>;
+export type GroupPhoto = { source: HTMLCanvasElement; signal?: AbortSignal } & Awaited<ReturnType<typeof detect>>;
 
 /** Re-scan around an unmarked tap. A nearby person is never a substitute. Also
  * subtract every outline already seen in the wide view, even if it was missed here. */
 export async function closerLook(group: GroupPhoto, x: number, y: number) {
-  const { source } = group;
+  const { source, signal } = group;
+  if (signal?.aborted) return null;
   const area = closerView(source.width, source.height, x, y);
   const tile = canvas(area.width, area.height);
   tile.getContext("2d")!.drawImage(source, -area.left, -area.top);
-  const { people, width, height } = await detect(tile);
+  const { people, width, height } = await detect(tile, signal);
+  if (signal?.aborted) return null;
   const tx = (x * source.width - area.left) / area.width * width;
   const ty = (y * source.height - area.top) / area.height * height;
   const selected = personAt(people, width, tx, ty);
@@ -66,13 +73,14 @@ export async function closerLook(group: GroupPhoto, x: number, y: number) {
     }
     people.push({ x: 0, y: 0, mask });
   }
-  return cutout({ source: tile, people, width, height }, selected, Math.floor(ty) * width + Math.floor(tx));
+  return cutout({ source: tile, people, width, height, signal }, selected, Math.floor(ty) * width + Math.floor(tx));
 }
 
 /** Start blank. Copy only confident pixels from the chosen component.
  * Only this cutout is eligible for submission from the group picker. */
 export async function cutout(group: GroupPhoto, selected: number, tapped?: number): Promise<File | null> {
-  const { width, height, source, people } = group;
+  const { width, height, source, people, signal } = group;
+  if (signal?.aborted) return null;
   const part = isolate(people, selected, width, height);
   if (!part || (tapped !== undefined && !part.alpha[tapped])) return null;
   const w = part.right - part.left + 1, h = part.bottom - part.top + 1;
@@ -82,21 +90,24 @@ export async function cutout(group: GroupPhoto, selected: number, tapped?: numbe
   const pen = out.getContext("2d")!;
   const pixels = pen.createImageData(out.width, out.height);
   pixels.data.fill(255);
-  const input = source.getContext("2d")!.getImageData(0, 0, source.width, source.height).data;
+  // Round outward in source pixels. Keep the original sampling grid and mask exactly.
+  const left = Math.floor(part.left * source.width / width), top = Math.floor(part.top * source.height / height);
+  const right = Math.ceil((part.right + 1) * source.width / width), bottom = Math.ceil((part.bottom + 1) * source.height / height);
+  const input = source.getContext("2d")!.getImageData(left, top, right - left, bottom - top);
   for (let y = pad; y < out.height - pad; y++) {
     const gy = part.top + (y - pad) / scale;
     const sy = Math.floor(gy * source.height / height);
     for (let x = pad; x < out.width - pad; x++) {
       const gx = part.left + (x - pad) / scale;
       if (!part.alpha[Math.floor(gy) * width + Math.floor(gx)]) continue;
-      const from = (sy * source.width + Math.floor(gx * source.width / width)) * 4;
+      const from = ((sy - top) * input.width + Math.floor(gx * source.width / width) - left) * 4;
       const to = (y * out.width + x) * 4;
-      for (let c = 0; c < 3; c++) pixels.data[to + c] = input[from + c];
+      for (let c = 0; c < 3; c++) pixels.data[to + c] = input.data[from + c];
     }
   }
   pen.putImageData(pixels, 0, 0);
   // Do not trust only the first pass: a connected outline can still contain two people.
-  if ((await detect(out)).people.length !== 1) return null;
+  if ((await detect(out, signal)).people.length !== 1 || signal?.aborted) return null;
   const blob = await new Promise<Blob | null>(resolve => out.toBlob(resolve, "image/png"));
   return blob && new File([blob], "selected-person.png", { type: blob.type });
 }

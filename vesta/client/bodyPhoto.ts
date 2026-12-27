@@ -34,10 +34,14 @@ function getLandmarker() {
 }
 
 /** One engine for the group picker and the separate measurement pass. Always release the WASM masks. */
-export async function readPoses<T>(canvas: HTMLCanvasElement, read: (result: import('@mediapipe/tasks-vision').PoseLandmarkerResult) => T) {
+export async function readPoses<T>(canvas: HTMLCanvasElement, read: (result: import('@mediapipe/tasks-vision').PoseLandmarkerResult) => T, signal?: AbortSignal) {
+  if (signal?.aborted) throw signal.reason;
+  const engine = await getLandmarker();
+  // A picker may close while the engine loads. The next picker can reuse it.
+  if (signal?.aborted) throw signal.reason;
   let result;
   try {
-    result = (await getLandmarker()).detect(canvas);
+    result = engine.detect(canvas);
   } catch (error) {
     landmarker = null;
     throw error;

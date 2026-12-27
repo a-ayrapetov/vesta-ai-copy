@@ -326,6 +326,13 @@ The first Android 15 run opened the app twice without crashing. Chrome exposed a
 | An old offline queue could send a whole group on reconnect or on manual retry. | Only a reviewed photo may survive as an upload across reloads. Keep the message and require reattachment for old photos. | Old waiting and uncertain entries, deliberate closet retry and one approved offline cutout sent once. |
 | “Look for”, “both colors” and a dash next to a size could distort a single-item price. Some accessory pairs lost their shared budget. | Separate product descriptions and size labels from budget words and include common accessories in shared totals. | Exact caps, real ranges, retained sizes, a single look and pairs of items. |
 
+## Less work for photo selection, 2026-12-27 UTC
+
+| What happened | Fix | Evidence |
+|---|---|---|
+| Cancelling a photo while it loaded still drew the image or started a scan. | Close the bitmap and skip pending work. Keep the shared scanner ready for another photo. | A paused decode failed before the change. Both phone engines now cancel without drawing the photo, loading the model or uploading anything. Reopening works. |
+| Showing the photo made another full-size canvas. Selecting a person read every pixel of the original image. | Display the existing canvas and read only the rectangle around the chosen outline. Keep masking and rechecking the result. | The 800 by 400 test image previously required 320,000 source pixels per selection. The new reads used 94,864 to 95,256. All eight comparison screenshots were identical. |
+
 ## Open
 
 | What | Matters when |
