@@ -5,8 +5,10 @@ from shop_to_saved import DIST, ORIGIN, ITEM
 
 
 def exercise(browser, width):
+    android = browser.browser_type.name == "chromium"
+    mobile = {"user_agent": "Mozilla/5.0 (Linux; Android 14) Chrome/127 Mobile"} if android else {}
     context = browser.new_context(viewport={"width": width, "height": 740}, is_mobile=True,
-                                  has_touch=True, service_workers="block", offline=True)
+                                  has_touch=True, service_workers="block", offline=True, **mobile)
     page = context.new_page()
     page.set_default_timeout(7500)
     errors, writes, starts = [], [], []
@@ -19,6 +21,8 @@ def exercise(browser, width):
     def route(response):
         req = response.request
         path = urlsplit(req.url).path
+        if req.url.startswith("blob:" + ORIGIN + "/"):
+            return response.continue_()
         if req.url.startswith("https://cdn.shopify.com/") and req.method == "GET":
             return response.fulfill(path=DIST / "shop/campaign.webp")
         if not req.url.startswith(ORIGIN + "/"):
@@ -70,6 +74,41 @@ def exercise(browser, width):
             page.get_by_role("button", name="Try it on" if fitting else "Save to outfit", exact=True).tap()
         expect(page).to_have_url(ORIGIN + ("/" if fitting else "/saved"))
 
+    def cancel_photo():
+        pick = room.get_by_text("Choose a photo of just you", exact=True)
+        if android:
+            ways = room.locator("dialog[open] .ways")
+            pick.tap()
+            ways.get_by_role("button", name="Close", exact=True).tap()
+            expect(ways).to_be_hidden()
+            expect(pick).to_be_visible()
+            pick.tap()
+            source = ways.get_by_text("Photos on this phone", exact=True)
+        else:
+            source = pick
+        with page.expect_file_chooser() as chooser:
+            source.tap()
+        chooser.value.set_files([])
+        if android:
+            expect(ways).to_be_hidden()
+        expect(pick).to_be_visible()
+        expect(room).to_contain_text(ITEM["name"])
+        if width == 384:
+            # A real selection must reach review, without sending the bundled portrait.
+            if android:
+                pick.tap()
+            with page.expect_file_chooser() as selected:
+                source.tap()
+            selected.value.set_files(str(DIST / "shop/campaign.webp"))
+            review = page.locator("dialog.people[open]")
+            expect(review.get_by_role("button", name="Use my solo photo")).to_be_visible(timeout=20000)
+            assert not writes
+            review.get_by_role("button", name="Cancel photo").tap()
+            expect(review).to_be_hidden()
+            expect(pick).to_be_visible()
+            expect(room).to_contain_text(ITEM["name"])
+        assert not writes
+
     def saved(count):
         page.goto(ORIGIN + "/saved")
         expect(page.locator("h1").first).to_be_visible()
@@ -92,11 +131,17 @@ def exercise(browser, width):
         expect(room.get_by_role("link").first).to_have_attribute("href", ITEM["url"])
         expect(room.get_by_text("Choose a photo of just you", exact=True)).to_be_visible()
         assert not writes
-        page.locator("dialog[open] .sheet-close").tap()
+        cancel_photo()
+        page.locator("dialog[open] .sheet-close:visible").first.tap()
         enter(preview=True)
         expect(cards).to_have_count(1)
         saved(1)
         expect(cards.first).to_contain_text(ITEM["name"])
+        cards.first.locator(".card-name").tap()
+        page.locator("dialog[open]").get_by_role("button", name="Try it on", exact=True).tap()
+        cancel_photo()
+        page.locator("dialog[open] .sheet-close:visible").first.tap()
+        expect(room).to_be_hidden()
         current = second
         saved(0)
         item.update(id="shop-223", name="Other shopper's boots")
@@ -134,7 +179,7 @@ def exercise(browser, width):
         expect(cards.first).to_contain_text(ITEM["name"])
         expect(page.get_by_text("Other shopper's boots", exact=False)).to_have_count(0)
         assert len(starts) == 7 and not errors and not writes, (starts, errors, writes)
-        print(browser.browser_type.name, width, "PASS guest fitting, scope change, member switch, local saves, no uploads")
+        print(browser.browser_type.name, width, "PASS guest fitting, photo cancellation, scope change, member switch, local saves, no uploads")
     finally:
         context.close()
 

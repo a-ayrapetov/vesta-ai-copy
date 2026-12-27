@@ -1,5 +1,6 @@
 import { Client } from "@modelcontextprotocol/client";
 import { encode as encodePng } from "fast-png";
+import { deploymentArgs } from "../scripts/release";
 import { ask } from "../worker/ai";
 import { admitVisit, reserveAI } from "../worker/data";
 import { mayRead } from "../worker/eyes";
@@ -11,6 +12,11 @@ import { isEyes, isPlan, isTryOn, KEY, offered, PHOTO, TINY, plan, RECORDED, say
 
 afterEach(() => vi.unstubAllGlobals());
 afterAll(stopServer);
+
+test("production updates preserve existing Worker variables without enabling visitor mode by default", () => {
+  expect(deploymentArgs(true)).toEqual(["deploy", "--keep-vars"]);
+  expect(deploymentArgs(false)).toEqual(["deploy"]);
+});
 
 test.each(["", "application/octet-stream", "image/jpg", "image/jpeg"])("phone import: a JPEG rejected as a bitmap opens locally with file type %j", async label => {
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
@@ -137,6 +143,18 @@ const shopAssets = (serve: (r: Request) => Response) => ({ fetch: async (r: Requ
 const shopHTMLResponse = (html = shopHTML) => new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
 const publicSearch = "/api/store-search";
 const allowSearch = { limit: async () => ({ success: true }) } as RateLimit;
+
+test("storefront: visitor markup hides the invitation before the shop script arrives", async () => {
+  const { default: html } = await import("../client/public/shop/index.html?raw");
+  const { browser, aiCalls } = await server({ env: { ...visitorEnv, ASSETS: shopAssets(() => shopHTMLResponse(html)) } });
+  const guest = await browser(false);
+  for (const path of ["/", "/shop"]) {
+    const page = await guest.send("GET", path, undefined, { accept: "text/html" });
+    expect(page.text).toContain("<html data-visitor-mode ");
+    expect(page.text).toMatch(/<span\b(?=[^>]*id="invite-note")(?=[^>]*\bhidden\b)[^>]*>/);
+  }
+  expect(aiCalls).toHaveLength(0);
+});
 
 test("storefront: first visit, stale cookies and signed-in /shop serve only the public page", async () => {
   const loaded: Request[] = [];

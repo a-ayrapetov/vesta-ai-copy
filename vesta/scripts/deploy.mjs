@@ -8,7 +8,7 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync, rmSync } from "node:fs";
-import { checkRemote, isProductionDatabase, liveOrigin, requestAt, verifyLive } from "./release.ts";
+import { checkRemote, deploymentArgs, isProductionDatabase, liveOrigin, requestAt, verifyLive } from "./release.ts";
 
 const say = (m) => console.log(`${new Date().toTimeString().slice(0, 8)} ${m}`);
 const CONFIG = "wrangler.jsonc";
@@ -62,7 +62,7 @@ try {
 
   say("Sending the app to Cloudflare");
   const build = new Date().toISOString();
-  const deployed = wrangler(["deploy", "--var", `BUILD:${build}`]).out;
+  const deployed = wrangler([...deploymentArgs(production), "--var", `BUILD:${build}`]).out;
   const url = deployed.match(/https:\/\/vesta\.[\w-]+\.workers\.dev\b/)?.[0];
   if (!url || (production && url !== liveOrigin)) throw new Error("Unexpected Vesta address after deployment");
 

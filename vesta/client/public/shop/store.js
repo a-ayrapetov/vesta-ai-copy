@@ -525,11 +525,13 @@ async function enter(button, item, issue, intent = "save", details = "") {
           scope = status.scope;
         } else if (status.mode !== "member") throw new Error();
       }
-      if (!item || carry(item, issue, intent, scope)) location.assign(destination);
-      else revealIssue(button, issue);
-      return;
+      if (item && !carry(item, issue, intent, scope)) return revealIssue(button, issue);
+      // From the bare storefront root, changing just #photo leaves the shop in place.
+      // Force a document navigation. The app consumes #photo and clears the URL.
+      const sameRoot = destination === "/#photo" && location.pathname === "/" && !location.search;
+      return location.assign(sameRoot ? "/?start=photo#photo" : destination);
     }
-    if (check.status !== 401) throw new Error();
+    if (walkIn || check.status !== 401) throw new Error();
     selected = item;
     action = intent;
     const fitting = intent === "try";

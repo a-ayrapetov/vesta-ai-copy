@@ -13,6 +13,8 @@ import { pathToFileURL } from "node:url";
 const repo = "a-ayrapetov/vesta-ai-copy";
 const branch = "refs/heads/vesta-cloud";
 export const liveOrigin = "https://vesta.aglitch.workers.dev";
+// Keep settings managed on the existing Worker, including visitor mode when configured.
+export const deploymentArgs = (production: boolean) => production ? ["deploy", "--keep-vars"] : ["deploy"];
 const digest = (s: string) => createHash("sha256").update(s.replaceAll("\r\n", "\n")).digest("hex");
 export const isProductionDatabase = (id: string) => digest(id) === "2a920f6cd35897ff51d06a3e33b3c41ebb5729bc0a1a16f629c03cfe94d7a353";
 export const readConfig = () => JSON.parse(readFileSync("wrangler.jsonc", "utf8").replace(/^\s*\/\/.*$/gm, ""));
@@ -110,7 +112,7 @@ async function main() {
   });
   assert(existsSync("dist/index.html") && existsSync("dist/sw.js"), "Build Vesta first");
   assert(![".site-key", "Link.txt", ".dev.vars", ".secrets.tmp.json"].some(p => existsSync(p)), "Unexpected credential file");
-  const args = ["deploy", "--name", "vesta", "--config", "wrangler.jsonc", "--keep-vars", "--no-autoconfig",
+  const args = [...deploymentArgs(true), "--name", "vesta", "--config", "wrangler.jsonc", "--no-autoconfig",
     "--no-experimental-provision", "--no-experimental-auto-create"];
   if (preview) {
     wrangler([...args, "--dry-run"]);
