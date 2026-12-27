@@ -47,6 +47,8 @@ async def exercise(browser, width, scenario):
             if words == "slow":
                 return await waiting.put(route)
             return await route.fulfill(json={"items": [shirt] if words == "linen" else boots})
+        if path == "/saved" and req.method == "GET":
+            return await route.fulfill(body="<h1>Saved</h1>", content_type="text/html")
         if path == "/saved" and req.method == "HEAD":
             checks += 1
             if checks == 1:
@@ -101,6 +103,18 @@ async def exercise(browser, width, scenario):
             await page.locator("#query").press("Enter")
             await expect(page.locator("article")).to_have_count(2)
             assert len(requests) == 3
+        elif scenario == "recreated page":
+            await page.goto(ORIGIN + "/saved")
+            await back()
+            await page.locator("#query").wait_for()
+            if await page.locator("#query").input_value():
+                await expect(page.locator("article")).to_have_count(2)
+            else:
+                await expect(page.locator(".sub").first).to_contain_text("previous search")
+                await search("linen")
+                await expect(page.locator("article h3")).to_have_text("Linen shirt")
+            assert "boots" not in json.dumps(await page.evaluate("history.state")).lower()
+            assert requests in (["Black boots under $200"], ["Black boots under $200", "linen"])
         elif scenario == "pending search":
             await search("slow")
             late = await asyncio.wait_for(waiting.get(), 2)
@@ -137,10 +151,10 @@ async def exercise(browser, width, scenario):
 async def main():
     failures = []
     async with async_playwright() as p:
-        for engine, width in [(p.chromium, 384), (p.webkit, 384), (p.chromium, 1280)]:
+        for engine, width in [(p.chromium, 320), (p.webkit, 320), (p.chromium, 384), (p.webkit, 384), (p.chromium, 1280)]:
             browser = await engine.launch()
             try:
-                for scenario in ("history", "restore valid query", "pending search", "switch choice", "leave choice"):
+                for scenario in ("history", "recreated page", "restore valid query", "pending search", "switch choice", "leave choice"):
                     try:
                         await exercise(browser, width, scenario)
                         print("PASS", engine.name, width, scenario)
