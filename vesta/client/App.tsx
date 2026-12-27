@@ -176,6 +176,7 @@ function Vesta() {
         <div className="app">
           <header className="side">
             <Link href="/" className="wordmark" onClick={() => open()}>Vesta</Link>
+            <a className="shop-link" href="/shop">Shop</a>
             <nav aria-label="Main">
               {PAGES.map(({ path: to, label, icon }) => (
                 <Link key={to} href={to} aria-current={path === to ? "page" : undefined}><Icon name={icon} />{label}</Link>

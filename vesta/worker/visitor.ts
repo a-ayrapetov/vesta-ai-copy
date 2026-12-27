@@ -1,6 +1,6 @@
 /**
  * Who is asking. Two separate checks:
- *  - the lock: the link's key (or the password form) lets a person in at all;
+ *  - the lock: the link's key (or the password form) lets a person into the private app;
  *  - the visitor: a signed cookie the server hands out. A made-up cookie is refused,
  *    and the database only ever sees a one-way hash of it.
  */
@@ -41,12 +41,12 @@ const cookie = (name: string, value: string, age: number, url: URL) =>
 
 const loginPage = (problem = "") => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Vesta</title>
 <style>body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#e9edf4;color:#14213d;font:17px/1.5 system-ui,sans-serif}form{width:min(20rem,88vw)}h1{font-size:2.2rem;line-height:1;margin:0 0 .6rem}label{display:block;margin:1.2rem 0 .35rem}input,button{box-sizing:border-box;width:100%;font:inherit;padding:.75rem .9rem;border-radius:4px;border:2px solid #14213d}button{margin-top:.8rem;background:#14213d;color:#fff;cursor:pointer}:focus-visible{outline:3px solid #c2185b;outline-offset:2px}[role=alert]{color:#a3123f}</style></head>
-<body><form method="post" action="/"><h1>Vesta</h1><p>This is a private test. Open the link you were sent, or type its password.</p>${problem ? `<p role="alert">${problem}</p>` : ""}<label for="key">Password</label><input id="key" name="key" type="password" autocomplete="current-password" required autofocus><button>Open Vesta</button></form></body></html>`;
+<body><form method="post" action="/"><h1>Vesta</h1><p>Use your private Vesta password to open the stylist and your saved items.</p>${problem ? `<p role="alert">${problem}</p>` : ""}<label for="key">Password</label><input id="key" name="key" type="password" autocomplete="current-password" required autofocus><button>Open Vesta</button><p><a href="/shop">Back to shopping</a></p></form></body></html>`;
 
 const page = (html: string, status: number) =>
   new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'" } });
 
-/** What a phone reads before anyone is in: the app's name, its icons, and which Android app may show this site. Nothing else. */
+/** Phone metadata only. The public storefront has its own exact routes and asset checks. */
 export const OPEN_FILES = new Set(["/.well-known/assetlinks.json", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/apple-touch-icon.png"]);
 
 /** The same two cookies, with their time started again. Only for a visitor the lock has let in. */
@@ -78,8 +78,8 @@ async function formKey(request: Request): Promise<string> {
   return keys.length === 1 ? keys[0] : "";
 }
 
-/** Undefined when the visitor may pass; otherwise the answer to send. */
-export async function lock(request: Request, env: Env, url: URL): Promise<Response | undefined> {
+/** Only undefined grants access to the private app. A first visit to / gets the public shop instead. */
+export async function lock(request: Request, env: Env, url: URL): Promise<Response | "storefront" | undefined> {
   if (!env.SITE_KEY || !env.SESSION_SECRET) return page(loginPage("Not set up yet: the site has no password."), 503);
   const pass = await sign(env.SITE_KEY, "vesta-gate");
   const has = cookies(request).vesta_gate;
@@ -103,6 +103,7 @@ export async function lock(request: Request, env: Env, url: URL): Promise<Respon
     if (url.pathname === "/mcp" || url.pathname.startsWith("/api/")) return Response.json({ message: "Wrong key." }, { status: 401 });
     return page(loginPage("That password is not right."), 401);
   }
+  if (url.pathname === "/" && (request.method === "GET" || request.method === "HEAD") && !request.headers.has("authorization")) return "storefront";
   if (url.pathname === "/mcp" || url.pathname.startsWith("/api/")) return Response.json({ message: "Open the link you were sent first." }, { status: 401 });
   return page(loginPage(), 401);
 }

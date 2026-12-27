@@ -5,6 +5,10 @@ stores that suit you, then shows them on you.
 
 Built from Anisa's Vesta AI. In one page: [REVIEW.md](REVIEW.md). Every change and why: [CHANGES.md](CHANGES.md). Rules for an AI that codes here: [AGENTS.md](AGENTS.md).
 
+## Shopping
+
+The clean homepage opens a free text search across US stores. A signed-in visitor can use **Shop** to get there. Search, filter and open a seller without joining. **My stylist** opens the private preview. Use the same browser for your own saved items.
+
 ## Run it
 
 | To do | Command |
@@ -14,13 +18,13 @@ Built from Anisa's Vesta AI. In one page: [REVIEW.md](REVIEW.md). Every change a
 | Make this copy your own site | `npm run own`, then the next line |
 | Put it online, or update it | `npx wrangler login` once, then `npm run deploy` |
 | Check the code | `npm run check` and `npm test` |
+| Check public shopping in Chromium and WebKit with local fixtures | `python test/phone/storefront.py` |
 | Play a clumsy user on the screens, no cost | `npm run build`, `node test/phone/fake.mjs`, `python3 test/phone/clumsy.py` (`IPHONE=1` for Safari's engine) |
 | Play 200 shoppers against the live site | `npm run shoppers` (about $1 of AI; `-- --ids=` or `-- --only=` for a few) |
 
-`npm run deploy` makes the database and photo storage, sets the password, uploads the app, and checks that
-strangers are refused. The link with the password in it is then in `Link.txt`, the password alone in `.site-key`. Neither file goes to git. A deploy from anywhere else (another computer, Cloudflare's build service) leaves the password as it is.
+See [CLOUDFLARE.md](CLOUDFLARE.md) before deploying. Keep existing site credentials and links private. A release must open shopping to guests and refuse them entry to the private app and MCP.
 
-## How an answer is made
+## How the private stylist makes an answer
 
 1. **Plan.** DeepSeek V4.1 reads the message, the chat so far, the photo and the closet, and writes store searches.
 2. **Search.** Shopify's store search returns live items with prices and links. Anything over budget is dropped here.

@@ -12,8 +12,9 @@ import { pathToFileURL } from "node:url";
 
 const repo = "a-ayrapetov/vesta-ai-copy";
 const branch = "refs/heads/vesta-cloud";
-const origin = "https://vesta.aglitch.workers.dev";
+export const liveOrigin = "https://vesta.aglitch.workers.dev";
 const digest = (s: string) => createHash("sha256").update(s.replaceAll("\r\n", "\n")).digest("hex");
+export const isProductionDatabase = (id: string) => digest(id) === "2a920f6cd35897ff51d06a3e33b3c41ebb5729bc0a1a16f629c03cfe94d7a353";
 export const readConfig = () => JSON.parse(readFileSync("wrangler.jsonc", "utf8").replace(/^\s*\/\/.*$/gm, ""));
 
 export function assertAccount(account: string | undefined) {
@@ -28,33 +29,47 @@ export function assertTarget(c: ReturnType<typeof readConfig>, source: Source) {
   assert(c.name === "vesta" && c.workers_dev === true && !c.routes && !c.route && !c.env, "Unexpected production target");
   assert(c.main === "worker/index.ts" && !c.build, "Unexpected Worker entry or build command");
   assert(c.assets.binding === "ASSETS" && c.assets.directory === "./dist" &&
-    c.assets.run_worker_first === true, "Assets must stay behind the login");
+    c.assets.run_worker_first === true, "The Worker must gate private assets");
   assert(c.vars.AI_DOLLARS_PER_DAY === "5" && c.ai.binding === "AI", "Review the budget or AI binding");
   assert(Object.keys(c.vars).every(k => ["AI_MODELS", "AI_DOLLARS_PER_DAY"].includes(k)), "Unexpected plain variable");
   assert.deepEqual(c.r2_buckets, [{ binding: "PHOTOS", bucket_name: "vesta-photos" }]);
   const db = c.d1_databases[0];
   assert(c.d1_databases.length === 1 && db.binding === "DB" && db.database_name === "vesta" &&
-    digest(db.database_id) === "2a920f6cd35897ff51d06a3e33b3c41ebb5729bc0a1a16f629c03cfe94d7a353", "Database mismatch");
+    isProductionDatabase(db.database_id), "Database mismatch");
   // An update must not silently ship code requiring a migration that has never run on production.
   assert.deepEqual(source.migrations, ["0001_start.sql"]);
   assert(db.migrations_dir === "migrations" && digest(source.migration) ===
     "347d4b634b74f6653b862778350c996f905ba6ac65b3e0806cef2e89d39af6ab", "Review schema before release");
 }
 
-const read = (path: string) => fetch(origin + path, {
-  method: path === "/mcp" ? "POST" : "GET", redirect: "manual", signal: AbortSignal.timeout(8000),
+export const requestAt = (origin: string) => (path: string) => fetch(origin + path, {
+  method: path === "/mcp" || path === "/api/search" ? "POST" : "GET",
+  redirect: "manual", cache: "no-store", signal: AbortSignal.timeout(8000),
 });
-async function checkLock(request: typeof read) {
-  for (const path of ["/", "/mcp"]) {
-    const response = await request(path);
-    await response.body?.cancel();
-    assert(response.status === 401, "Missing access control on " + path);
+const read = requestAt(liveOrigin);
+
+async function checkAccess(request: typeof read, beforeRelease: boolean) {
+  // Only the previous private version may require a password on both storefront addresses.
+  const home = await request("/");
+  const previous = beforeRelease && home.status === 401;
+  for (const path of ["/", "/shop", "/closet", "/index.html", "/api/search", "/mcp"]) {
+    const response = path === "/" ? home : await request(path);
+    assert(!response.headers.getSetCookie().some(cookie => /^vesta_gate=/i.test(cookie.trim())), "Unexpected sign-in on " + path);
+    if (!previous && (path === "/" || path === "/shop")) {
+      assert(response.status === 200 && /^text\/html(?:\s*;|$)/i.test(response.headers.get("content-type") ?? ""),
+        "Expected storefront HTML on " + path);
+      assert((await response.text()).includes('<meta name="vesta-page" content="storefront">'),
+        "Missing storefront marker on " + path);
+    } else {
+      await response.body?.cancel();
+      assert(response.status === 401, "Missing access control on " + path);
+    }
   }
 }
 
 export async function checkRemote(names: string[], request = read) {
   assert(names.includes("SITE_KEY") && names.includes("SESSION_SECRET"), "Live secret names missing");
-  await checkLock(request);
+  await checkAccess(request, true);
 }
 
 export async function verifyLive(marker: string, request = read, attempts = 60, delay = 1500, required = Math.min(10, attempts)) {
@@ -68,7 +83,7 @@ export async function verifyLive(marker: string, request = read, attempts = 60, 
       consecutive = 0;
     }
     if (consecutive === required) {
-      await checkLock(request);
+      await checkAccess(request, false);
       return;
     }
     if (n + 1 < attempts) await wait(delay);
@@ -113,7 +128,7 @@ async function main() {
   console.log("Deploying vesta", sha, build);
   wrangler([...args, "--var", "BUILD:" + build, "--message", "Vesta " + sha]);
   await verifyLive(build);
-  console.log("VERIFY: vesta", sha, build, "health 200, signed out 401, MCP signed out 401");
+  console.log("VERIFY: vesta", sha, build, "health 200, storefront / and /shop 200, /closet /index.html /api/search /mcp signed out 401");
 }
 if (process.argv[1] && pathToFileURL(process.argv[1]).href === import.meta.url) {
   main().catch(error => {

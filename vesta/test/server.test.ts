@@ -17,9 +17,223 @@ const good = (over: { plan?: object; eyes?: (q: string, n: number) => number; pi
 
 // ---------- who gets in ----------
 
+const storefrontMark = '<meta name="vesta-page" content="storefront">';
+const shopHTML = '<!doctype html>' + storefrontMark + '<form method="post" action="/"></form>';
+const privateHTML = '<!doctype html><title>Private Vesta</title>';
+const shopAssets = (serve: (r: Request) => Response) => ({ fetch: async (r: Request) => serve(r) }) as unknown as Fetcher;
+const shopHTMLResponse = (html = shopHTML) => new Response(html, { headers: { "content-type": "text/html; charset=utf-8" } });
+const publicSearch = "/api/store-search";
+const allowSearch = { limit: async () => ({ success: true }) } as RateLimit;
+
+test("storefront: first visit, stale cookies and signed-in /shop serve only the public page", async () => {
+  const loaded: Request[] = [];
+  const { browser } = await server({ env: { ASSETS: shopAssets(r => {
+    loaded.push(r);
+    return shopHTMLResponse(new URL(r.url).pathname === "/shop/index.html" ? shopHTML : privateHTML);
+  }) } });
+  const guest = await browser(false);
+  const member = await browser();
+  for (const [b, path] of [[guest, "/"], [guest, "/shop"], [member, "/shop/"], [member, "/shop"]] as const) {
+    for (const method of ["GET", "HEAD"]) {
+      const res = await b.send(method, path + "?utm_source=test", undefined, { accept: "text/html" });
+      expect(res.status).toBe(200);
+      expect(res.text).toBe(method === "HEAD" ? "" : shopHTML);
+      expect(res.headers.get("cache-control")).toContain("no-store");
+      expect(res.headers.get("vary")).toMatch(/cookie/i);
+      expect(res.headers.get("content-security-policy")).toContain("script-src 'self'");
+      expect(res.headers.getSetCookie()).toHaveLength(0);
+    }
+  }
+  guest.jar.set("vesta_gate", "invalid");
+  expect((await guest.send("GET", "/")).text).toBe(shopHTML);
+  for (const r of loaded) {
+    expect(r.url).toBe(SITE + "/shop/index.html");
+    expect(r.headers.has("cookie")).toBe(false);
+    expect(r.headers.has("authorization")).toBe(false);
+  }
+  const home = await member.send("GET", "/", undefined, { accept: "text/html" });
+  expect(home.text).toBe(privateHTML);
+  expect(home.headers.get("cache-control")).toContain("no-store");
+  expect(home.headers.getSetCookie()).toHaveLength(2);
+});
+
+test("storefront: canonical folder redirects stay inside the asset binding", async () => {
+  const reads: string[] = [];
+  const { browser } = await server({ env: { ASSETS: shopAssets(r => {
+    reads.push(r.url);
+    return r.url === SITE + "/shop/" ? shopHTMLResponse() : Response.redirect(SITE + "/shop/", 307);
+  }) } });
+  const response = await (await browser(false)).send("GET", "/");
+  expect(reads).toEqual([SITE + "/shop/index.html", SITE + "/shop/"]);
+  expect(response.text).toBe(shopHTML);
+});
+
+test("storefront: only three exact campaign assets are public, with no forwarded request state", async () => {
+  const urls = new Map([["/shop/store.css", "text/css"], ["/shop/store.js", "application/javascript"], ["/shop/campaign.webp", "image/webp"]]);
+  const { browser } = await server({ env: { ASSETS: shopAssets(r => {
+    const type = urls.get(new URL(r.url).pathname)!;
+    expect(r.headers.has("cookie")).toBe(false);
+    expect(new URL(r.url).search).toBe("");
+    return new Response("public", { headers: { "content-type": type, "set-cookie": "unwanted=test" } });
+  }) } });
+  const b = await browser(false);
+  b.jar.set("vesta_id", "invalid");
+  for (const [path, type] of urls) {
+    for (const method of ["GET", "HEAD"]) {
+      const r = await b.send(method, path + "?v=1");
+      expect(r.status).toBe(200);
+      expect(r.text).toBe(method === "HEAD" ? "" : "public");
+      expect(r.headers.get("content-type")).toContain(type);
+      expect(r.headers.getSetCookie()).toHaveLength(0);
+    }
+  }
+  for (const path of ["/shop/private.js", "/shop/index.html", "/shop/store.js.map", "/shop/STORE.JS", "/shop/store.css/", "/shop/%73tore.js", "/sw.js", "/vendor/engine.js"]) {
+    expect((await b.send("GET", path)).status).toBe(401);
+  }
+  expect((await b.send("POST", "/shop", {})).status).toBe(405);
+});
+
+test("storefront: missing assets, private SPA fallback and unrelated redirects fail closed", async () => {
+  const { browser, env } = await server();
+  const b = await browser(false);
+  for (const path of ["/", "/shop", "/shop/store.css", "/shop/store.js", "/shop/campaign.webp"]) {
+    const fallback = await b.send("GET", path);
+    expect(fallback.status).toBe(503);
+    expect(fallback.text).not.toContain("<title>Vesta</title>");
+  }
+  env.ASSETS = shopAssets(() => Response.redirect("https://example.invalid/shop/", 307));
+  const redirect = await b.send("GET", "/");
+  expect(redirect.status).toBe(503);
+  expect(redirect.headers.has("location")).toBe(false);
+});
+
+test("storefront: keys and bearer headers still go to the private login handler", async () => {
+  const { browser } = await server();
+  for (const path of ["/", "/shop", "/shop/"]) {
+    const b = await browser(false);
+    expect((await b.send("GET", path + "?key=wrong")).status).toBe(401);
+    expect((await b.send("GET", path, undefined, { authorization: "Bearer wrong" })).status).toBe(401);
+    const opened = await b.send("GET", path, undefined, { authorization: "Bearer " + KEY });
+    expect(opened.status).toBe(302);
+    expect(opened.headers.get("location")).toBe(path);
+    expect(b.jar.has("vesta_gate")).toBe(true);
+  }
+});
+
+test("storefront: a missing app icon or phone manifest cannot leak the private page", async () => {
+  const { browser } = await server();
+  const b = await browser(false);
+  for (const path of ["/icon.svg", "/apple-touch-icon.png", "/manifest.webmanifest", "/.well-known/assetlinks.json"]) {
+    const missing = await b.send("GET", path, undefined, { accept: "text/html" });
+    expect(missing.status).toBe(404);
+    expect(missing.text).not.toContain("<title>Vesta</title>");
+  }
+});
+
+test("storefront: search is text only with no identity, storage or AI, even with signed-in cookies", async () => {
+  const { browser, env, storeCalls, aiCalls } = await server({ ai: good(), env: { LIMITER: allowSearch } });
+  const guest = await browser(false), member = await browser();
+  const touched = vi.fn(() => { throw new Error("public data access"); });
+  for (const name of ["DB", "PHOTOS"]) Object.defineProperty(env, name, { get: touched });
+  for (const b of [guest, member]) {
+    const found = await b.send("POST", publicSearch, { message: "  black jacket  " }, { origin: SITE });
+    expect(found.status).toBe(200);
+    expect(Object.keys(found.data)).toEqual(["items"]);
+    expect(found.data.items.length).toBeGreaterThan(0);
+    expect(found.data.items.length).toBeLessThanOrEqual(10);
+    expect(found.headers.get("content-type")).toMatch(/^application\/json/);
+    expect(found.headers.get("cache-control")).toContain("no-store");
+    expect(found.headers.getSetCookie()).toHaveLength(0);
+  }
+  expect(guest.jar.size).toBe(0);
+  expect(storeCalls[0].query).toBe("black jacket");
+  expect(storeCalls[0].like).toBeUndefined();
+  expect(touched).not.toHaveBeenCalled();
+  expect(aiCalls).toHaveLength(0);
+});
+
+test("storefront: query limits, filters and browser origin are enforced before contacting stores", async () => {
+  const { browser, storeCalls, aiCalls } = await server({ ai: good(), env: { LIMITER: allowSearch } });
+  const b = await browser(false);
+  const q = { message: "boots" };
+  for (const input of [{}, { message: "  x " }, { message: "a".repeat(141) }, { message: 42 }, { message: "nazi hats" },
+    { ...q, photo: "abc" }, { ...q, mine: {} }, { ...q, history: [] }, { ...q, limit: 30 }, { ...q, chatId: "abc" }]) {
+    expect((await b.send("POST", publicSearch, input)).status).toBe(400);
+  }
+  for (const origin of ["null", "https://example.invalid"]) {
+    expect((await b.send("POST", publicSearch, q, { origin })).status).toBe(403);
+  }
+  expect((await b.send("POST", publicSearch, q, { "sec-fetch-site": "cross-site" })).status).toBe(403);
+  for (const type of ["text/plain", "application/json-patch+json", "multipart/form-data"]) {
+    expect((await b.send("POST", publicSearch, q, { "content-type": type })).status).toBe(415);
+  }
+  expect((await b.send("POST", publicSearch, { message: "ä".repeat(550) })).status).toBe(413);
+  expect((await b.send("POST", publicSearch, q, { "content-length": "2048" })).status).toBe(413);
+  for (const method of ["GET", "HEAD", "PUT", "OPTIONS", "DELETE"]) {
+    expect((await b.send(method, publicSearch)).status).toBe(405);
+  }
+  expect(storeCalls).toHaveLength(0);
+  expect(aiCalls).toHaveLength(0);
+});
+
+test("storefront: only a limited number of searches from the same network address, regardless of cookie", async () => {
+  const seen = new Set<string>();
+  const limit = vi.fn(async ({ key }: { key: string }) => {
+    const success = !seen.has(key);
+    seen.add(key);
+    return { success };
+  });
+  const { browser, storeCalls, env } = await server({ env: { LIMITER: { limit } as RateLimit } });
+  const find = async (signed: boolean, ip: string) => (await browser(signed)).send("POST", publicSearch, { message: "coat" }, { "cf-connecting-ip": ip });
+  expect((await find(false, "192.0.2.1")).status).toBe(200);
+  expect((await find(true, "192.0.2.1")).status).toBe(429);
+  expect((await find(false, "192.0.2.2")).status).toBe(200);
+  expect(limit).toHaveBeenCalledTimes(3);
+  expect(seen.size).toBe(2);
+  expect([...seen].join()).not.toContain("192.0.2.");
+  env.LIMITER = undefined;
+  expect((await find(false, "192.0.2.3")).status).toBe(503);
+  expect(storeCalls).toHaveLength(1);
+});
+
+test("storefront: price limits, children's clothing and empty results stay in the catalog path", async () => {
+  const kids = structuredClone(RECORDED.jackets);
+  for (const product of kids.result.structuredContent.products) product.title = "Toddler " + product.title;
+  const { browser, storeCalls, aiCalls } = await server({ ai: good(), store: () => kids, env: { LIMITER: allowSearch } });
+  const b = await browser(false);
+  const find = (message: string) => b.send("POST", publicSearch, { message });
+  expect((await find("black jackets")).data.items).toEqual([]);
+  expect((await find("jackets for kids")).data.items.length).toBeGreaterThan(0);
+  expect((await find("jackets for kids under $1")).data.items).toEqual([]);
+  expect(storeCalls.at(-1).filters.price.max).toBe(100);
+  expect(aiCalls).toHaveLength(0);
+});
+
+test("storefront: catalog failures never fall back to a paid service", async () => {
+  const { browser, aiCalls } = await server({ ai: good(), store: () => ({ error: { message: "unavailable" } }), env: { LIMITER: allowSearch } });
+  const r = await (await browser(false)).send("POST", publicSearch, { message: "test shoes" });
+  expect(r.status).toBe(503);
+  expect(aiCalls).toHaveLength(0);
+});
+
+test("storefront: the full private API and MCP still require a password", async () => {
+  const { browser, aiCalls, storeCalls } = await server({ ai: good(), env: { LIMITER: allowSearch } });
+  const b = await browser(false);
+  for (const path of ["/api/chat", "/api/search", "/api/store-search/", "/api/tryon", "/api/closet", "/api/name", "/api/similar", "/api/picks", "/mcp"]) {
+    expect((await b.send("POST", path, { message: "boots" })).status).toBe(401);
+  }
+  for (const path of ["/api/ideas", "/api/fit", "/api/photos/id", "/api/closet", "/api/chats", "/api/saved"]) {
+    expect((await b.send("GET", path)).status).toBe(401);
+  }
+  expect(aiCalls).toHaveLength(0);
+  expect(storeCalls).toHaveLength(0);
+  expect(b.jar.size).toBe(0);
+});
+
 test("password form submits privately and redirects to a clean address", async () => {
   const { browser, worker, env } = await server();
-  const locked = await (await browser(false)).send("GET", "/");
+  const locked = await (await browser(false)).send("GET", "/closet");
+  expect(locked.status).toBe(401);
   expect(locked.text).toContain('method="post"');
   const post = (body: string) => worker.fetch!(new Request(SITE + "/", {
     method: "POST", headers: { "content-type": "application/x-www-form-urlencoded", "content-length": String(body.length) }, body,
@@ -33,7 +247,9 @@ test("password form submits privately and redirects to a clean address", async (
     const failed = await post(invalid);
     expect(failed.status).toBe(401);
     expect(failed.headers.getSetCookie()).toHaveLength(0);
-    expect(await failed.text()).not.toContain(invalid);
+    const page = await failed.text();
+    expect(page).not.toContain(invalid);
+    expect(page).toContain('href="/shop"');
   }
 });
 
@@ -104,16 +320,19 @@ test("1000 legitimate requests share one five dollar budget", async () => {
   }
 }, 90_000);
 
-test("a stranger gets the password page; the link lets a person in once and for later", async () => {
-  const { browser } = await server();
+test("a stranger sees only the storefront; the link lets a person in once and for later", async () => {
+  const { browser } = await server({ env: { ASSETS: shopAssets(r => shopHTMLResponse(new URL(r.url).pathname === "/shop/index.html" ? shopHTML : privateHTML)) } });
   const stranger = await browser(false);
-  expect((await stranger.send("GET", "/")).status).toBe(401);
+  expect((await stranger.send("GET", "/")).text).toBe(shopHTML);
+  expect((await stranger.send("GET", "/closet")).status).toBe(401);
   expect((await stranger.send("GET", "/api/chats")).status).toBe(401);
   expect((await stranger.send("GET", "/?key=wrong")).status).toBe(401);
   const opened = await stranger.send("GET", `/?key=${KEY}`);
   expect(opened.status).toBe(302);
   expect(opened.headers.get("location")).toBe("/");
-  expect((await stranger.send("GET", "/")).status).toBe(200);
+  const home = await stranger.send("GET", "/");
+  expect(home.status).toBe(200);
+  expect(home.text).toBe(privateHTML);
 });
 
 test("without a password set, nobody gets in", async () => {
@@ -1106,10 +1325,13 @@ test("a size in the question: the picker sees which sizes each item has", async 
 // ---------- the app on a phone, 2026-12-25 ----------
 
 test.each(["/.well-known/assetlinks.json", "/manifest.webmanifest", "/icon.svg", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png", "/apple-touch-icon.png"])("a phone reads %s without the password, or the app has no name and no icon", async (path) => {
-  const { browser } = await server();
-  expect((await (await browser(false)).send("GET", path)).status).toBe(200);
+  const type = path.endsWith(".json") ? "application/json" : path.endsWith(".webmanifest") ? "application/manifest+json" : path.endsWith(".svg") ? "image/svg+xml" : "image/png";
+  const { browser } = await server({ env: { ASSETS: shopAssets(r => new Response(r.url, { headers: { "content-type": type } })) } });
+  const response = await (await browser(false)).send("GET", path);
+  expect(response.status).toBe(200);
+  expect(response.text).toBe(SITE + path);
 });
-test.each(["/", "/index.html", "/vesta.apk", "/assets/index.js", "/icon.svg/../index.html", "/.well-known/other", "/ICON.svg"])("%s stays behind the password", async (path) => {
+test.each(["/saved", "/closet", "/index.html", "/vesta.apk", "/assets/index.js", "/icon.svg/../index.html", "/.well-known/other", "/ICON.svg"])("%s stays behind the password", async (path) => {
   const { browser } = await server();
   expect((await (await browser(false)).send("GET", path)).status).toBe(401);
 });

@@ -250,6 +250,15 @@ it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 | A shopper looking for one thing had to ask the stylist. | Search stores directly without AI sends just the words to a separate catalog endpoint. It has no model fallback. A direct search cannot enter the automatic stylist retry queue. | Tests check zero AI calls with money available and at the limit, price filtering, bad requests, an empty catalog, a failed catalog and phone retry behavior. |
 | A burst of ordinary requests could use up the allowance. | Added a database test with 1,000 one-cent reservations in groups of 50. | Exactly 500 fit within the five dollar daily limit. The remaining 500 were refused. No billable requests. |
 
+## Public shopping, 2026-12-27 UTC
+
+| Problem | Change | Evidence |
+|---|---|---|
+| The shared homepage showed a password form on first visit. | Serve a responsive storefront to guests. Members keep their private home, with a Shop link. Search supports simple prompts, category shortcuts, price and listed-size filters, sorting and direct seller links. | Browser checks exercise phone and desktop layouts, keyboard use, taps, failed and empty searches, lost connections, retry and filtering. |
+| A public search could accidentally send private information or spend the stylist budget. | Accept a single short text field on a limited public route. Keep all personal and paid features private. Reject a missing storefront or unexpected HTML from the asset binding. | Tests cover cookies, malformed requests, wrong origins, unavailable stores, the AI boundary and denied access to private routes. |
+| Store throttling could trigger more requests, and a sold-out variant could be shown first. | Observe Shop retry instructions, retry temporary errors once, share concurrent matching text results within a Worker instance and skip offers explicitly marked unavailable. | Thirteen catalog regressions cover busy stores, retry timing, cache behavior, missing inventory and unavailable variants. |
+| The old release guard demanded a locked homepage. | Accept the old lock only before updating. Afterwards require two marked shop pages and four private routes that refuse guest access. | Release tests check both versions, leaked cookies, bad pages and unexpected public access. |
+
 ## Open
 
 | What | Matters when |

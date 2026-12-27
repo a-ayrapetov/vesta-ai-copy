@@ -1,4 +1,4 @@
-/** The whole server: the lock, the API, the MCP endpoint, and the web pages behind them. */
+/** The public shop and the private app, API and MCP endpoint. */
 import * as z from "zod";
 import { bodyProfileInputSchema } from "../shared/bodyProfile";
 import { FOR_KIDS, KIDS, priceLimit } from "../shared/asked";
@@ -50,16 +50,16 @@ const toBase64 = (buffer: ArrayBuffer) => {
   return btoa(out);
 };
 
-async function body<T>(request: Request, schema: z.ZodType<T>): Promise<T> {
+async function body<T>(request: Request, schema: z.ZodType<T>, maxBytes = MAX_BODY): Promise<T> {
   if (!/^application\/json\b/i.test(request.headers.get("content-type") || "")) throw new HttpError(415, "Send JSON.");
-  if (Number(request.headers.get("content-length") || 0) > MAX_BODY) throw new HttpError(413, "That is too large to send.");
+  if (Number(request.headers.get("content-length") || 0) > maxBytes) throw new HttpError(413, "That is too large to send.");
   // A body need not say how large it is, so it is counted while it is read
   const parts: Uint8Array[] = [];
   let size = 0;
   for (const reader = request.body?.getReader(); reader; ) {
     const { done, value } = await reader.read();
     if (done) break;
-    if ((size += value.length) > MAX_BODY) {
+    if ((size += value.length) > maxBytes) {
       void reader.cancel();
       throw new HttpError(413, "That is too large to send.");
     }
@@ -191,6 +191,65 @@ async function nameGarment(env: Env, photo: { contentType: string; base64: strin
   });
 }
 
+const SHOP_PAGE = "/shop/index.html";
+const SHOP_ASSETS = new Map([
+  ["/shop/store.css", ["text/css"]],
+  ["/shop/store.js", ["text/javascript", "application/javascript"]],
+  ["/shop/campaign.webp", ["image/webp"]],
+]);
+
+/** Never serve an unknown asset to guests. The binding can return the private SPA with status 200 on a miss. */
+async function storefront(request: Request, env: Env, url: URL): Promise<Response> {
+  if (request.method !== "GET" && request.method !== "HEAD") return new Response(null, { status: 405, headers: { allow: "GET, HEAD" } });
+  const types = SHOP_ASSETS.get(url.pathname);
+  // Fresh, fixed requests strip credentials, query strings, conditional headers and byte ranges.
+  const asset = (path: string) => env.ASSETS.fetch(new Request(url.origin + path, { redirect: "manual" }));
+  let file = await asset(types ? url.pathname : SHOP_PAGE);
+  if (!types && [301, 302, 307, 308].includes(file.status)) {
+    // Cloudflare canonicalizes folder indexes. Never follow a redirect supplied by the caller.
+    const location = file.headers.get("location");
+    if (location === "/shop/" || location === url.origin + "/shop/" || location === "/shop" || location === url.origin + "/shop") {
+      file = await asset("/shop/");
+    }
+  }
+  const type = file.headers.get("content-type")?.split(";")[0].trim().toLowerCase() ?? "";
+  if (file.status !== 200 || !(types ?? ["text/html"]).includes(type)) throw new HttpError(503, "The storefront isn't available right now.");
+  const headers = new Headers({ "content-type": file.headers.get("content-type")!, "cache-control": "no-cache" });
+  if (types) return new Response(request.method === "HEAD" ? null : file.body, { headers });
+  const html = await file.text();
+  if (!html.includes('<meta name="vesta-page" content="storefront">')) throw new HttpError(503, "The storefront isn't available right now.");
+  headers.set("cache-control", "no-store");
+  headers.set("vary", "Cookie, Authorization");
+  headers.set("content-security-policy", "default-src 'none'; img-src 'self' https: data:; script-src 'self'; style-src 'self'; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
+  return new Response(request.method === "HEAD" ? null : html, { headers });
+}
+
+async function catalog(message: string) {
+  if (isHate(message) || NEAR_HATE.test(message)) throw new HttpError(400, "Try a different description.");
+  const matches = await searchShops({ query: message, limit: 10, maxPriceCents: priceLimit(message) });
+  return FOR_KIDS.test(message) ? matches : matches.filter(item => !KIDS.test(item.name));
+}
+
+/** No visitor cookie, private profile, uploads or AI fallback on this endpoint. */
+async function storeSearch(request: Request, env: Env, url: URL): Promise<Response> {
+  if (request.method !== "POST") return new Response(null, { status: 405, headers: { allow: "POST" } });
+  const origin = request.headers.get("origin");
+  const site = request.headers.get("sec-fetch-site");
+  if ((origin !== null && origin !== url.origin) || (site && site !== "same-origin" && site !== "none")) {
+    throw new HttpError(403, "Not from this site.");
+  }
+  if (!/^application\/json(?:\s*;\s*charset\s*=\s*(?:utf-8|"utf-8"))?$/i.test(request.headers.get("content-type") ?? "")) {
+    throw new HttpError(415, "Send JSON.");
+  }
+  if (!env.LIMITER || !env.SESSION_SECRET) throw new HttpError(503, "Store search is unavailable right now.");
+  if (!(await env.LIMITER.limit({ key: "store-search:at:" + await address(request, env) })).success) {
+    throw new HttpError(429, "Too many searches at once. Try again in a minute.");
+  }
+  const { message } = await body(request, z.strictObject({ message: z.string().trim().min(2).max(140) }), 1024);
+  const items = (await catalog(message)).slice(0, 10);
+  return Response.json({ items }, { headers: { "cache-control": "no-store" } });
+}
+
 async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, owner: string): Promise<Response> {
   const { DB: db } = env;
   const [, , what, id] = url.pathname.split("/").map(decodeURIComponent);
@@ -202,9 +261,7 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, 
     case "POST search": {
       const { message } = await body(request, z.strictObject({ message: z.string().trim().min(1).max(2000) }));
       await throttle(request, env, "search", owner, "Too many searches at once. Try again in a minute.");
-      if (isHate(message) || NEAR_HATE.test(message)) throw new HttpError(400, "Try a different description.");
-      const matches = await searchShops({ query: message, limit: 10, maxPriceCents: priceLimit(message) });
-      const items = FOR_KIDS.test(message) ? matches : matches.filter(item => !KIDS.test(item.name));
+      const items = await catalog(message);
       const turn = {
         step: "done", chatId: "", by: "store", ask: message,
         reply: items.length ? "Here's what I found in stores." : "No matches. Try fewer words or a different color.",
@@ -322,16 +379,31 @@ export default {
     try {
       // Says only that the site is up and which version answers; a deploy from anywhere can check itself with it
       if (url.pathname === "/api/health" && request.method === "GET") return finish(Response.json({ status: "ok", build: env.BUILD }, { headers: { "cache-control": "no-store" } }));
-      if (OPEN_FILES.has(url.pathname) && request.method === "GET") return finish(await env.ASSETS.fetch(request));
+      if (OPEN_FILES.has(url.pathname) && request.method === "GET") {
+        // A removed icon or manifest must never return the private app via the SPA fallback.
+        const asset = await env.ASSETS.fetch(new Request(url.origin + url.pathname, { redirect: "manual" }));
+        if (asset.status !== 200 || /^text\/html\b/i.test(asset.headers.get("content-type") ?? "")) return finish(new Response(null, { status: 404 }));
+        return finish(asset);
+      }
+      if (url.pathname === "/api/store-search") return finish(await storeSearch(request, env, url));
+      const shop = url.pathname === "/shop" || url.pathname === "/shop/" || SHOP_ASSETS.has(url.pathname);
+      if (shop && !url.searchParams.has("key") && !request.headers.has("authorization")) return finish(await storefront(request, env, url));
       const stop = await lock(request, env, url);
+      if (stop === "storefront") return finish(await storefront(request, env, url));
       if (stop) return finish(stop);
+      if (shop) return finish(await storefront(request, env, url));
       if (url.pathname === "/mcp") {
         if (env.LIMITER && !(await env.LIMITER.limit({ key: `mcp:at:${await address(request, env)}` })).success) throw new HttpError(429, "Too many requests. Wait a minute.");
         return await mcp(env).fetch(request);
       }
       if (!url.pathname.startsWith("/api/")) {
         const visit = (request.headers.get("accept") || "").includes("text/html"); // a page, not one of its files
-        return finish(await env.ASSETS.fetch(request), ...(visit ? await renew(request, env, url) : []));
+        const response = finish(await env.ASSETS.fetch(request), ...(visit ? await renew(request, env, url) : []));
+        if (url.pathname === "/") {
+          response.headers.set("cache-control", "private, no-store");
+          response.headers.set("vary", "Cookie, Authorization");
+        }
+        return response;
       }
 
       // Another website must not be able to act with this visitor's cookie

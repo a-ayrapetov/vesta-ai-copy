@@ -83,7 +83,7 @@ The direct search button calls `POST /api/search` and forwards a text query to [
 
 The daily limit applies only to this application's AI calls with the current price table. At five dollars a day for thirty days it permits up to 150 dollars of estimated AI use before shared allowances. A UTC reset can fall inside a rolling hour. [Cloudflare account spending limits](https://developers.cloudflare.com/billing/manage/spend-management/) for Workers cover requests and CPU across the account. Do not enable an account-wide cutoff for this one app.
 
-The running Worker uses a binding for Workers AI and no client API key for shop search. Browser access uses the existing shared site credential. Any production catalog registration, automated deployment and payments are separate from using the private preview.
+The running Worker uses a binding for Workers AI. The public shop sends only search text to the store catalog. It needs no shopper account or Vesta AI call. The private app and shopping MCP use the existing credential. Production catalog registration, automated deployment and payments are separate decisions. Public Worker traffic still counts toward hosting usage.
 
 ## 3. GitHub
 
@@ -103,7 +103,7 @@ Use a GitHub environment named `vesta-production`. Allow only the branch `vesta-
 
 After approval, use a [Cloudflare account token](https://developers.cloudflare.com/workers/authorization/workers/) with Editor access only to the existing Worker `vesta`. Leave the expiry blank. This role can also edit this Worker's secrets. Give it no separate storage or other Worker permissions. Store `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the restricted environment. Expose them only to the final release step. The running site and the shopping connector do not use these credentials.
 
-The release script checks the source, account, Worker configuration, existing migration, daily budget and current branch tip. It requires both remote secret names and locked endpoints before deployment. It runs no migrations and writes no secret values. A schema or target change requires separate review. To verify a release, match the commit and UTC marker in the job to the live deployment, confirm ten consecutive matching health replies and check that the site and MCP remain locked. Verify signed-in access separately without putting the site password in GitHub.
+The update-only release script checks the source, account, Worker configuration, migration, daily budget and branch tip. It checks both remote secret names and access boundaries before deployment. It runs no migrations and writes no secret values. Verify ten consecutive matching health replies, the signed-out storefront at both addresses and the private paths below. Test a real anonymous search and member access separately without putting the site password in GitHub.
 
 Check for a successful release job with `VERIFY:` before relying on automation. Without it the manual procedure below remains available.
 
@@ -127,7 +127,7 @@ Look at the live site:
 | Want | Run in `vesta/` |
 |---|---|
 | Is it up, which build | `curl https://vesta.aglitch.workers.dev/api/health` |
-| Who may enter | the bare address must answer 401 |
+| Who may enter | Guests see marked storefront HTML at the bare address and `/shop`. They may use `POST /api/store-search`. Signed-out `/index.html`, `/closet`, `POST /api/search` and `POST /mcp` must return 401. |
 | Logs while you ask it something | `npx wrangler tail vesta --format json` |
 | Money spent, by UTC day, in millionths of a dollar | `npx wrangler d1 execute vesta --remote --command "SELECT day,n FROM counters WHERE name='ai_microdollars' ORDER BY day DESC LIMIT 5"` |
 | Versions, and back to the one before | `npx wrangler deployments list`, `npx wrangler rollback` |

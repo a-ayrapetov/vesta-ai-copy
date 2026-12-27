@@ -42,6 +42,16 @@ label:has(> .unseen:focus-visible) { outline: 3px solid var(--pink); outline-off
 .side { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; height: calc(3.6rem + env(safe-area-inset-top)); padding: env(safe-area-inset-top) var(--gutter) 0; background: var(--chalk); }
 .wordmark { font-size: 2rem; color: var(--ink); text-decoration: none; }
 .top-actions { display: flex; gap: .4rem; align-items: center; }
+.shop-link { display: inline-flex; align-items: center; min-height: 44px; padding-inline: .5rem; color: inherit; font-weight: 600; text-underline-offset: .24rem; }
+/* Keep the shop and both chat controls reachable when text is enlarged on a narrow phone. */
+@media (max-width: 30rem) {
+  .side { padding-inline: min(var(--gutter), 4vw); }
+  .wordmark { font-size: min(2rem, 10vw); }
+  .shop-link { padding-inline: 1vw; }
+  .top-actions { gap: 1vw; }
+  .top-actions .button.small { padding-inline: 1.5vw; }
+  .top-actions .round { width: max(44px, 15vw); }
+}
 .side-past { display: none; }
 nav { position: fixed; inset: auto 0 0; z-index: 6; display: grid; grid-template-columns: repeat(4, 1fr); height: calc(var(--tabs) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom); background: var(--ink); }
 nav a { display: grid; place-content: center; justify-items: center; gap: .1rem; color: #c9d2e4; font-size: .875rem; font-weight: 600; text-decoration: none; }

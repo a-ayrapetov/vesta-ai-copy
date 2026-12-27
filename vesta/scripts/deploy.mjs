@@ -8,6 +8,7 @@
 import { spawnSync } from "node:child_process";
 import { randomBytes } from "node:crypto";
 import { existsSync, readFileSync, writeFileSync, rmSync } from "node:fs";
+import { checkRemote, isProductionDatabase, liveOrigin, requestAt, verifyLive } from "./release.ts";
 
 const say = (m) => console.log(`${new Date().toTimeString().slice(0, 8)} ${m}`);
 const CONFIG = "wrangler.jsonc";
@@ -17,7 +18,7 @@ function wrangler(args, { input, quiet } = {}) {
   const r = spawnSync(process.execPath, ["node_modules/wrangler/bin/wrangler.js", ...args], { encoding: "utf8", input, env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" } });
   const out = `${r.stdout}\n${r.stderr}`;
   if (r.status !== 0 && !quiet) throw new Error(`wrangler ${args.slice(0, 3).join(" ")} failed:\n${out.slice(-1500)}`);
-  return { ok: r.status === 0, out };
+  return { ok: r.status === 0, out, stdout: r.stdout };
 }
 
 try {
@@ -28,6 +29,13 @@ try {
   const points = readFileSync(CONFIG, "utf8").match(/"database_id":\s*"([^"]+)"/)?.[1];
   const mine = points && wrangler(["d1", "list", "--json"], { quiet: true }); // a build service may not be allowed to look; then it goes on
   if (mine?.ok && !mine.out.includes(points)) throw new Error("This copy points at a database that is not in your Cloudflare account. To put up your own Vesta: npm run own, then npm run deploy");
+  // A fresh personal copy has no address yet. Check the existing Vesta before any remote change.
+  const production = points && isProductionDatabase(points);
+  if (production) {
+    if (!mine?.ok) throw new Error("Cannot verify the Vesta database in this account");
+    const names = JSON.parse(wrangler(["secret", "list", "--name", "vesta", "--format", "json"]).stdout);
+    await checkRemote(names.map(s => s.name));
+  }
 
   say("Building");
   for (const args of [["scripts/copy-engine.mjs"], ["node_modules/vite/bin/vite.js", "build"]]) {
@@ -55,15 +63,15 @@ try {
   say("Sending the app to Cloudflare");
   const build = new Date().toISOString();
   const deployed = wrangler(["deploy", "--var", `BUILD:${build}`]).out;
-  const url = deployed.match(/https:\/\/[\w.-]+\.workers\.dev/)?.[0];
-  if (!url) throw new Error(`Deployed, but no address came back:\n${deployed.slice(-800)}`);
+  const url = deployed.match(/https:\/\/vesta\.[\w-]+\.workers\.dev\b/)?.[0];
+  if (!url || (production && url !== liveOrigin)) throw new Error("Unexpected Vesta address after deployment");
 
   const have = wrangler(["secret", "list"]).out;
   const secrets = {};
   // A new password only when the site has none. One that is set and not known here stays: links already sent keep working
   if (!existsSync(PASSWORD) && !have.includes("SITE_KEY")) writeFileSync(PASSWORD, `vesta-${randomBytes(9).toString("base64url").replace(/[-_]/g, "x")}`, { mode: 0o600 });
   const key = existsSync(PASSWORD) ? readFileSync(PASSWORD, "utf8").trim() : undefined;
-  if (key) secrets.SITE_KEY = key;
+  if (key && !have.includes("SITE_KEY")) secrets.SITE_KEY = key;
   else say("The password is already set and not kept here; leaving it as it is");
   if (!have.includes("SESSION_SECRET")) secrets.SESSION_SECRET = randomBytes(32).toString("hex");
   const file = ".secrets.tmp.json";
@@ -77,21 +85,10 @@ try {
   }
 
   say("Checking");
-  // The old version keeps answering for up to half a minute; ten answers in a row from the new one is new enough
-  let row = 0, last = "";
-  for (let i = 0; i < 90 && row < 10; i++) {
-    const health = await fetch(`${url}/api/health`).then(async (r) => ({ status: r.status, build: (await r.json()).build })).catch((e) => ({ status: 0, build: e.message }));
-    last = `${health.status} ${health.build}`;
-    row = health.status === 200 && health.build === build ? row + 1 : 0;
-    if (!row) await new Promise((r) => setTimeout(r, 1500));
-  }
-  const shut = (await fetch(url, { redirect: "manual" })).status;
-  if (shut !== 401) throw new Error(`The address answered ${shut} without the password; it must be 401`);
-  if (row < 10) throw new Error(`The new version did not come up; the address answers ${last}`);
-  const opens = key ? (await withLink(url, key)).status : undefined;
-  if (key && opens !== 200) throw new Error(`The link does not open the site: ${opens}`);
+  await verifyLive(build, requestAt(url), 90);
+  if (key && !(await withLink(url, key))) throw new Error("The saved link does not unlock the private app");
   if (key) writeFileSync("Link.txt", `${url}/?key=${key}\n`);
-  say(`VERIFY: ${url} new version live${key ? `, with the link: ${opens}` : ""}, without it: ${shut}`);
+  say(`VERIFY: ${url} storefront / and /shop 200, /closet /index.html /api/search /mcp signed out 401${key ? ", private link verified" : ""}`);
   say(key ? "The link to send is in Link.txt" : "The link is the one already sent");
 } catch (error) {
   console.error(`FAILED: ${error.message}`);
@@ -100,9 +97,11 @@ try {
 
 /** Opens the link the way a browser does: follow the key, keep the cookie. */
 async function withLink(url, key) {
-  const first = await fetch(`${url}/?key=${encodeURIComponent(key)}`, { redirect: "manual" });
-  if (first.status !== 302) return { status: first.status };
+  const first = await fetch(`${url}/?key=${encodeURIComponent(key)}`, { redirect: "manual", signal: AbortSignal.timeout(8000) });
+  if (first.status !== 302 || first.headers.get("location") !== "/") return false;
   const cookie = first.headers.getSetCookie().map((c) => c.split(";")[0]).join("; ");
-  const r = await fetch(`${url}/api/health`, { headers: { cookie } });
-  return { status: r.status, build: (await r.json()).build };
+  if (!cookie) return false;
+  // Both / and /api/health are public. Only the private HTML proves that the cookie works.
+  const r = await fetch(`${url}/index.html`, { headers: { cookie }, redirect: "manual", signal: AbortSignal.timeout(8000) });
+  return r.status === 200 && (await r.text()).includes('<div id="root">');
 }

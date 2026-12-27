@@ -1,0 +1,106 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="vesta-page" content="storefront">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#faf8f4">
+  <meta name="referrer" content="no-referrer">
+  <meta name="description" content="Find clothing, shoes and accessories across US stores. Search by style, size or budget and go directly to the shop.">
+  <title>Vesta | Fashion search</title>
+  <link rel="stylesheet" href="/shop/store.css">
+  <script src="/shop/store.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#query">Skip to search</a>
+  <header>
+    <a class="wordmark" href="/shop" aria-label="Vesta home">Vesta</a>
+    <nav aria-label="Shop by category">
+      <button data-query="Women's clothing">Women</button>
+      <button data-query="Men's clothing">Men</button>
+      <button data-query="Shoes">Shoes</button>
+      <button data-query="Handbags">Bags</button>
+      <button data-query="Jewelry">Jewelry</button>
+    </nav>
+    <button id="studio" aria-haspopup="dialog">
+      <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="7.5" r="4"/><path d="M4 21a8 8 0 0 1 16 0"/></svg>
+      My stylist
+    </button>
+  </header>
+  <main>
+    <div class="hero">
+      <section class="intro" aria-label="Find fashion">
+        <div class="welcome">
+          <p class="eyebrow">Fashion search</p>
+          <h1>What are you<br><em>looking for?</em></h1>
+          <p class="sub">Describe a piece, a color or a budget. Search across US stores in one place.</p>
+        </div>
+        <form id="search" role="search">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
+          <input id="query" type="search" aria-label="Search stores" autocomplete="off" placeholder="Black boots under $200" maxlength="140" enterkeyhint="search" required>
+          <button class="primary" aria-label="Search stores" type="submit">
+            <span>Search</span>
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
+          </button>
+        </form>
+        <div class="ideas" aria-label="Try a search">
+          <button data-query="Black boots under $200">Black boots</button>
+          <button data-query="Linen shirts">Linen shirts</button>
+          <button data-query="Silk dresses">Silk dresses</button>
+        </div>
+        <noscript>Turn on JavaScript to search stores.</noscript>
+      </section>
+      <aside aria-label="Style inspiration">
+        <img src="/shop/campaign.webp" alt="Espresso leather jacket styled with a cream tank and pleated trousers" width="1254" height="1254" fetchpriority="high">
+        <button data-query="Women's brown leather bomber jacket">Find similar jackets
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
+        </button>
+      </aside>
+    </div>
+    <section id="results" aria-label="Search results" hidden>
+      <div class="tools">
+        <h2 id="status" role="status" aria-live="polite" tabindex="-1"></h2>
+        <div id="filters" hidden>
+          <select id="size" aria-label="Filter by size"><option value="">All sizes</option></select>
+          <select id="price" aria-label="Maximum price">
+            <option value="">All prices</option>
+            <option value="50">Up to $50</option>
+            <option value="100">Up to $100</option>
+            <option value="200">Up to $200</option>
+            <option value="500">Up to $500</option>
+          </select>
+          <select id="sort" aria-label="Sort results">
+            <option value="">Best match</option>
+            <option value="low">Lowest price</option>
+            <option value="high">Highest price</option>
+          </select>
+          <button id="reset">Reset filters</button>
+        </div>
+      </div>
+      <p id="hint"></p>
+      <button id="retry" class="primary" hidden>Try again</button>
+      <div id="products"></div>
+      <button id="home">Back to suggestions</button>
+    </section>
+  </main>
+  <footer><span>US stores &nbsp; / &nbsp; USD</span><button id="about">How shopping works</button></footer>
+  <dialog id="info" aria-labelledby="info-title">
+    <form method="dialog"><button aria-label="Close">×</button></form>
+    <h2 id="info-title">How shopping works</h2>
+    <p>Try a specific piece like “tan loafers under $150”. We send your search words to Shop to find products. Leave personal details out.</p>
+    <p>Search is free. Filter by listed sizes and prices, then open a product to check stock, shipping and final price with the seller. Purchases and returns go through that store.</p>
+    <p>The cover photo is style inspiration. Product photos come from stores.</p>
+  </dialog>
+  <dialog id="access" aria-labelledby="access-title">
+    <form method="dialog"><button aria-label="Close">×</button></form>
+    <h2 id="access-title">My stylist</h2>
+    <p>The stylist and closet are in private preview. Anyone can search stores for free.</p>
+    <form action="/" method="post">
+      <label for="key">Preview password</label>
+      <input id="key" name="key" type="password" autocomplete="current-password" required>
+      <button class="primary">Open stylist</button>
+    </form>
+    <a href="/closet">Already signed in? Open my closet</a>
+  </dialog>
+</body>
+</html>
