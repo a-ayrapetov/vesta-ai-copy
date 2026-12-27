@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, Route, Switch, useLocation } from "wouter";
 import type { Turn } from "../shared/types";
+import { shopChoice } from "../shared/offer";
 import { chat, lang, Offline, searchStores } from "./api";
 import { rememberMe } from "./TryOn";
 import { Ask, type QuestionRequest, type Sent, type ShownTurn } from "./Ask";
@@ -36,6 +37,29 @@ function Vesta() {
   const mine = useMine();
   const { chats } = mine;
   const [path, go] = useLocation();
+  const [shopNote, setShopNote] = useState("");
+  useEffect(() => {
+    if (!mine.ready) return;
+    let incoming;
+    try {
+      incoming = sessionStorage.getItem("vesta-selection");
+      if (!incoming) return;
+      sessionStorage.removeItem("vesta-selection");
+    } catch { return; }
+    if (location.pathname !== "/saved" && location.pathname !== "/") return;
+    const item = shopChoice(incoming);
+    const existing = item && mine.saved.find(s => s.id === item.id);
+    if (!item) setShopNote("This selection expired or was incomplete. Choose it again in Shop.");
+    else if (existing) setShopNote(existing.url === item.url
+      ? item.name + " is already saved."
+      : "You saved a different offer for this piece. Remove the old one first to switch offers.");
+    else {
+      mine.toggleSaved(item);
+      setShopNote(item.name + " added to Saved.");
+    }
+    if (location.pathname !== "/saved") go("/saved", { replace: true });
+  }, [mine.ready]);
+  useEffect(() => { if (path !== "/saved") setShopNote(""); }, [path]);
   const [chatId, setChatId] = useState(kept);
   const [opening, setOpening] = useState(Boolean(chatId));
   const [questions, setQuestions] = useState<Question[]>([]);
@@ -220,7 +244,7 @@ function Vesta() {
             <Switch>
               <Route path="/fit"><Fit /></Route>
               <Route path="/closet"><Closet onAsk={ask} busy={busy} /></Route>
-              <Route path="/saved"><Saved /></Route>
+              <Route path="/saved"><Saved message={shopNote} /></Route>
               <Route><Ask turns={turns} questions={here} opening={opening} busy={busy} onAsk={ask} onAgain={again} /></Route>
             </Switch>
           </main>

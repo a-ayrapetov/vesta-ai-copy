@@ -44,7 +44,14 @@ function card(item) {
   const go = label("span", "View in store ↗");
   go.className = "go";
   link.append(go);
-  article.append(link);
+  const save = label("button", "Save to outfit"), issue = label("p", "");
+  save.className = "save";
+  save.setAttribute("aria-label", "Save to outfit");
+  save.setAttribute("aria-description", item.name);
+  issue.hidden = true;
+  issue.setAttribute("role", "alert");
+  save.addEventListener("click", () => enter(save, item, issue));
+  article.append(link, save, issue);
   return article;
 }
 
@@ -148,4 +155,53 @@ byId("home").addEventListener("click", () => {
   window.scrollTo(0, 0);
 });
 byId("about").addEventListener("click", () => byId("info").showModal());
-byId("studio").addEventListener("click", () => byId("access").showModal());
+// Carry only this catalog offer in the current tab. Private saves happen inside the signed-in app.
+const access = byId("access"), note = byId("access-note"), ordinary = note.textContent;
+const signIn = access.querySelector('form[method="post"]');
+const signInIssue = signIn.querySelector("[role=alert]");
+let selected;
+function carry(item, target) {
+  try {
+    sessionStorage.setItem("vesta-selection", JSON.stringify({ at: Date.now(), item }));
+    return true;
+  } catch {
+    target.textContent = "Allow storage in this browser to save a piece.";
+    target.hidden = false;
+    return false;
+  }
+}
+
+async function enter(button, item, issue) {
+  if (button.disabled) return;
+  button.disabled = true;
+  if (issue) issue.hidden = true;
+  try {
+    const check = await fetch("/saved", { method: "HEAD", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(8000) });
+    if (check.ok) {
+      if (!item || carry(item, issue)) location.assign(item ? "/saved" : "/");
+      return;
+    }
+    if (check.status !== 401) throw new Error();
+    selected = item;
+    note.textContent = item ? "Sign in to save " + item.name + " on this device and build an outfit." : ordinary;
+    signIn.querySelector(".primary").textContent = item ? "Sign in and save" : "Open stylist";
+    signInIssue.hidden = true;
+    access.showModal();
+  } catch {
+    const target = issue || byId("access-note");
+    target.textContent = "Couldn’t reach Vesta. Check your connection and try again.";
+    target.hidden = false;
+    if (!issue) access.showModal();
+  } finally {
+    button.disabled = false;
+  }
+}
+signIn.addEventListener("submit", event => {
+  if (selected && !carry(selected, signInIssue)) event.preventDefault();
+});
+access.addEventListener("close", () => { selected = undefined; signIn.reset(); });
+window.addEventListener("pageshow", () => {
+  try { sessionStorage.removeItem("vesta-selection"); } catch {}
+  if (access.open) access.close();
+});
+byId("studio").addEventListener("click", event => enter(event.currentTarget));

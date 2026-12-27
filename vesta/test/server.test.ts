@@ -5,6 +5,7 @@ import { reserveAI } from "../worker/data";
 import { mayRead } from "../worker/eyes";
 import { open } from "../worker/pictures";
 import { outfitLimits } from "../worker/rules";
+import { shopChoice } from "../shared/offer";
 import { afterAll, afterEach, expect, test, vi } from "vitest";
 import { isEyes, isPlan, isTryOn, KEY, offered, PHOTO, TINY, plan, RECORDED, says, sees, server, SITE, stopServer, type AiCall } from "./helpers";
 
@@ -56,6 +57,32 @@ test("storefront: first visit, stale cookies and signed-in /shop serve only the 
   expect(home.text).toBe(privateHTML);
   expect(home.headers.get("cache-control")).toContain("no-store");
   expect(home.headers.getSetCookie()).toHaveLength(2);
+});
+
+test("storefront: only signed-in shoppers can open the Saved destination", async () => {
+  const { browser, aiCalls, storeCalls } = await server({ env: { ASSETS: shopAssets(() => shopHTMLResponse(privateHTML)) } });
+  const guest = await browser(false), member = await browser();
+  for (const method of ["HEAD", "GET"]) {
+    expect((await guest.send(method, "/saved")).status).toBe(401);
+    expect((await member.send(method, "/saved")).status).toBe(200);
+  }
+  expect(guest.jar.size).toBe(0);
+  expect(aiCalls).toHaveLength(0);
+  expect(storeCalls).toHaveLength(0);
+});
+
+test("storefront: only a recent complete store offer can enter Saved", () => {
+  const image = "https://cdn.shopify.com/boots.jpg", at = Date.now();
+  const item = { id: "shop-88", name: "Boots", sizes: ["7"], about: "Boots", image, images: [image],
+    url: "https://example.com/boots?variant=88", currency: "USD", priceCents: 5600 };
+  const check = (changes: object, now = at) => shopChoice(JSON.stringify({ at, item: { ...item, ...changes } }), now);
+  expect(check({})).toEqual(item);
+  expect(check({ owned: true, photo: "discard" })).toEqual(item);
+  for (const invalid of [{ url: "javascript:void(0)" }, { url: "https://user@example.com/" }, { priceCents: -1 },
+    { currency: "CAD" }, { id: "own-1" }, { images: [] }, { sizes: "large" }]) expect(check(invalid)).toBeNull();
+  expect(check({}, at + 600_001)).toBeNull();
+  expect(check({}, at - 1)).toBeNull();
+  expect(shopChoice("{")).toBeNull();
 });
 
 test("storefront: canonical folder redirects stay inside the asset binding", async () => {

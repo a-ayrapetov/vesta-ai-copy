@@ -94,11 +94,12 @@
   <dialog id="access" aria-labelledby="access-title">
     <form method="dialog"><button aria-label="Close">×</button></form>
     <h2 id="access-title">My stylist</h2>
-    <p>The stylist and closet are in private preview. Anyone can search stores for free.</p>
+    <p id="access-note">The stylist and closet are in private preview. Anyone can search stores for free.</p>
     <form action="/" method="post">
       <label for="key">Preview password</label>
       <input id="key" name="key" type="password" autocomplete="current-password" required>
-      <button class="primary">Open stylist</button>
+      <button class="primary" type="submit">Open stylist</button>
+      <p role="alert" hidden></p>
     </form>
     <a href="/closet">Already signed in? Open my closet</a>
   </dialog>

@@ -1,5 +1,6 @@
 /** The public shop and the private app, API and MCP endpoint. */
 import * as z from "zod";
+import { https, itemSchema } from "../shared/offer";
 import { bodyProfileInputSchema } from "../shared/bodyProfile";
 import { FOR_KIDS, KIDS, priceLimit } from "../shared/asked";
 import type { ChatEvent, Item, Turn } from "../shared/types";
@@ -78,23 +79,6 @@ async function body<T>(request: Request, schema: z.ZodType<T>, maxBytes = MAX_BO
   }
   return parsed.data;
 }
-
-const https = z.string().max(2000).refine((u) => u.startsWith("https://"), "must be an https link");
-const itemSchema: z.ZodType<Item> = z.object({
-  id: z.string().regex(/^shop-[\w-]{1,80}$/),
-  gid: z.string().startsWith("gid://shopify/").max(120).optional(),
-  name: z.string().min(1).max(200),
-  image: https,
-  images: z.array(https).max(5),
-  url: https,
-  store: z.string().max(120).optional(),
-  priceCents: z.number().int().nonnegative().optional(),
-  currency: z.string().max(3).optional(),
-  sizes: z.array(z.string().max(60)).max(20),
-  rating: z.object({ value: z.number(), count: z.number() }).optional(),
-  about: z.string().max(500),
-  fitNote: z.string().max(300).optional(),
-});
 
 const chatSchema = z.object({
   retryWithoutAI: z.boolean().optional(),

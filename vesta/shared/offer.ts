@@ -1,0 +1,39 @@
+import * as z from "zod";
+
+export const https = z.string().max(2000).refine((u) => u.startsWith("https://"), "must be an https link");
+export const itemSchema = z.object({
+  id: z.string().regex(/^shop-[\w-]{1,80}$/),
+  gid: z.string().startsWith("gid://shopify/").max(120).optional(),
+  name: z.string().min(1).max(200),
+  image: https,
+  images: z.array(https).max(5),
+  url: https,
+  store: z.string().max(120).optional(),
+  priceCents: z.number().int().nonnegative().optional(),
+  currency: z.string().max(3).optional(),
+  sizes: z.array(z.string().max(60)).max(20),
+  rating: z.object({ value: z.number(), count: z.number() }).optional(),
+  about: z.string().max(500),
+  fitNote: z.string().max(300).optional(),
+});
+
+const pending = z.object({
+  at: z.number().int(),
+  item: itemSchema.extend({ currency: z.literal("USD"), priceCents: z.number().int().positive() }),
+});
+
+/** A public catalog choice can cross one private sign-in, in this tab, for up to ten minutes. */
+export function shopChoice(text: string, now = Date.now()) {
+  if (text.length > 20_000) return null;
+  try {
+    const { at, item } = pending.parse(JSON.parse(text));
+    if (at > now || now - at > 600_000 || !item.images.includes(item.image)) return null;
+    for (const address of [item.url, ...item.images]) {
+      const url = new URL(address);
+      if (url.protocol !== "https:" || url.username || url.password) return null;
+    }
+    return item;
+  } catch {
+    return null;
+  }
+}
