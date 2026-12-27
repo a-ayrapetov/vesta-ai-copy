@@ -113,6 +113,14 @@ function showList(view) {
 
 // Keep search words, offers and filters in this document only. Browser history gets two numbers.
 const visit = performance.timeOrigin, views = [];
+const intro = document.querySelector(".sub");
+const welcomeCopy = intro.textContent;
+function explainExpiredSearch() {
+  // A rebuilt page no longer has the offers. Do not replay a private search.
+  home();
+  intro.textContent = "Your previous search stayed on the old page. Enter it again to see current prices.";
+}
+const returning = history.state?.position > 0 && performance.getEntriesByType("navigation")[0]?.type === "back_forward";
 let position = 0;
 history.replaceState({ visit, position }, "");
 history.scrollRestoration = "manual";
@@ -142,7 +150,13 @@ function nextView() {
 
 window.addEventListener("pagehide", leaveView);
 window.addEventListener("popstate", ({ state }) => {
-  if (state?.visit !== visit) return;
+  if (state?.visit !== visit) {
+    if (typeof state?.visit === 'number') {
+      leaveView();
+      explainExpiredSearch();
+    }
+    return;
+  }
   leaveView();
   position = state.position;
   const view = views[position];
@@ -228,6 +242,7 @@ byId("reset").addEventListener("click", reset);
 retry.addEventListener("click", () => search(query.value));
 byId("home").addEventListener("click", () => { nextView(); home(); });
 function home() {
+  intro.textContent = welcomeCopy;
   current = "";
   items = [];
   results.hidden = true;
@@ -334,7 +349,8 @@ signIn.addEventListener("submit", event => {
   if (selected && !carry(selected, signInIssue, action)) event.preventDefault();
 });
 access.addEventListener("close", () => { selected = action = undefined; signIn.reset(); });
-window.addEventListener("pageshow", () => {
+window.addEventListener("pageshow", event => {
+  if (!event.persisted && returning) explainExpiredSearch();
   try { clearChoice(); } catch {}
   if (access.open) access.close();
 });
