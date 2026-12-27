@@ -272,6 +272,14 @@ it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 
 The combined local suite passed 343 tests. Model and merchant responses in these tests are fixtures. Physical devices and paid model quality still need separate checks.
 
+## Shopping and saved outfits, 2026-12-27 UTC
+
+| Problem | Change | Evidence |
+|---|---|---|
+| Guest search led only to the seller. Members saw another sign-in prompt on the shop. | Add **Save to outfit** to offer cards and send signed-in shoppers straight to the private app. Keep the seller link independent. Validate the exact offer in the private tab. | Chromium and WebKit cover guest sign-in, cancellation, repeat saves, reload, conflicting offers, blocked storage and return to the stylist. |
+| Saved items had no way to assemble a specific outfit. | Choose up to four saved items, review the price, change pieces, save a named look locally and reopen it. Keep real seller links and the existing private try-on checks. | Phone fixtures at 320 and 384 pixels cover a swap from $245.50 to $165.50, larger text, duplicate garments, missing items, update and removal. The photo chooser opens without a paid call. |
+| The Android smoke test still expected the old password page. | Check the storefront and type in its search field on a disposable emulator. Retain launch, browser bar and crash checks. | Local emulator command fixtures reproduced the old failure and tested nine outcomes. The signed package is unchanged. |
+
 ## Open
 
 | What | Matters when |

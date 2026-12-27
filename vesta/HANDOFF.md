@@ -15,6 +15,16 @@ Owner: Arkadiy Ayrapetov. No coding background. He directs, the AI does the work
 
 If the head of `vesta-cloud` is not the commit you were told, another session wrote in between: read its commits first.
 
+## Shopping and saved outfits, 2026-12-27 UTC
+
+The private app can now build a look from the same offers shown on the public shop. Try **Shop**, **Black boots**, **Save to outfit**, then **Add to look**. Pick up to four saved pieces. Name the look and choose **Save look**. Reload and reopen the named look, remove one piece, add another and choose **Update look**. A product opens its own seller link. Eligible combinations offer **Try on look**. Generating the picture uses the existing private AI budget.
+
+Saving or opening **My stylist** checks the existing protected destination. A signed-in visitor continues directly. Other visitors can cancel the preview sign-in and keep shopping. The store passes just the selected public offer through the same tab for up to ten minutes. The private app consumes and validates it once. If a different offer already occupies that product ID, the shopper must explicitly remove it before switching. The public page never reads saved items. No passwords travel with the selection.
+
+The device stores a named look as an ordered list of product IDs and exact offer URLs. Removing a saved piece leaves a gap until the shopper edits the look. Prices are snapshots in USD before tax and shipping. Sellers confirm availability and handle checkout. There is no Vesta checkout, payout, account sync or new server storage.
+
+Verification uses the normal checks plus `test/phone/shop_to_saved.py` on the built files and `test/phone/saved_looks.py` with the local phone fixture. Use a fresh profile for the live test. The Android wrapper still loads the same origin, so the web release requires no new binary. Its emulator check expects the public shop and verifies typing into the search field. Do not run the emulator script on a physical phone.
+
 ## Reliability review, 2026-12-27 UTC
 
 This update follows the public shop release. Use the local START HERE file for the deployed revision, verification and rollback point. The storefront stays public, the stylist stays private and the AI allowance stays at $5 per UTC day. No schema, secret or account changes.
