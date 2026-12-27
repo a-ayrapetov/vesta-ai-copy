@@ -10,7 +10,7 @@ import * as z from "zod";
 import { ask, type Photo } from "./ai";
 import { reserveAI, spentToday } from "./data";
 import { HttpError, type Env } from "./env";
-import { compare, inspect, loadPhoto, isGrown } from "./eyes";
+import { compare, inspect, loadPhoto, isGrown, type TryOnSelection } from "./eyes";
 import { cover, open, save, sideBySide, within, type Box, type Picture } from "./pictures";
 import { detectAnchorCategory } from "./words";
 
@@ -32,7 +32,7 @@ const SHARE_OF_LIMIT = 0.8;
 export interface Garment { name: string; image: string }
 
 const percent = z.number().min(0).max(100);
-const headSchema = z.object({ head: z.object({ left: percent, top: percent, right: percent, bottom: percent }).nullable(), hips: z.boolean().catch(true), feet: z.boolean().catch(true) });
+const headSchema = z.object({ head: z.object({ left: percent, top: percent, right: percent, bottom: percent }).nullable(), hips: z.boolean(), feet: z.boolean() });
 /** Worn with clothes, not instead of them. */
 const WORN_WITH = /\b(bags?|clutch(es)?|cross.?body|totes?|purses?|backpacks?|satchels?|wallets?|bracelets?|bangles?|necklaces?|chokers?|pendants?|earrings?|hoops|studs|rings?|watch(es)?|belts?|scarf|scarves|beanies?|caps?|hats?|ties?|gloves?|mittens?|tights|socks?|stockings|glasses|sunglasses|shades|hair ?clips?|headbands?|jewel(le)?ry)\b/i;
 const SHOES = /\b(shoes?|boots?|booties|sneakers?|trainers?|heels?|pumps?|sandals?|loafers?|oxfords?|brogues?|derbys?|derbies|mules?|slides?|clogs?|flats|slippers?|moccasins?|flip.?flops?|high.?tops?|low.?tops?)\b/i;
@@ -66,7 +66,7 @@ async function countHands(env: Env, picture: Photo): Promise<number | null> {
     text: "List the hands of the person in this picture.",
     photo: picture,
     schema: { type: "object", properties: { hands: { type: "array", description: "Every hand that can be seen, one entry each: where it is and what it touches", items: { type: "string" } } }, required: ["hands"] },
-    parse: (raw) => z.object({ hands: z.array(z.unknown()) }).safeParse(raw).data ?? null,
+    parse: (raw) => z.object({ hands: z.array(z.string().trim().min(1)) }).safeParse(raw).data ?? null,
     maxTokens: 250,
   });
   return found ? found.hands.length : null;
@@ -166,6 +166,12 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   const note = visible.length === decent.length ? undefined : body.hips ? "Your feet aren't in this photo, so the shoes aren't on it." : "Your photo ends above your waist, so this is only the top half. Use one from the knees up to see the whole look.";
   const head = body.head;
   let { pictures, prompt, change } = arrange(person, head, visible, needsCover, !body.hips);
+  // A retry may hide a store model's face. Always judge the product against its original photo.
+  const selection: TryOnSelection = {
+    products: visible.map(g => ({ photo: g.photo, kind: shoes.has(g) ? "shoes" : hats.has(g) ? "hat" : placement(g.name) })),
+    change, keepRest: !needsCover,
+  };
+  const hat = visible.some(g => hats.has(g));
   // The photo's own shape, at about a megapixel, in steps of 16 as the model wants
   const k = Math.sqrt(1_000_000 / (person.width * person.height));
   const side = (n: number) => Math.min(1920, Math.max(256, Math.floor((n * k) / 16) * 16));
@@ -202,12 +208,21 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       const bytes = Uint8Array.from(atob(image), (c) => c.charCodeAt(0));
       const contentType = bytes[0] === 0x89 ? "image/png" : "image/jpeg";
       const [seen, hands] = await Promise.all([
-        compare(env, { content_type: photo.contentType, base64: photo.base64 }, { content_type: contentType, base64: image }, visible.some((g) => hats.has(g)), change),
+        compare(env, { content_type: photo.contentType, base64: photo.base64 }, { content_type: contentType, base64: image }, selection),
         countHands(env, { contentType, base64: image }),
       ]);
-      console.log(JSON.stringify({ tryon: tries, by: model.id.slice(-2), ...seen, hands, ms: Date.now() - started }));
+      // Keep the separate age and face checks out of diagnostics.
+      console.log(JSON.stringify({
+        tryon: tries, by: model.id.slice(-2), hands, ms: Date.now() - started,
+        same: seen?.same, hair: seen?.hair, slim: seen?.slim, changed: seen?.changed, preserved: seen?.preserved,
+        bare: seen?.bare, covered: seen?.covered, match: seen?.match, rest: seen?.rest,
+      }));
       if (!seen || hands === null) {
         why = "Trying on isn't working right now. Try again in a minute.";
+        break;
+      }
+      if (seen.person < 0.5 || !isGrown(seen)) {
+        why = "I couldn't verify that the preview shows one adult. Here's the look laid out instead.";
         break;
       }
       // Whatever a title or a photo made the model do: nobody is shown undressed
@@ -215,7 +230,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         why = "I couldn't make a good picture with these pieces. Try other ones.";
         continue;
       }
-      if (change && seen.preserved < 0.9) {
+      if ((change && seen.preserved < 0.9) || (selection.keepRest && seen.rest < 0.9)) {
         why = "I couldn't keep the rest of your outfit unchanged. Here's the look laid out instead.";
         prompt += " Important: keep every unselected item exactly as it was. Do not add a layer.";
         continue;
@@ -230,6 +245,12 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         prompt += " Important: replace only the selected clothing with the new pieces. Leave everything else unchanged.";
         continue;
       }
+      // A change alone can be the wrong piece. Use the same exact-item bar as the store photo comparison.
+      if (seen.match < 0.85) {
+        why = "I couldn't match the selected pieces closely enough. Here's the look laid out instead.";
+        prompt += " Important: show each selected piece with the exact color, cut, pattern and details from its own product photo. Keep everything else unchanged.";
+        continue;
+      }
       // A selfie that came back as a whole person: the face is right, the body is somebody else's. The head gives it away, it got
       // smaller. Asking the eyes was too close to call: a good picture scored 0.43 (2026-12-25)
       const after = body.hips ? null : await readPerson(env, { contentType: photo.contentType, base64: image }, { ...person, width: side(person.width), height: side(person.height) });
@@ -242,7 +263,8 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         prompt += " Important: the last try moved the camera back and made up parts of the body that image 0 does not show. Frame it exactly like image 0.";
         continue;
       }
-      if (seen.same < 0.85 || seen.hair < 0.75) {
+      // A hat can obscure the haircut. It never excuses a different face.
+      if (seen.face < 0.85 || (!hat && (seen.same < 0.85 || seen.hair < 0.75))) {
         why = "I couldn't get a picture that really looks like you this time. Try again, or use another photo.";
         // The model from a store photo took over. Without her head she can't
         if (made === 1) {

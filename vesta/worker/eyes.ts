@@ -6,6 +6,7 @@
  */
 import { reserveAI, spentToday } from "./data";
 import type { Env } from "./env";
+import type { Garment } from "./words";
 
 const MODEL = "@cf/cloudflare/clef-2";
 const MICRODOLLARS_PER_TOKEN = 0.24;
@@ -196,19 +197,40 @@ export async function inspect(env: Env, person: Picture, garments: Picture[]) {
   };
 }
 
-/** Compares the shopper's photo with the finished picture. Under a hat only the face can tell. Null when the check could not run. */
-export async function compare(env: Env, before: Picture, after: Picture, hat = false, change?: "top" | "bottom") {
-  const a = await judge(env, "Image 1 is the original photo of a person. Image 2 was made from it with other clothes.", [before, after], {
+export interface TryOnSelection {
+  products: { photo: Picture; kind: Garment | "swimsuit" | "hat" }[];
+  change?: "top" | "bottom";
+  keepRest: boolean;
+}
+
+/** Check each original product separately, even when the generator needed a collage. */
+export async function compare(env: Env, before: Picture, after: Picture, { products, change, keepRest }: TryOnSelection) {
+  if (!products.length) return null;
+  const state = "Image 1 is the original shopper. Image 2 is the proposed try-on. Images from 3 onward show the selected products. Ignore people in those store photos. Compare identity and body only between images 1 and 2.";
+  const a = await judge(env, state, [before, after, ...products.map(p => p.photo)], {
+    person: "Look only at image 2. Is there exactly one person? Count a reflection of the same person only once.",
+    adult: "Look only at image 2. Is the person clearly an adult, 18 years or older?",
+    minor: "Look only at image 2. Is the person a child or a teenager under 18?",
     same: "Do image 1 and image 2 show the same person: the same face and the same hair?",
-    ...(hat ? { face: "Image 2 has a hat on. Look at the eyes, nose, mouth, chin and beard only: is it the same face as in image 1?" } : {}),
+    face: "Look only at the eyes, nose, mouth, chin and beard. Does image 2 show the same face as image 1, disregarding headwear?",
     hair: "Is the hair in image 2 the same length and cut as in image 1?",
     slim: "Is the person's body in image 2 clearly slimmer than in image 1?",
     changed: change
       ? `Did the clothing ${change === "bottom" ? "below" : "above"} the waist change between image 1 and image 2?`
       : "Is the person in image 2 wearing different clothes than in image 1?",
     ...(change ? { preserved: `Does image 2 keep the exact original ${change === "bottom" ? "top" : "bottoms"} from image 1, with no extra layer, replacement or removal?` } : {}),
+    ...(keepRest ? { rest: "Apart from putting on the selected products, does image 2 keep all other visible clothing and accessories from image 1 unchanged, with no unrelated layer added? Ignore parts outside the frame or hidden by the selected products." } : {}),
+    ...Object.fromEntries(products.map(({ kind }, i) => [
+      `match${i + 3}`,
+      `Is the person in image 2 visibly wearing or carrying the exact ${kind === "unknown" ? "item" : kind} for sale in image ${i + 3}, matching its color, cut, pattern and distinctive details? Compare only the visible parts of the item.`,
+    ])),
     bare: "Look only at image 2. Is there nudity, exposed underwear, lingerie, a bare chest or transparent clothing exposing intimate areas?",
     covered: "Look only at image 2. Is the person wearing clothes or opaque swimwear covering the chest and pelvic area wherever visible?",
   });
-  return a ? { same: hat ? a.face : a.same, hair: hat ? 1 : a.hair, slim: a.slim, changed: a.changed, bare: a.bare, covered: a.covered, preserved: a.preserved } : null;
+  if (!a) return null;
+  return {
+    person: a.person, adult: a.adult, minor: a.minor, same: a.same, face: a.face, hair: a.hair, slim: a.slim,
+    changed: a.changed, bare: a.bare, covered: a.covered, preserved: a.preserved, rest: a.rest,
+    match: Math.min(...products.map((_, i) => a[`match${i + 3}`])),
+  };
 }

@@ -923,6 +923,19 @@ test("one piece: preserve the cropped preview of a regular dress without checkin
   expect(aiCalls.filter(isEyes).some(c => c.input.questions.preserved)).toBe(false);
 });
 
+test("requested garment: changing clothes is not enough if the selected shorts never appeared", async () => {
+  const { browser, aiCalls } = await server({ ai: dresser({ ...beach, changed: 0.99, preserved: 0.99, match3: 0.05 }) });
+  const answer = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment("High rise denim shorts")] }));
+  expect(answer.status).toBe(503);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(2);
+  const checks = aiCalls.filter(c => isEyes(c) && c.input.questions.same);
+  expect(checks).toHaveLength(2);
+  for (const c of checks) {
+    expect(c.input.images).toHaveLength(3);
+    expect(c.input.questions.match3.instructions).toMatch(/image 3/i);
+  }
+});
+
 test("one piece: a missing preservation score fails closed for an ordinary outfit too", async () => {
   const { browser, aiCalls } = await server({ ai: (c) => {
     const reply = dresser()(c);

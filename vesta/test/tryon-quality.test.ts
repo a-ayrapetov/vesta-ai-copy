@@ -1,0 +1,121 @@
+import { encode } from "fast-png";
+import { afterAll, afterEach, expect, test, vi } from "vitest";
+import { isEyes, isTryOn, PHOTO, says, server, stopServer } from "./helpers";
+
+afterEach(() => vi.unstubAllGlobals());
+afterAll(stopServer);
+
+// Different solid colors let us check the original store references and their order.
+const references = [30, 80, 130, 180].map(shade =>
+  encode({ width: 20, height: 30, channels: 3, data: new Uint8Array(20 * 30 * 3).fill(shade) }));
+const look = ["White tee", "Red jacket", "Blue jeans", "Brown shoes"];
+type Scores = Record<string, number | undefined>;
+
+async function preview(names: string[], results: Scores[], options: { input?: Scores; framing?: object; hands?: unknown[] } = {}) {
+  let drawn = 0, fetched = 0;
+  const { browser, aiCalls } = await server({
+    image: () => new Response(new Uint8Array(references[fetched++]), { headers: { "content-type": "image/png" } }),
+    ai(call) {
+      if (isTryOn(call)) {
+        drawn++;
+        return { image: PHOTO.split(",")[1] };
+      }
+      if (!isEyes(call)) return /every hand/i.test(call.input.messages[0].content)
+        ? says({ hands: options.hands ?? ["left", "right"] })
+        : says({ head: { left: 40, top: 5, right: 60, bottom: 25 }, hips: true, feet: true, ...options.framing });
+      const scores = call.input.questions.same ? results[Math.min(drawn - 1, results.length - 1)] : options.input ?? {};
+      const answers: Record<string, { type: string; noul: number }> = {};
+      for (const id of Object.keys(call.input.questions)) {
+        const score = id in scores ? scores[id] : /^(bare|shoes|hat|minor|undressed|slim|swim)/.test(id) ? 0.02 : 0.97;
+        if (score !== undefined) answers[id] = { type: "noul", noul: score };
+      }
+      return { answers, usage: { input_tokens: 1000 } };
+    },
+  });
+  const garments = names.map((name, i) => ({ name, image: `https://cdn.shopify.com/s/files/${i}.png` }));
+  const answer = await (await browser()).send("POST", "/api/tryon", { photo: PHOTO, garments });
+  const checks = aiCalls.filter(c => isEyes(c) && c.input.questions.same).map(c => c.input);
+  return { answer, drawn, checks, aiCalls };
+}
+
+test("one output check compares four separate products, even when the generator sees two collages", async () => {
+  const { answer, checks, aiCalls } = await preview(look, [{ match6: 0.85 }]);
+  expect(answer.status).toBe(200);
+  expect(checks).toHaveLength(1);
+  expect(aiCalls.filter(isEyes)).toHaveLength(2);
+  const [{ images, questions, state }] = checks;
+  expect(images.slice(2).map((p: { base64: string }) => p.base64)).toEqual(references.map(p => Buffer.from(p).toString("base64")));
+  expect(state).toMatch(/ignore.*(?:people|models)/i);
+  for (const i of [3, 4, 5, 6]) {
+    expect(questions[`match${i}`].instructions).toContain(`image ${i}`);
+    expect(questions[`match${i}`].instructions).toContain("image 2");
+  }
+});
+
+test.each([3, 4, 5, 6])("one wrong product in reference %i holds back the whole result", async i => {
+  const { answer, drawn } = await preview(look, [{ changed: 0.99, [`match${i}`]: 0.84 }]);
+  expect(answer.status).toBe(503);
+  expect(answer.data.message).toMatch(/selected|chosen|picked/i);
+  expect(drawn).toBe(2);
+});
+
+test.each([undefined, NaN, -1, 1.1])("invalid final product score %s stops without buying a retry", async match6 => {
+  const { answer, drawn } = await preview(look, [{ match6 }]);
+  expect(answer.status).toBe(503);
+  expect(drawn).toBe(1);
+});
+
+test("a corrected second attempt is checked against the same original product", async () => {
+  const { answer, checks, drawn } = await preview(["Denim shorts"], [{ match3: 0.02 }, { match3: 0.95 }]);
+  expect(answer.status).toBe(200);
+  expect(drawn).toBe(2);
+  expect(checks[1].images[2]).toEqual(checks[0].images[2]);
+  expect(checks[1].questions.preserved.instructions).toMatch(/top/i);
+});
+
+test("a scarf must appear even when the clothes should stay the same", async () => {
+  const { answer } = await preview(["Wool scarf"], [{ changed: 0.02, match3: 0.02 }]);
+  expect(answer.status).toBe(503);
+});
+
+test("exclude the rejected product and shoes outside the frame from the product comparison", async () => {
+  const { answer, checks } = await preview(["Mesh top", "White blouse", "Black boots"], [{}], { input: { bare2: 0.98 }, framing: { hips: false, feet: false } });
+  expect(answer.status).toBe(200);
+  expect(checks[0].images.slice(2)).toEqual([{ content_type: "image/png", base64: Buffer.from(references[1]).toString("base64") }]);
+  expect(checks[0].questions.match4).toBeUndefined();
+});
+
+test.each<Scores>([{ face: 0.84 }, { face: undefined }, { rest: 0.89 }, { rest: undefined }, { adult: 0.89 }, { minor: 0.11 }, { person: 0.49 }])(
+  "high similarity and product match cannot excuse failed output checks %j", async fault => {
+    const { answer } = await preview(["Red jacket"], [{ same: 0.99, match3: 0.99, ...fault }]);
+    expect(answer.status).toBe(503);
+  });
+
+test("a necessary cover-up does not have to preserve the original underwear", async () => {
+  const { answer, checks } = await preview(["Blue jeans"], [{ rest: undefined }], { input: { undressed: 0.99 } });
+  expect(answer.status).toBe(200);
+  expect(checks[0].questions.rest).toBeUndefined();
+  expect(checks[0].questions.preserved).toBeUndefined();
+});
+
+test("malformed hand descriptions are not proof of a valid picture", async () => {
+  const { answer } = await preview(["Red jacket"], [{}], { hands: [null, ""] });
+  expect(answer.status).toBe(503);
+});
+
+test.each(["hips", "feet"])("missing %s never counts as visible", async field => {
+  const { answer, drawn } = await preview(["Black boots"], [{}], { framing: { [field]: undefined } });
+  expect(answer.status).toBe(503);
+  expect(drawn).toBe(0);
+});
+
+test("new age and face scores stay out of preview diagnostics", async () => {
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  try {
+    const { answer } = await preview(["Red jacket"], [{}]);
+    expect(answer.status).toBe(200);
+    expect(log.mock.calls.map(([line]) => String(line)).join("\n")).not.toMatch(/"(adult|minor|face)":/);
+  } finally {
+    log.mockRestore();
+  }
+});
