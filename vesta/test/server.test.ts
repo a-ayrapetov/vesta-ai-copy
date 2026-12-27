@@ -4,6 +4,7 @@ import { ask } from "../worker/ai";
 import { reserveAI } from "../worker/data";
 import { mayRead } from "../worker/eyes";
 import { open } from "../worker/pictures";
+import { outfitLimits } from "../worker/rules";
 import { afterAll, afterEach, expect, test, vi } from "vitest";
 import { isEyes, isPlan, isTryOn, KEY, offered, PHOTO, TINY, plan, RECORDED, says, sees, server, SITE, stopServer, type AiCall } from "./helpers";
 
@@ -457,6 +458,27 @@ const balance = async (db: D1Database, date = day()) =>
   (await db.prepare("SELECT n FROM counters WHERE day = ? AND name = 'ai_microdollars'").bind(date).first<{ n: number }>())?.n ?? 0;
 const tinyQuestion = { system: "Reply in JSON", text: "Boots", schema: {}, parse: () => true, maxTokens: 100 };
 
+test("automatic chat retry: a lost response cannot pay for planning or checking photos twice", async () => {
+  const { browser, aiCalls, env } = await server({ ai: good() });
+  const guest = await browser();
+  const mine = { past: [], used: [], closet: [], fit: null };
+  const first = await guest.say("black leather jacket", { mine });
+  expect(first.data.by).toBe("ai");
+  const calls = aiCalls.length, cost = await balance(env.DB);
+  expect(calls).toBeGreaterThan(0);
+  const retry = await guest.say("black leather jacket", { mine, retryWithoutAI: true });
+  expect(retry.data.by).toBe("rules");
+  expect(allItems(retry.data).length).toBeGreaterThan(0);
+  expect(aiCalls.length).toBe(calls);
+  expect(await balance(env.DB)).toBe(cost);
+});
+test("automatic chat retry: never send another picture without a deliberate tap", async () => {
+  const { browser, aiCalls, storeCalls } = await server({ ai: good() });
+  const reply = await (await browser()).say("this jacket", { retryWithoutAI: true, photo: PHOTO });
+  expect(reply.status).toBe(400);
+  expect(aiCalls).toHaveLength(0);
+  expect(storeCalls).toHaveLength(0);
+});
 test("budget guard: a tiny allowance cannot pay for even a first plan", async () => {
   const { browser, aiCalls, env } = await server({ ai: good(), env: { AI_DOLLARS_PER_DAY: "0.0008" } });
   const { data } = await (await browser()).say("a black leather jacket");
@@ -1667,6 +1689,91 @@ const priced = (table: Record<string, number[]>) => (c: any) => {
   const one = RECORDED.jackets.result.structuredContent.products[0];
   return { ...RECORDED.jackets, result: { ...RECORDED.jackets.result, structuredContent: { products: prices.map((dollars, i) => ({ ...one, id: `${one.id}${c.query.replace(/\W/g, "")}${i}`, title: `${c.query} ${i}`, variants: one.variants.map((v: any) => ({ ...v, title: `${c.query} ${i}`, price: { amount: dollars * 100, currency: "USD" } })) })) } } };
 };
+const outfitSearches = ["top", "jeans"].map((q) => ({ label: q, query: q, looks: q }));
+test("outfit review: fallback skips items requiring a symbol check when the allowance runs out", async () => {
+  const { browser, storeCalls, aiCalls } = await server({ ai: good(), env: { AI_DOLLARS_PER_DAY: "0" } });
+  const { data } = await (await browser()).say("a WW2 german officer cap");
+  expect(storeCalls).toHaveLength(0);
+  expect(aiCalls).toHaveLength(0);
+  expect(data.rails).toHaveLength(0);
+});
+test.each([
+  ["outfit under $100 total", 100], ["wedding outfit under $100", null],
+  ["max 100 for everything", 200], ["$100 for the whole outfit", null],
+] as const)("outfit review: two expensive pieces cannot be offered as a set for %s", async (message, total_usd) => {
+  const { browser } = await server({ store: priced({ top: [80], jeans: [70] }),
+    ai: good({ plan: { asks_for: "outfit", total_usd, searches: outfitSearches } }) });
+  const { data } = await (await browser()).say(message);
+  expect(data.rails).toEqual([]);
+  expect(data.reply).toMatch(/outfit.*\$100/i);
+});
+test("outfit review: relaxing per-item prices never waives the shopper's total", async () => {
+  const { browser } = await server({ store: priced({ top: [75], jeans: [60] }),
+    ai: good({ plan: { asks_for: "outfit", total_usd: 100, max_price_usd: 5, searches: outfitSearches } }) });
+  const { data } = await (await browser()).say("a $100 outfit in total");
+  expect(data.rails).toEqual([]);
+  expect(data.reply).toMatch(/outfit.*\$100/i);
+});
+test("outfit review: fallback uses cheaper choices to meet a total without another model", async () => {
+  const { browser, storeCalls, aiCalls } = await server({ store: priced({ wedding: [60, 20] }) });
+  const { data } = await (await browser()).say("wedding outfit under $100 total");
+  expect(data.rails.length).toBe(4);
+  expect(data.rails.reduce((n: number, rail: any) => n + rail.items[0].priceCents, 0)).toBeLessThanOrEqual(10000);
+  expect(storeCalls.map(c => c.query).join(" ")).not.toMatch(/\btotal\b/);
+  expect(aiCalls).toHaveLength(0);
+});
+test.each(["wedding outfit under $100 total", "wedding outfit, max 100 for everything"])("outfit review: impossible fallback for %s", async (message) => {
+  const { browser } = await server({ store: priced({ wedding: [60] }) });
+  const { data } = await (await browser()).say(message);
+  expect(data.rails).toEqual([]);
+  expect(data.reply).toMatch(/outfit.*\$100/i);
+});
+test("outfit review: an explicit price per item is not a combined limit", async () => {
+  const { browser } = await server({ store: priced({ wedding: [60] }) });
+  const { data } = await (await browser()).say("wedding outfit under $100 each");
+  expect(data.rails).toHaveLength(4);
+});
+test.each([
+  ["what goes with my black boots for $100 total? I'm 170 cm tall", 10000],
+  ["wedding outfit under $100 total, I'm 28 years old", 10000],
+  ["wedding outfit, $100 total and $60 max each", 6000],
+  ["wedding outfit budget: 100 total", 10000],
+] as const)("outfit amounts: fallback keeps the total for %s", async (message, perPiece) => {
+  const { browser, storeCalls } = await server({ store: priced({ "": [60] }) });
+  const { data } = await (await browser()).say(message);
+  expect(data.rails).toEqual([]);
+  expect(data.reply).toMatch(/outfit.*\$100/i);
+  expect(new Set(storeCalls.map(c => c.filters.price?.max))).toEqual(new Set([perPiece]));
+});
+test.each([
+  "outfit for someone under 170 cm", "outfit for someone under 28 years old",
+  "outfit with Nike Air Max 90", "outfit with max 2 colors",
+  "outfit under €90 or $100", "outfit with boots under $60 and shirt under $45",
+])("outfit amounts: leave ambiguous or non-dollar totals alone for %s", message => {
+  expect(outfitLimits(message)).toEqual({});
+});
+test("outfit amounts: each overrides an incorrect combined price from the planner", async () => {
+  const { browser, storeCalls } = await server({ store: priced({ top: [80], jeans: [70] }),
+    ai: good({ plan: { asks_for: "outfit", total_usd: 100, searches: outfitSearches }, picks: [1, 2] }) });
+  const { data } = await (await browser()).say("wedding outfit under $100 each");
+  expect(data.rails).toHaveLength(2);
+  expect(new Set(storeCalls.map(c => c.filters.price?.max))).toEqual(new Set([10000]));
+});
+test("outfit amounts: a separate unit price remains on the planner's searches", async () => {
+  const { browser, storeCalls } = await server({ store: priced({ top: [55], jeans: [45] }),
+    ai: good({ plan: { asks_for: "outfit", total_usd: 100, searches: outfitSearches }, picks: [1, 2] }) });
+  const { data } = await (await browser()).say("wedding outfit, $100 total and $60 max each");
+  expect(data.rails).toHaveLength(2);
+  expect(new Set(storeCalls.map(c => c.filters.price?.max))).toEqual(new Set([6000]));
+});
+test("outfit review: show the nearest-price warning even when the picker cannot answer", async () => {
+  const { browser } = await server({ store: priced({ boots: [50] }), ai: call => isPlan(call) || isEyes(call)
+    ? good({ plan: { max_price_usd: 1, searches: [{ label: "Boots", query: "boots", looks: "boots" }] } })(call)
+    : says({}) });
+  const { data } = await (await browser()).say("boots under $1");
+  expect(allItems(data).length).toBeGreaterThan(0);
+  expect(data.reply).toMatch(/above|higher|over your/i);
+});
 test("max 100 for everything: the first of each garment stays under it together", async () => {
   const searches = ["top", "jeans", "boots", "bag"].map((q) => ({ label: q, query: q, looks: q }));
   const { browser } = await server({ store: priced({ top: [40, 15], jeans: [60, 30], boots: [83, 45], bag: [40, 25] }), ai: good({ plan: { asks_for: "outfit", total_usd: 100, searches }, picks: [1, 3, 5, 7] }) });

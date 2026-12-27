@@ -13,9 +13,9 @@ import { ask, type Photo } from "./ai";
 import type { Env } from "./env";
 import { look, MAX_PHOTOS, mayRead } from "./eyes";
 import { deriveFitTags, fitGuidelines, hasFitSignal, scoreFit } from "./fit";
-import { answerByRules, NOTHING } from "./rules";
+import { answerByRules, NOTHING, outfitLimits } from "./rules";
 import { searchShops, ShopError, type ShopQuery } from "./shop";
-import { extractColorTerms, garmentOf, isLuxury, NEAR_HATE } from "./words";
+import { extractColorTerms, garmentOf, isHate, isLuxury, NEAR_HATE } from "./words";
 
 export interface Past { ask: string; reply: string; shown: string[]; seen?: string }
 export interface Request {
@@ -215,12 +215,22 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
     // Told not to, it still does now and then. Then it hears which ones, once
     const worn = plan && r.photo && SHOWS_PERSON.has(plan.photo_shows) && !plan.copy_look ? repeats(plan, r.message) : [];
     if (plan && worn.length) plan = (await planned(`\n\nYou were about to search for ${worn.map((q) => JSON.stringify(q)).join(" and ")}. That is what they already have on. Search for an outfit in other colors and other pieces.`)) ?? plan;
+    const { total: explicit, each } = outfitLimits(r.message);
     if (!plan) {
+      if (isHate(r.message) || NEAR_HATE.test(r.message)) {
+        return { by: "rules", reply: "I can't check the designs right now. Try a different description.", rails: [] };
+      }
       // Without the planner a photo can only go to the stores' picture search: never one with a person in it, or one nobody looked at
       const about = await checking;
       const byRules = await answerByRules(about && !about.person ? r : { ...r, photo: undefined });
+      if (explicit && byRules.rails.length && !byRules.rails.some(rail => rail.items.some(item => item.owned))) {
+        if (!within(byRules.rails, [], explicit)) return { by: "rules", reply: overTotal(explicit), rails: [] };
+        byRules.rails = byRules.rails.filter(rail => rail.items.length);
+      }
       return { ...byRules, by: "rules" };
     }
+    if (explicit) plan.total_usd = explicit / 100;
+    else if (each) plan.total_usd = null;
     if (plan.copy_look && !r.photo) plan.copy_look = false;
     // "Red dress" once came back with heels and a bag. Several searches for the same garment may stay
     if (plan.asks_for === "one garment" && !plan.copy_look) plan.searches = plan.searches.filter((s) => s.label.toLowerCase() === plan.searches[0].label.toLowerCase());
@@ -238,17 +248,20 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
  * "Max 100 for everything": the first of each garment is what the picture shows and what they add up. Where that is too much, the dearest
  * gives way to a cheaper right one, and when even the cheapest are too much together, the last garments go: a bag before the boots.
  */
-export function within(rails: Rail[], right: Item[][], most: number): void {
+export function within(rails: Rail[], right: Item[][], most: number): boolean {
   const cost = (item?: Item) => item?.priceCents ?? 0;
   const total = () => rails.reduce((sum, rail) => sum + cost(rail.items[0]), 0);
   while (total() > most) {
-    const cheaper = rails.map((rail, i) => (rail.items.length ? [...rail.items, ...right[i]].filter((item) => cost(item) < cost(rail.items[0])).sort((a, b) => cost(b) - cost(a))[0] : undefined));
+    const cheaper = rails.map((rail, i) => (rail.items.length ? [...rail.items, ...(right[i] ?? [])].filter((item) => cost(item) < cost(rail.items[0])).sort((a, b) => cost(b) - cost(a))[0] : undefined));
     const at = rails.map((_, i) => i).filter((i) => cheaper[i]).sort((a, b) => cost(rails[b].items[0]) - cost(rails[a].items[0]))[0];
     if (at !== undefined) rails[at].items = [cheaper[at]!, ...rails[at].items.filter((item) => item.id !== cheaper[at]!.id && cost(item) <= most)].slice(0, 6);
     else if (rails.filter((rail) => rail.items.length).length > 2) rails.filter((rail) => rail.items.length).at(-1)!.items = [];
-    else return;
+    else return false;
   }
+  return true;
 }
+
+const overTotal = (cents: number) => "I couldn't put together an outfit within " + dollars(cents) + ". Try a different style or a single piece.";
 
 /** Searches for a garment in the color it already has on the person, unless they asked for that garment. */
 function repeats(plan: Plan, message: string): string[] {
@@ -289,7 +302,7 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promi
   }
 
   // "höchstens 80 Euro": a $120 loafer got through when the planner forgot it
-  const said = priceLimit(r.message);
+  const said = outfitLimits(r.message).each ?? priceLimit(r.message);
   const base: ShopQuery = {
     audience: plan.audience !== "any" ? plan.audience : r.audience ?? "any",
     ...(plan.max_price_usd ? { maxPriceCents: Math.round(plan.max_price_usd * 100) } : {}),
@@ -427,11 +440,18 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promi
       if (c.items.length === 0) c.items = rails[i].items.filter((item) => (match.get(item.id) ?? 0) >= 0.7).slice(0, 3);
     });
   }
-  if (plan.total_usd && !nearest) within(chosen, rails.map((rail) => rail.items.filter((item) => (match.get(item.id) ?? 0) >= 0.5)), Math.round(plan.total_usd * 100));
+  if (plan.total_usd) {
+    const cents = Math.round(plan.total_usd * 100);
+    const right = rails.map(rail => rail.items.filter(item => (match.get(item.id) ?? 0) >= 0.5));
+    if (!within(chosen, right, cents)) return { reply: overTotal(cents), rails: closetRail, by: "ai", ...unseen(about) };
+  }
   const full = chosen.filter((rail) => rail.items.length > 0).map((rail) => ({ ...rail, items: rail.items.map((item) => withFitNote(item, r.fit)) }));
+  const warning = nearest && full.length && !plan.total_usd
+    ? limits.some(q => q.maxPriceCents) ? "These alternatives are above your price limit." : "These alternatives are below your price range."
+    : "";
   return {
     ...(r.photo && plan.photo_shows !== "model" && !(plan.copy_look && !SHOWS_PERSON.has(plan.photo_shows)) && (person || SHOWS_PERSON.has(plan.photo_shows)) ? { you: true } : {}),
-    reply: [picked?.reply ?? (full.length ? "Here's what the stores have." : NOTHING), plan.question].filter(Boolean).join(" "),
+    reply: [warning, picked?.reply ?? (full.length ? "Here's what the stores have." : NOTHING), plan.question].filter(Boolean).join(" "),
     rails: [...closetRail, ...full],
     by: "ai",
     ...unseen(about),

@@ -5,6 +5,7 @@
  */
 import type { Item, Rail } from "../shared/types";
 import type { FitContext, ProfileAudience } from "../shared/bodyProfile";
+import { FOR_KIDS, KIDS } from "../shared/asked";
 import { deriveFitTags, detectFitMention, hasFitSignal, mergeFit, scoreFit } from "./fit";
 import { readNamedProduct } from "./namedProducts";
 import { searchShops, ShopError } from "./shop";
@@ -36,6 +37,8 @@ const OPEN_QUESTION = /^\s*(why|who|when|where|how|is|are|am|does|did|will|can y
 const OFF_TOPIC = /\b(politics|religion|recipe|cook|weather|stocks?|invest|finance|math|calculate|programming|medical|medicine|disease|president|news)\b/i;
 
 function topicWords(text: string): string[] {
+  const { total, each } = outfitLimits(text);
+  if (total || each) text = text.replace(OUTFIT_PRICE, " ").replace(/\b(?:total|altogether|together|all in|whole|entire|each|apiece|per item|per piece|per garment)\b/gi, " ");
   const words: string[] = text
     .toLowerCase()
     .replace(IDIOMS, " ")
@@ -58,6 +61,30 @@ const PRICES = [
   new RegExp(String.raw`\b${LIMIT}\s*${AMOUNT}\b${NOT_MONEY}`, "i"),
 ];
 const MONEY_WORDS = new RegExp(String.raw`[$€£]\s*\d[\d,]*(?: \d{3})*(?:\.\d+)?|\b\d[\d,]*(?: \d{3})*\s*(?:${COIN}\b|[$€£])|\b(?:under|below|over|less than|up to|at most|budget(?: of| is)?)\s*\d[\d,]*(?: \d{3})*\b${NOT_MONEY}`, "gi");
+
+// Tie a qualifier to its own amount. Height and age elsewhere in the message say nothing about the budget.
+const OUTFIT_PRICE = /(?:\$\s*|\busd\s*|\b(?:(?<!air )max(?:imum)?|under|below|up to|at most|budget(?: of| is)?)\s*(?::\s*)?(?:\$\s*)?|\b(?=\d[\d,.]*\s*(?:dollars?|usd|bucks|total|each|apiece)\b))(\d+(?:,\d{3})*(?:\.\d{1,2})?)\b(?:\s*(?:dollars?|usd|bucks)\b)?/gi;
+const PER_ITEM = /\b(?:each|apiece|per (?:item|piece|garment))\b/i;
+export function outfitLimits(text: string): { total?: number; each?: number } {
+  const outfit = /\b(?:outfit|total|altogether|together|for everything|all in|whole look|entire look)\b/i.test(text);
+  if ((!outfit && !PER_ITEM.test(text)) || /\b(?:eur|euros?|gbp|pounds?|cad|aud|jpy)\b|[€£¥]/i.test(text)) return {};
+  const prices = [];
+  for (const match of text.matchAll(OUTFIT_PRICE)) {
+    const before = text.slice(Math.max(0, match.index - 30), match.index).trimEnd();
+    const end = match.index + match[0].length;
+    const after = text.slice(end, end + 40).trimStart();
+    if (/^(?:feet|foot|ft|inch(?:es)?|cm|years?|yrs?|lbs?|kg|pieces?|items?|sizes?|colou?rs?)\b|^['"%]/i.test(after)) continue;
+    const cents = Math.round(Number(match[1].replaceAll(",", "")) * 100);
+    if (!Number.isSafeInteger(cents) || cents <= 0) return {};
+    const each = /^(?:max(?:imum)?\s+)?(?:each|apiece|per (?:item|piece|garment))\b/i.test(after) || /\b(?:each|per (?:item|piece|garment))\s*:?$/i.test(before);
+    const total = /^(?:in total|total|altogether|together|for everything|all in|for the (?:whole|entire) (?:look|outfit))\b/i.test(after) || /\btotal(?: budget)?\s*:?$/i.test(before);
+    if (prices.length === 2 || (each && total)) return {};
+    prices.push({ cents, each, total });
+  }
+  if (prices.length === 1) return prices[0].each ? { each: prices[0].cents } : outfit ? { total: prices[0].cents } : {};
+  const total = prices.filter(p => p.total && !p.each), each = prices.filter(p => p.each && !p.total);
+  return prices.length === 2 && total.length === 1 && each.length === 1 ? { total: total[0].cents, each: each[0].cents } : {};
+}
 
 function maxPrice(text: string): number | undefined {
   for (const price of PRICES) {
@@ -132,11 +159,13 @@ export function rankByColor(found: Item[], colors: string[]): Item[] {
   return found.map((item, i) => ({ item, i, t: tier(item) })).sort((a, b) => a.t - b.t || a.i - b.i).map((x) => x.item);
 }
 
-interface Search { audience: Audience; maxPriceCents?: number; used: Set<string>; fit?: FitContext | null; colors?: string[] }
+interface Search { audience: Audience; forKids: boolean; maxPriceCents?: number; used: Set<string>; fit?: FitContext | null; colors?: string[] }
+
+const forShopper = (items: Item[], s: Search) => s.forKids ? items : items.filter((item) => !KIDS.test(item.name));
 
 /** Search order, nudged by the fit profile; items already shown are left out. */
 function choose(found: Item[], s: Search, count: number): Item[] {
-  const picks = rankByColor(found, s.colors ?? [])
+  const picks = rankByColor(forShopper(found, s), s.colors ?? [])
     .filter((item) => !s.used.has(item.id))
     .map((item, i) => {
       const fit = hasFitSignal(s.fit) ? scoreFit(deriveFitTags(`${item.name} ${item.about}`), s.fit) : null;
@@ -178,7 +207,9 @@ export async function answerByRules(r: Pick<Request, "message" | "photo" | "past
   const garment = detectAnchorCategory(message);
   const goesWith = GOES_WITH.test(message);
   const occasion = OCCASIONS.find((o) => o.test.test(message));
-  const s: Search = { audience, maxPriceCents: maxPrice(message), used: new Set(r.used), fit: mergeFit(r.fit, detectFitMention(message)) };
+  const forKids = [message, ...earlier].some((ask) => FOR_KIDS.test(ask));
+  const { total, each } = outfitLimits(message);
+  const s: Search = { audience, forKids, maxPriceCents: each ?? total ?? maxPrice(message), used: new Set(r.used), fit: mergeFit(r.fit, detectFitMention(message)) };
   const narrow = audience === "any" ? " Say men's or women's and I'll narrow it down." : "";
   const complement = (category: Garment) => NOUNS[audience].filter(([c]) => c !== category && !(c === "dress" || (category === "dress" && (c === "top" || c === "bottom"))));
   const look = (slots: [Garment, string][], queries: string[]) => searchLook(slots.map(([c], i) => ({ label: LABELS[c], query: queries[i] })), s);
@@ -190,7 +221,8 @@ export async function answerByRules(r: Pick<Request, "message" | "photo" | "past
   }
   // The store search recognises the garment by what looks like it
   if (r.photo) {
-    const similar = await searchShops({ image: r.photo, audience });
+    // Exclude children's listings before they can influence the inferred garment or color.
+    const similar = forShopper(await searchShops({ image: r.photo, audience }), s);
     if (similar.length === 0) return { reply: "I could not match anything to that photo. Try one with just the garment, laid flat or hanging.", rails: [] };
     const category = garment !== "unknown" ? garment : mostCommon(similar.map((o) => detectAnchorCategory(o.name)).filter((c) => c !== "unknown")) ?? "unknown";
     if (LIKE_THIS.test(message) || !goesWith || category === "unknown") {
