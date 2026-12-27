@@ -305,7 +305,7 @@ export function arrange(person: Picture, head: Box, garments: ({ name: string; p
       : " Leave bare wrists, fingers and neck bare wherever they are bare in image 0.";
     return {
       pictures, basics: [], change: undefined,
-      prompt: `Replace the entire outfit in image 0 including any coat and its belt with the ${label} from image 2: ${garments[0].name}. Edit only the area the new ${kinds[0]} covers, including the visible skin it will cover.${pieces}${fastening} Match the exact color, cut, pattern and details in image 2, including the exact shade. Fully opaque fabric, fully dressed. Face from image 1. Preserve image 0 framing, build, hair, background, stance, hands and accessories.${personal}${feet}${cropped ? " Keep the original close crop above the waist." : ""}`,
+      prompt: `Replace the entire outfit in image 0 including any coat and its belt with the ${label} from image 2: ${garments[0].name}. Edit only the area the new ${kinds[0]} covers, including the visible skin it will cover.${pieces}${fastening} Match the exact color, cut, pattern and details in image 2, including the exact shade. Fully opaque fabric, fully dressed. Face from image 1. Preserve image 0 framing, build, hair, background, stance and accessories. Keep visible hands in place and hidden hands hidden.${personal}${feet}${cropped ? " Keep the original close crop above the waist." : ""}`,
     };
   }
   return {
@@ -558,7 +558,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         // Never use a draft with invented anatomy or draped fabric as the new source.
         canReview = true;
         why = "I couldn't keep your pose and outfit accurate. Try a photo with both arms clearly visible.";
-        prompt += " Keep exactly two arms and two hands in the original positions. No added shawl, wrap or fabric over the arms.";
+        prompt += " Keep two arms, no more than two hands and the original pose. Leave hidden hands hidden. No added shawl, wrap or fabric over the arms.";
         continue;
       }
       // Cross-check against the original seen alone. Side-by-side comparison can

@@ -27,6 +27,8 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 | Problem | Change | Evidence |
 |---|---|---|
 | Releasing review funds immediately after drawing let a second shopper spend them before the first picture had passed its final check. | Keep the allowance reserved through the final review. Count each check once, release only known unused funds and retain charges on timeouts. Keep the same limits and UTC reset. | The ledger test failed before the change. Local checks cover concurrent shoppers, late replies, invalid usage, double refunds and midnight. |
+| A full outfit could change the position or number of hands. | Tell the editor to keep visible hands in place and leave hidden hands hidden. Require both the hand count and the separate outfit check to pass. | Dress, suit and swimsuit reference tests cover this instruction. |
+| The recovery test inherited an already deleted workspace when the whole suite ran. | Start a fresh page for that test and verify that deleting it stops all further fitting requests. | The two tests together failed before isolation. Both now check the real storage guard. |
 
 ## 2026-12-27 | Waiting for a preview
 

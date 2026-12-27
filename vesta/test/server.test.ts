@@ -4305,6 +4305,9 @@ test.each([
 });
 
 test("photo review recovery requires a marked quality rejection from the try-on endpoint", async () => {
+  // A previous case retires its page with store.empty(). Start a fresh page
+  // for these requests, then verify that retiring this one blocks them too.
+  vi.resetModules();
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
   const { api, PhotoReviewRequired } = await import("../client/api");
   const reject = async (method: string, path: string, status: number, marker?: string) => {
@@ -4326,4 +4329,10 @@ test("photo review recovery requires a marked quality rejection from the try-on 
   expect(await reject("POST", "tryon", 503, "unknown")).not.toBeInstanceOf(PhotoReviewRequired);
   expect(await reject("POST", "chat", 503, "photo")).not.toBeInstanceOf(PhotoReviewRequired);
   expect(await reject("GET", "tryon", 503, "photo")).not.toBeInstanceOf(PhotoReviewRequired);
+  const store = await import("../client/store");
+  await store.empty();
+  const afterDeletion = vi.fn();
+  vi.stubGlobal("fetch", afterDeletion);
+  await expect(api("POST", "tryon")).rejects.toBeInstanceOf(store.StorageError);
+  expect(afterDeletion).not.toHaveBeenCalled();
 });
