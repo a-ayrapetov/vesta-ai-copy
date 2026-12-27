@@ -1,5 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
-import { priceBounds, priceLimit } from "../shared/asked";
+import { priceBounds, priceLimit, withoutPrices } from "../shared/asked";
 import { answerByRules } from "../worker/rules";
 import { clearShopCache } from "../worker/shop";
 
@@ -37,9 +37,39 @@ test.each([
   ["jeans nothing over $50", { maxPriceCents: 5000 }],
   ["jeans $40 to 50", { minPriceCents: 4000, maxPriceCents: 5000 }],
   ["jeans between 40 and 50 dollars", { minPriceCents: 4000, maxPriceCents: 5000 }],
+  ["boots between $40 and 50 and 8 wide", { minPriceCents: 4000, maxPriceCents: 5000 }],
+  ["boots size 8 and between 40 and $50", { minPriceCents: 4000, maxPriceCents: 5000 }],
+  ["boots size 8 and $49.99 max", { maxPriceCents: 4999 }],
+  ["boots under $50 and 8 wide", { maxPriceCents: 5000 }],
+  ["boots under $50 total", { maxPriceCents: 5000 }],
+  ["boots under $50 total and size 8", { maxPriceCents: 5000 }],
+  ["black and white boots under $50 total", { maxPriceCents: 5000 }],
+  ["boots under $50 total and free shipping", { maxPriceCents: 5000 }],
+  ["boots under $50 for the whole day", { maxPriceCents: 5000 }],
+  ["boots under $50 with a whole grain leather upper", { maxPriceCents: 5000 }],
+  ["boots in black and white under $50 total", { maxPriceCents: 5000 }],
+  ["boots under $50 all in", { maxPriceCents: 5000 }],
+  ["boots under $50 altogether", { maxPriceCents: 5000 }],
+  ["boots for under $50 everything included", { maxPriceCents: 5000 }],
+  ["coat and black boots under $50 total", {}],
+  ["boots plus a winter coat under $50 total", {}],
+  ["boots and black jeans under $50 total", {}],
+  ["boots and black jeans under $50 all in", {}],
+  ["wedding outfit under $50 altogether", {}],
+  ["whole outfit for $50", {}],
+  ["$50 for everything", {}],
+  ["wedding outfit under $100 total", {}],
+  ["boots and coat under $100 total", {}],
+  ["boots + a hat for $50 total", {}],
+  ["what goes with my boots for $100 total?", {}],
   ["jeans over $40 and under $50", { minPriceCents: 4000, maxPriceCents: 5000 }],
 ] as const)("distinguish price bounds from measurements and ages in %s", (words, bounds) => {
   expect(priceBounds(words)).toEqual(bounds);
+});
+
+test("stripping a price keeps the size on either side of 'and'", () => {
+  expect(withoutPrices("boots size 8 and $50 max")).toContain("size 8");
+  expect(withoutPrices("boots under $50 and 8 wide")).toContain("8 wide");
 });
 
 // The store deliberately ignores every filter. Check both what was sent and what a shopper sees.

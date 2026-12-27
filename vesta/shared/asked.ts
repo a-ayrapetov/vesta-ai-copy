@@ -8,9 +8,25 @@ const UP_TO = /(?:^|[^\p{L}])(?:under|below|less than|no more than|(?:nothing|no
 const AT_LEAST = /\b(?:at least|no less than|more than|over|above|min(?:imum)?|starting at)\s*:?$/i;
 const UNIT = /^(?:feet|foot|ft|inch(?:es)?|cm|years?|yrs?|lbs?|kg|pieces?|items?|sizes?|colou?rs?|cents?)\b|^in(?:$|[.,]| (?:long|wide|tall)\b)|^['"%]/i;
 const AGE = /\b(?:age[sd]?|people|someone|adults?|kids?|children|boys?|girls?|women|men|teens?)\s+(?:under|over|above|below|at least|at most)$/i;
-const TOGETHER = /\b(total|altogether|together|everyth?i?n?g|whole|all in|insgesamt|zusammen|alles|todo|en tout)\b|всё|вместе|всего/i;
+const TOGETHER = /\b(?:for everything|whole (?:outfit|look|set|order|wardrobe|ensemble)|insgesamt|zusammen|alles|todo|en tout)\b|всё|вместе|всего/i;
+const TOTAL = /\b(?:total|altogether|together|all in|everything)\b/i;
+const MULTIPLE = /\b(?:outfits?|looks?|ensembles?|both|pieces|items|go(?:es)? with|wear with)\b/i;
+const PIECE = /\b(?:boots?|shoes?|sneakers?|loafers?|heels?|sandals?|socks?|tops?|shirts?|tees?|blouses?|sweaters?|hoodies?|cardigans?|pants|trousers|jeans|shorts|skirts?|leggings|dress(?:es)?|suits?|coats?|jackets?|blazers?|vests?|bags?|purses?|hats?|caps?|belts?|scarf|scarves|gloves?)\b/i;
+
+// Look for products on both sides. "Coat and black boots" is a pair. "Boots in black and white" is one item.
+function sharedBudget(message: string) {
+  if (TOGETHER.test(message)) return true;
+  if (!TOTAL.test(message)) return false;
+  return MULTIPLE.test(message) || message.split(/\b(?:and|plus)\b|[+&]/i).filter(part => PIECE.test(part)).length > 1;
+}
 
 interface Bounds { minPriceCents?: number; maxPriceCents?: number }
+
+// Only "between" makes "and" a range. Otherwise the other number can be a size.
+function joinsPrices(message: string, start: number, end: number, next: number) {
+  const join = message.slice(end, next).trim();
+  return /^(?:to|through|[-–—])$/i.test(join) || (/^and$/i.test(join) && /\bbetween\s*$/i.test(message.slice(0, start)));
+}
 
 // Keep the source spans so the free search can remove price tokens without stripping a model number or size.
 function priceTokens(message: string, currencyAllowance: number) {
@@ -28,8 +44,8 @@ function priceTokens(message: string, currencyAllowance: number) {
       if (AGE.test(before) || /\bair\s+max$/i.test(before) || UNIT.test(after) || /\p{L}/u.test(message[end] ?? "")) continue;
       if (!upper && !lower) {
         const prev = numbers[i - 1], next = numbers[i + 1];
-        const to = next && (next[1] || next[3]) && /^(?:and|to|through|[-–—])$/i.test(message.slice(end, next.index).trim());
-        const from = prev && (prev[1] || prev[3]) && /^(?:and|to|through|[-–—])$/i.test(message.slice(prev.index + prev[0].length, m.index).trim());
+        const to = next && (next[1] || next[3]) && joinsPrices(message, m.index, end, next.index);
+        const from = prev && (prev[1] || prev[3]) && joinsPrices(message, prev.index, prev.index + prev[0].length, m.index);
         if (!to && !from) continue;
       }
     }
@@ -37,7 +53,7 @@ function priceTokens(message: string, currencyAllowance: number) {
     const foreign = currency && /€|£|eur|gbp|pound|евро/i.test(currency);
     const cents = Math.round(value * 100 * (foreign ? currencyAllowance : 1));
     if (!Number.isSafeInteger(cents)) return [];
-    prices.push({ cents, lower, upper, before, start: m.index, end });
+    prices.push({ cents, lower, upper, start: m.index, end });
   }
   return prices;
 }
@@ -55,14 +71,13 @@ export function withoutPrices(message: string): string {
 /** One item's limits. The outfit planner handles totals and separate prices for multiple pieces.
  * Preserve the existing currency allowance for the planner and direct catalog, and exact face value in free mode. */
 export function priceBounds(message: string, currencyAllowance = 1.25): Bounds {
-  if (TOGETHER.test(message)) return {};
+  if (sharedBudget(message)) return {};
   const prices = priceTokens(message, currencyAllowance);
   if (prices.length > 2) return {};
   const [a, b] = prices;
   if (!a) return {};
   if (!b) return a.lower ? { minPriceCents: a.cents } : { maxPriceCents: a.cents };
-  const join = message.slice(a.end, b.start).trim();
-  const range = /^(?:to|through|[-–—])$/i.test(join) || (/\bbetween$/i.test(a.before) && /^and$/i.test(join));
+  const range = joinsPrices(message, a.start, a.end, b.start);
   if (!range && !(a.lower && b.upper) && !(b.lower && a.upper)) return {};
   const [lo, hi] = b.lower ? [b, a] : [a, b];
   return lo.cents <= hi.cents ? { minPriceCents: lo.cents, maxPriceCents: hi.cents } : {};

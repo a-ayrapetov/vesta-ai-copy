@@ -317,6 +317,24 @@ test.each([
   expect(aiCalls).toHaveLength(0);
 });
 
+test.each([
+  "boots size 8 and $50 max", "boots size 8 and $50 or less",
+  "boots under $50 and 8 wide", "boots under $50 total",
+])("storefront: keep the exact cap when the store ignores it for %s", async message => {
+  const products = [5001, 5000].map(amount => ({
+    id: String(amount), title: "Black boots", media: [{ url: "https://cdn.shopify.com/boots.jpg" }],
+    variants: [{ options: [{ name: "Size", label: "8" }], price: { amount, currency: "USD" }, url: "https://store.example/" + amount }],
+  }));
+  const { browser, storeCalls, aiCalls } = await server({
+    store: () => ({ result: { structuredContent: { products } } }), env: { LIMITER: allowSearch },
+  });
+  const found = await (await browser(false)).send("POST", publicSearch, { message });
+  expect(found.status).toBe(200);
+  expect.soft(storeCalls[0].filters.price).toEqual({ max: 5000 });
+  expect(found.data.items).toMatchObject([{ priceCents: 5000, sizeOffers: [{ size: "8", priceCents: 5000 }] }]);
+  expect(aiCalls).toHaveLength(0);
+});
+
 test.each([{}, { min_price_usd: 100 }, { max_price_usd: 20 }])("stylist: keep the shopper's lower and upper prices despite the plan %j", async (limits) => {
   const { browser, storeCalls } = await server({ store: priced({ boots: [30, 45, 85] }),
     ai: good({ plan: { ...limits, searches: [{ label: "Boots", query: "boots", looks: "boots" }] } }) });

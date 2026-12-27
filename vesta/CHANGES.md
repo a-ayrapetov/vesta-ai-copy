@@ -311,6 +311,13 @@ The first Android 15 run opened the app twice without crashing. Chrome exposed a
 | A cancelled network request just before reload could erase the notice that a photo question was interrupted. | Keep the question text and notice for one reopen, without the image. The shopper must attach the photo again. | Abort the chat request, check local storage, reload, check the notice and count uploads. |
 | A changed outfit could pass even when the chosen shorts were absent. | Compare each original product again, require the same adult and unchanged unrelated clothes, reject invalid results and keep new face and age scores out of diagnostics. | Wrong shorts previously returned an image. Simulated mismatches now stop after at most two attempts. Real image quality and false refusals still need a separate trial. |
 
+## Price limits next to sizes, 2026-12-27 UTC
+
+| Reproduced issue | Change | Regression coverage |
+|---|---|---|
+| A size next to a dollar amount could look like a price range. A single product followed by “total” could lose its limit. All four reported searches admitted a boot one cent over budget. | Keep size numbers out of prices joined by “and” unless the shopper says “between”. Apply a single-product cap while preserving shared outfit budgets. | A simulated store ignored the price filter. Each search kept the size 8 boot at $50 and rejected the one at $50.01, without AI. |
+| The word “whole” in “for the whole day” and color names joined by “and” could lose a ceiling. A coat plus black boots could lose the shared scope of a total. | Check what the description actually groups together. Keep common color and size modifiers with a single item. | Nine failures in 282 offline boundary cases before the change, zero after it. Uncommon garment names remain a limitation. |
+
 ## Open
 
 | What | Matters when |

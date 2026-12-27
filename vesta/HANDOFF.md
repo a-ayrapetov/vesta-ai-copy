@@ -29,6 +29,10 @@ The existing [Clef 2](https://developers.cloudflare.com/workers-ai/models/clef-2
 
 Run the normal checks, build and run `python -B test/phone/people.py` with Playwright, Pillow, Chromium and WebKit. Set `VESTA_PEOPLE_SHOTS` to an existing local folder to inspect screenshots. Both engines at 384 by 740 ran the local model, checked color markers in intercepted requests and blocked uploads on cancellation. Separate offline trials isolated three people in a spaced portrait and declined both people in an overlapping pair. Some edges and accessories were clipped. The 466 automated tests include simulated model replies, no live generation. Next, with permission and a consenting adult, check visual identity, item details, unrelated clothes and false refusals on real phones. Keep live inference off during automated testing.
 
+## Price checks after the fitting room review, 2026-12-27 UTC
+
+In `shared/asked.ts`, keep “size 8 and $50 max” separate from “between 40 and $50”. A total can still cap one product. The outfit planner handles combined budgets separately. Test both the query filter and returned variants, since a store can ignore its filter. Language matching remains approximate. Keep an eye on unusual combinations of sizes, currencies and multiple pieces.
+
 ## Shopping and browser storage review, 2026-12-27 UTC
 
 Use `/shop` as the stable public website, including when already signed in. Keep the private destinations, paid models and photos behind the existing sign-in. The Android wrapper and the desktop shortcut open the hosted app. No new installation is needed for a site update.
