@@ -3,6 +3,7 @@ import type { Item } from "../shared/types";
 import { api, money, photoAt } from "./api";
 import { Icon } from "./icons";
 import { useMine } from "./Mine";
+import { guardOfferGap, OfferPhoto, OfferSummary, Steps } from "./Offers";
 import { TryOn } from "./TryOn";
 
 // React also delivers close events from the Android photo chooser to the containing dialog.
@@ -20,6 +21,27 @@ export function LookSheet({ items, onClose }: { items: Item[]; onClose: () => vo
   );
 }
 
+function ProductPhotos({ item }: { item: Item }) {
+  const gallery = useRef<HTMLDivElement>(null);
+  const [index, setIndex] = useState(0);
+  const photos = item.images.length ? item.images : [item.image];
+  return (
+    <div className="product-photos" role="group" aria-label="Photos" onTouchEnd={guardOfferGap}>
+      <div className="gallery" ref={gallery} tabIndex={photos.length > 1 ? 0 : undefined}
+        onScroll={({ currentTarget: el }) => setIndex(Math.round(el.scrollLeft / el.clientWidth))}>
+        {photos.map((src, i) => <div key={i} className="photo-frame">
+          <OfferPhoto src={photoAt(src, 900)} alt={i === 0 ? item.name : `${item.name}, photo ${i + 1}`} />
+        </div>)}
+      </div>
+      {photos.length > 1 && <>
+        <Steps subject="photo" previous={index > 0} next={index < photos.length - 1}
+          move={direction => gallery.current!.scrollBy(direction * gallery.current!.clientWidth, 0)} />
+        <span className="photo-number" role="status">{index + 1} / {photos.length}</span>
+      </>}
+    </div>
+  );
+}
+
 export function Sheet({ item, onItem, onClose }: { item: Item; onItem: (item: Item) => void; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const mine = useMine();
@@ -32,8 +54,13 @@ export function Sheet({ item, onItem, onClose }: { item: Item; onItem: (item: It
     setTrying(false);
     setSimilar(null);
     setProblem("");
-    dialog.current!.scrollTop = 0;
   }, [item.id]);
+  useEffect(() => {
+    const sheet = dialog.current!;
+    sheet.scrollTop = 0;
+    // The previous item or fitting can take the focused button with it.
+    sheet.querySelector<HTMLButtonElement>(".sheet-close")?.focus({ preventScroll: true });
+  }, [item.id, trying]);
 
   const findSimilar = async () => {
     setSimilar("loading");
@@ -54,33 +81,36 @@ export function Sheet({ item, onItem, onClose }: { item: Item; onItem: (item: It
           <TryOn items={[item]} onBack={() => setTrying(false)} />
         ) : (
           <>
-            <div className="gallery" tabIndex={0} aria-label="Photos">
-              {item.images.map((src, i) => <img key={src} src={photoAt(src, 900)} alt={i === 0 ? item.name : `${item.name}, photo ${i + 1}`} />)}
-            </div>
+            <ProductPhotos key={item.id} item={item} />
             <div className="sheet-text">
               <h2 id="sheet-name">{item.name}</h2>
-              <p className="sheet-price">{item.priceCents !== undefined && <span className="price">{money(item.priceCents)}</span>} at {item.store}</p>
-              {item.sizes.length > 0 && <p className="sheet-sizes"><strong>Sizes listed:</strong> {item.sizes.join(", ")}. Check stock in store.</p>}
+              <p className="sheet-price">
+                <span className="price">{item.priceCents !== undefined ? money(item.priceCents) : "Check price"}</span>
+                {item.store}
+              </p>
+              {item.sizes.length > 0 && <p className="sheet-sizes"><strong>Listed {item.sizes.length === 1 ? "size" : "sizes"} {item.sizes.join(", ")}</strong> · Check stock in store.</p>}
               {item.fitNote && <p className="fit-note">{item.fitNote}</p>}
-              <div className="actions">
-                <a tabIndex={0} className="button main" href={item.url} target="_blank" rel="noopener noreferrer">Buy at {item.store}</a>
-                <button className="button" aria-pressed={mine.isSaved(item.id)} onClick={() => mine.toggleSaved(item)}>{mine.isSaved(item.id) ? "Saved" : "Save"}</button>
-                <button className="button" onClick={() => setTrying(true)}><Icon name="photo" />Try it on</button>
-                {item.gid && <button className="button" onClick={findSimilar} disabled={similar === "loading"}>{similar === "loading" ? "Looking" : "More like this"}</button>}
+              <div className="actions" onTouchEnd={guardOfferGap}>
+                {item.url ? <a tabIndex={0} className="button main" href={item.url} target="_blank" rel="noopener noreferrer">
+                  {item.store ? `View at ${item.store}` : "View in store"}<span aria-hidden="true">↗</span>
+                </a> : <p className="quiet">Store link unavailable.</p>}
+                <button className="button fitting-action" onClick={() => setTrying(true)}><Icon name="photo" />Try it on</button>
+                <button className="button" aria-pressed={mine.isSaved(item.id)} onClick={() => mine.toggleSaved(item)}><Icon name="saved" filled={mine.isSaved(item.id)} />{mine.isSaved(item.id) ? "Saved" : "Save"}</button>
+                {item.gid && <button className="button similar-action" onClick={findSimilar} disabled={similar === "loading"}>{similar === "loading" ? "Looking" : "More like this"}</button>}
               </div>
               {problem && <p role="alert" className="problem">{problem}</p>}
               {item.rating && <p>Rated {item.rating.value} out of 5 by {item.rating.count} {item.rating.count === 1 ? "buyer" : "buyers"}.</p>}
               {item.about && <p className="about">{item.about}{item.about.length >= 400 ? "..." : ""}</p>}
             </div>
             {Array.isArray(similar) && (
-              <section className="similar">
+              <section className="similar" onTouchEnd={guardOfferGap}>
                 <h3>{similar.length ? "More like this" : "Nothing close enough turned up"}</h3>
                 <ul>
                   {similar.map((s) => (
                     <li key={s.id}>
                       <button onClick={() => onItem(s)}>
-                        <span className="card-photo"><img src={photoAt(s.image, 400)} alt="" loading="lazy" />{s.priceCents !== undefined && <span className="price">{money(s.priceCents)}</span>}</span>
-                        <span className="card-name">{s.name}</span>
+                        <span className="card-photo"><OfferPhoto src={photoAt(s.image, 400)} lazy /></span>
+                        <OfferSummary item={s} />
                       </button>
                     </li>
                   ))}

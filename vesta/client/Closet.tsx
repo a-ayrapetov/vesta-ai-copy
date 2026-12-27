@@ -3,6 +3,7 @@ import type { ChatRequest, Item } from "../shared/types";
 import { api, fileFrom, lang, Offline, photoFrom, shrink } from "./api";
 import { useMine } from "./Mine";
 import { useOnline } from "./online";
+import { Icon } from "./icons";
 import { PhotoButton } from "./PhotoButton";
 import { Card } from "./Rail";
 
@@ -51,9 +52,9 @@ export function Closet({ onAsk, busy }: { onAsk: (r: ChatRequest) => void; busy:
 
   return (
     <div className="page">
-      <h1>My closet</h1>
-      <p className="lead">Photograph what you own, one piece per photo. Then ask what goes with it, or what you already have for Friday.</p>
-      <PhotoButton className="button main" multiple disabled={adding > 0} privacy="Vesta sends clothing photos to AI for naming when online. Your copies stay in this browser." onFiles={(files) => void add(files)}>{adding > 0 ? `Hanging up ${adding}` : "Add photos of your clothes"}</PhotoButton>
+      <h1>My <em>closet</em></h1>
+      <p className="lead">Add one piece per photo. Ask how to wear it with clothes you already own.</p>
+      <PhotoButton className="button main" multiple disabled={adding > 0} privacy="Vesta sends clothing photos to AI for naming when online. Your copies stay in this browser." onFiles={(files) => void add(files)}><Icon name="camera" />{adding > 0 ? `Hanging up ${adding}` : "Add photos of your clothes"}</PhotoButton>
       {(problem || mine.problem) && <p role="alert" className="problem">{problem || mine.problem}</p>}
       <p role="status" className="unseen">{adding > 0 ? "Adding your photos" : ""}</p>
       {mine.closet.length > 0 && (

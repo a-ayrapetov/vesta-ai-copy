@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from "react";
 import type { Item } from "../shared/types";
+import { Icon } from "./icons";
 import { PhotoButton } from "./PhotoButton";
 import { PersonButton, PersonPicker } from "./PersonPicker";
-import { fileFrom, IPHONE, money, Offline, photoAt, shrink, wear } from "./api";
+import { ANDROID_APP, fileFrom, IPHONE, money, Offline, photoAt, shrink, wear } from "./api";
 import * as store from "./store";
 
 /** The shopper's photo as a data URL, kept until the page closes, so nobody has to choose it twice. On the phone for longer only if they say so. */
@@ -192,11 +193,11 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
           <img src={last} alt="" />Review last photo
         </button>}
         {/* On an iPhone a download goes to Files, or nowhere from a Home Screen app; its share sheet has Save Image */}
-        {picture && made && (IPHONE && navigator.canShare?.({ files: [made] })
+        {picture && made && !ANDROID_APP && (IPHONE && navigator.canShare?.({ files: [made] })
           ? <button className="button main" onClick={() => void navigator.share({ files: [made] }).catch(() => {})}>Save or share the picture</button>
           : <a tabIndex={0} className="button main" href={picture} download={made.name}>Save the picture</a>)}
         {retry && <button type="button" className="button" disabled={reading} onClick={() => setAttempt(n => n + 1)}>Try again</button>}
-        <PhotoButton className={photo ? "button" : "button main"} disabled={reading} onFiles={([file]) => void choose(file)}>{photo ? "Use another solo photo" : "Choose a photo of just you"}</PhotoButton>
+        <PhotoButton className={photo ? "button" : "button main"} disabled={reading} onFiles={([file]) => void choose(file)}><Icon name="camera" />{photo ? "Use another solo photo" : "Choose a photo of just you"}</PhotoButton>
         <PersonButton mode="tryon" disabled={reading} onStart={startChoice} onPick={(file, _, basics) => void choose(file, true, basics)} />
         {solo && <PersonPicker mode="tryon" file={solo.original} close={() => setSolo(undefined)}
           onPick={(file, _, basics) => void choose(file, true, basics)} onSolo={(_, basics) => usePhoto(solo.preview, basics)} />}

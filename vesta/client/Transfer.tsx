@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { ANDROID_APP } from "./api";
 import { additions, makeTransfer, MAX_BYTES, readTransfer, type Local, type TransferFile } from "../shared/transfer";
 import { useMine } from "./Mine";
 import { forgotten, opened, RESET, revision } from "./store";
@@ -136,15 +137,15 @@ export function Transfer() {
       if (e.currentTarget.open || (busy && preview?.kind === "import")) return;
       cancel();
     }}>
-      <summary>Move to another phone</summary>
-      <p>Download a copy of Saved and your outfits. On your new phone, come back here and choose the file.</p>
+      <summary>{ANDROID_APP ? "Import a backup" : "Move to another phone"}</summary>
+      <p>{ANDROID_APP ? "In your original browser, open My fit and choose Move to another phone. Download your backup there, then choose it here." : "Download a copy of Saved and your outfits. On your new phone, come back here and choose the file."}</p>
       <p className="quiet small-print">Chats, your photos and Closet stay here. Anyone with the file can read it. Keep it private and only open your own copy.</p>
       {!ready || temporary ? <p role="status">{temporary ? "Allow storage in this browser to move your things." : "Opening your saved pieces…"}</p> :
         !preview && <>
-          {fit && <label className="keep"><input type="checkbox" checked={includeFit} disabled={busy}
+          {!ANDROID_APP && fit && <label className="keep"><input type="checkbox" checked={includeFit} disabled={busy}
             onChange={e => setIncludeFit(e.target.checked)} />Include my measurements and fit preferences</label>}
           <div className="actions">
-            <button type="button" className="button" disabled={busy} onClick={() => void prepare()}>Prepare a copy</button>
+            {!ANDROID_APP && <button type="button" className="button" disabled={busy} onClick={() => void prepare()}>Prepare a copy</button>}
             <button type="button" className="button" disabled={busy} onClick={() => input.current?.click()}>Choose a backup</button>
             <input ref={input} hidden type="file" accept=".json,application/json" onChange={e => {
               const file = e.target.files?.[0]; e.target.value = "";

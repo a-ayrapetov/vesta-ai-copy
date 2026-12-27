@@ -2,6 +2,10 @@
 
 This review describes the laptop candidate. Your original (`main`) is untouched. The live site may run an earlier version.
 
+## Getting started
+
+Open [Vesta](https://vestastyles.com/shop) and choose **Find my look** to start with a photo, or **Shop by item** for a store search. The [Android installer](https://vestastyles.com/download/Vesta.apk) includes an offline budget planner. The iPhone project is source only. An Apple build and distribution are pending.
+
 ## Try the shopping flow
 
 1. In **Shop**, search for “boots size 9”. Lower the price limit. A cheaper size 8 should appear only if you choose size 8 or All sizes. **Reset filters** brings back the size you typed.

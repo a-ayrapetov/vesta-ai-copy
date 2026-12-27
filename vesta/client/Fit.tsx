@@ -4,7 +4,7 @@ import { BODY_SHAPES, bodyProfileInputSchema, SHAPE_LABELS, type BodyProfileInpu
 import { PhotoMeasureError } from "../shared/photoMeasure";
 import type { Rail as RailData } from "../shared/types";
 import { fitView } from "../worker/fit";
-import { api, Offline } from "./api";
+import { ANDROID_APP, api, Offline } from "./api";
 import { useMine } from "./Mine";
 import { Choice, SHOP_FOR } from "./Choice";
 import { PhotoButton } from "./PhotoButton";
@@ -135,8 +135,8 @@ export function Fit() {
   const enoughForPhoto = numbers.height !== undefined && numbers.height >= 120 && numbers.height <= 230;
   return (
     <div className="page fit">
-      <h1>My fit</h1>
-      <p className="lead">Give me your numbers once. I'll pick cuts that work on you, here and every time you ask.</p>
+      <h1>My <em>fit</em></h1>
+      <p className="lead">Add your measurements for advice on sizes and cuts.</p>
       <form onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <Choice legend="I shop for" value={audience} options={SHOP_FOR} onChange={setAudience} />
         <Choice legend="Measure in" value={unit} options={[["cm", "Centimetres"], ["in", "Inches"]]} onChange={setUnit} />
@@ -173,9 +173,12 @@ export function Fit() {
           {picks?.map((rail) => <Rail key={rail.label} {...rail} />)}
         </section>
       )}
-      {!mine.temporary && <p className="quiet small-print">Your numbers, chats, closet and saved things are kept on this phone and nowhere else. If you clear Chrome's or Safari's data for Vesta, they are gone.</p>}
+      {!mine.temporary && <p className="quiet small-print">{ANDROID_APP
+        ? "Your measurements, chats, closet and saved pieces are in this app. Your browser keeps its own copy of anything you saved there."
+        : "Your numbers, chats, closet and saved pieces stay in this browser. Clearing its data for Vesta removes them."}</p>}
       <Transfer />
-      <p className="forget"><button className="link" onClick={forget}>Delete everything Vesta knows about me</button></p>
+      {ANDROID_APP && <p className="quiet small-print">To erase your separate budget, open Budget and tap Clear budget and note.</p>}
+      <p className="forget"><button className="link" onClick={forget}>{ANDROID_APP ? "Delete fit, closet, saved items and chats" : "Delete everything Vesta knows about me"}</button></p>
     </div>
   );
 }

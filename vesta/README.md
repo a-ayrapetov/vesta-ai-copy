@@ -13,14 +13,17 @@ With visitor mode closed, saving, fitting and the stylist require a member sign-
 
 To move Saved, open **My fit** and expand **Move to another phone**. Choose whether to include fit settings, select **Prepare a copy**, review it and choose **Download copy**. On the other phone, use **Choose a backup**, review the additions and select **Add and open Saved**. The file contains store links and outfit data. Chats, personal photos and Closet stay behind. Anyone with the file can read it.
 
+## Android
+
+The [Android installer](https://vestastyles.com/download/Vesta.apk) serves the signed Vesta 1.4 APK for Android 8 and later. Open the downloaded file and choose **Install** or **Update**. The native home screen and budget planner work offline. **Find my look** opens the stylist and **Shop by item** opens the catalog inside Vesta. These views need an internet connection.
+
+The app has separate storage from Chrome. Older outfits stay in their original browser profile. Export them there and use **Choose a backup** in the app if needed. The Android app can import a Saved file. Use the browser for exporting files. The native budget stays in app storage on this device.
+
 ## iPhone and Mac
 
-Vesta can open from its own icon. Use the same HTTPS site as the web app. The Shop and stylist pages share one app identity. Installation adds no privileges.
+The [public shop](https://vestastyles.com/shop) works in a browser. Safari can save a web shortcut. It keeps a separate Saved list from Safari itself.
 
-- **iPhone**. In Safari, open **Share** from the toolbar or page menu. Choose **Add to Home Screen**, turn on **Open as Web App** if offered, then tap **Add**. [Apple’s iPhone instructions](https://support.apple.com/guide/iphone/iphea86e5236/ios)
-- **Mac**. In Safari on macOS Sonoma 14 or later, choose **File** → **Add to Dock**, then **Add**. [Apple’s Mac instructions](https://support.apple.com/en-us/104996)
-
-Open the new icon before saving outfits. Safari and the installed app have separate local storage. Existing outfits can be moved with **My fit** → **Move to another phone**. [WebKit on separate storage](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/#web-apps)
+The [iPhone source project](ios/README.md) includes a SwiftUI catalog and local Saved list. It needs an Apple build, signing, testing and TestFlight distribution before an iPhone installation link can be shared.
 
 ## Run it
 
@@ -31,7 +34,7 @@ Open the new icon before saving outfits. Safari and the installed app have separ
 | Make this copy your own site | `npm run own`, then the next line |
 | Put it online, or update it | `npx wrangler login` once, then `npm run deploy` |
 | Check the code | `npm run check` and `npm test` |
-| Check iPhone and Mac installation guidance offline in WebKit | After building, run `python test/phone/apple_web.py` with Playwright and WebKit installed |
+| Check iPhone and Mac shortcut guidance offline in WebKit | After building, run `python test/phone/apple_web.py` with Playwright and WebKit installed |
 | Check public shopping in Chromium and WebKit with local fixtures | `python test/phone/storefront.py` |
 | Play a clumsy user on the screens, no cost | `npm run build`, `node test/phone/fake.mjs`, `python3 test/phone/clumsy.py` (`IPHONE=1` for Safari's engine) |
 | Play 200 shoppers against the live site | `npm run shoppers` (about $1 of AI; `-- --ids=` or `-- --only=` for a few) |

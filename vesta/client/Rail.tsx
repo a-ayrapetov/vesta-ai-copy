@@ -1,6 +1,7 @@
-import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Item, Rail as RailData } from "../shared/types";
-import { lang, money, photoAt } from "./api";
+import { lang, photoAt } from "./api";
+import { guardOfferGap, OfferPhoto, OfferSummary, Steps } from "./Offers";
 import { Hook, Icon } from "./icons";
 import { useMine } from "./Mine";
 import { LookSheet, Sheet } from "./Sheet";
@@ -38,15 +39,15 @@ export function Card({ item, children, showSizes }: { item: Item; children?: Rea
   const own = item.owned && mine.closet.find((p) => p.id === item.id); // its photo is on this phone only
   return (
     <li className="card">
-      <Hook />
-      <button className="card-open" onClick={() => open(item)} disabled={item.owned}>
+      {item.owned && children && <Hook />}
+      <button className="card-open" onClick={event => {
+        event.currentTarget.focus({ preventScroll: true });
+        open(item);
+      }} disabled={item.owned}>
         <span className="card-photo">
-          <img src={own ? own.image : photoAt(item.image, 400)} alt="" loading="lazy" width="200" height="260" />
-          {item.priceCents !== undefined && <span className="price">{money(item.priceCents)}</span>}
+          <OfferPhoto src={own ? own.image : photoAt(item.image, 400)} lazy />
         </span>
-        <span className="card-name">{item.name}</span>
-        {item.store && <span className="card-store">{item.store}</span>}
-        {showSizes && item.sizes.length > 0 && <span className="card-sizes">Listed {item.sizes.length === 1 ? "size" : "sizes"} {item.sizes.join(", ")}</span>}
+        <OfferSummary item={item} showSizes={showSizes} />
       </button>
       {!item.owned && (
         <button className="card-save" aria-pressed={kept} aria-label={`${kept ? "Remove from saved" : "Save"}: ${item.name}`} onClick={() => mine.toggleSaved(item)}>
@@ -60,19 +61,45 @@ export function Card({ item, children, showSizes }: { item: Item; children?: Rea
 
 export function Rail({ label, items, level = 3 }: RailData & { level?: 2 | 3 }) {
   const Heading = `h${level}` as const;
+  const track = useRef<HTMLUListElement>(null);
+  const [previous, setPrevious] = useState(false);
+  const [next, setNext] = useState(false);
+  useEffect(() => {
+    const list = track.current!;
+    const update = () => {
+      setPrevious(list.scrollLeft > 1);
+      setNext(list.scrollLeft + list.clientWidth < list.scrollWidth - 1);
+    };
+    const observer = new ResizeObserver(update);
+    observer.observe(list);
+    if (list.firstElementChild) observer.observe(list.firstElementChild);
+    list.addEventListener("scroll", update);
+    return () => {
+      observer.disconnect();
+      list.removeEventListener("scroll", update);
+    };
+  }, [items]);
+  const move = (direction: number) => {
+    const list = track.current!;
+    const [a, b] = list.children;
+    if (a && b) list.scrollBy(direction * (b.getBoundingClientRect().left - a.getBoundingClientRect().left), 0);
+  };
   return (
-    <section className="rail">
-      {label && <Heading lang={lang(label)}>{label}</Heading>}
-      <ul className="track" tabIndex={0} aria-label={label || "Items"}>
+    <section className="rail" onTouchEnd={guardOfferGap}>
+      {(label || previous || next) && <div className="rail-heading">
+        {label && <Heading lang={lang(label)}>{label}</Heading>}
+        {(previous || next) && <Steps subject="item" previous={previous} next={next} move={move} />}
+      </div>}
+      <ul ref={track} className="track" tabIndex={0} aria-label={label || "Items"}>
         {items.map((item) => <Card key={item.id} item={item} />)}
       </ul>
     </section>
   );
 }
 
-/** Empty hangers, while Vesta is looking. */
+/** Reserve the same space while Vesta is looking. */
 export const EmptyRail = () => (
   <div className="rail" aria-hidden="true">
-    <div className="track waiting">{Array.from({ length: 6 }, (_, i) => <div key={i} className="card"><Hook /><div className="card-photo" /></div>)}</div>
+    <div className="track waiting">{Array.from({ length: 6 }, (_, i) => <div key={i} className="card"><div className="card-photo" /></div>)}</div>
   </div>
 );

@@ -18,7 +18,8 @@ const notice = `<!doctype html>
     <p>For fit measurements, the photo stays on this device. For Closet, Vesta sends the clothing photo for AI naming and keeps your copy here.</p>
     <h2>What stays on this device</h2>
     <p>Anyone using this browser may see your chats, Saved items, Closet and fit details. A queued message may send when you reconnect. Your stylist may use relevant details from this browser, including fit preferences, to answer you.</p>
-    <p>In My fit, choose <strong>Delete everything Vesta knows about me</strong> to clear the current workspace. Delete any downloads separately. A Saved backup can include measurements if you choose. Anyone with the file can read it.</p>
+    <p>In My fit, choose <strong>Delete everything Vesta knows about me</strong> to clear the current browser workspace. Delete any downloads separately. A Saved backup can include measurements if you choose. Anyone with the file can read it.</p>
+    <p>The Android app has its own storage. Choose <strong>Delete fit, closet, saved items and chats</strong> in My fit to clear the current app workspace. In Budget, choose <strong>Clear budget and note</strong> separately.</p>
     <h2>What Vesta records</h2>
     <p>Vesta uses cookies for access. It tracks usage and AI costs to limit requests from a browser or network. Vesta does not keep a server photo library for these previews.</p>
     <a href="/shop" tabindex="0">Return to shopping</a>

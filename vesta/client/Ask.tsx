@@ -1,5 +1,5 @@
 import { visitorScope, localKey } from "./workspace";
-import { useEffect, useRef, useState, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { ChatRequest, Idea, Turn } from "../shared/types";
 import { garmentOf } from "../worker/words";
 import { api, IN_APP, IPHONE, lang, money, shrink } from "./api";
@@ -10,6 +10,8 @@ import { Icon } from "./icons";
 import { PhotoButton } from "./PhotoButton";
 import { PersonButton, PersonPicker } from "./PersonPicker";
 import { EmptyRail, Rail, useWear } from "./Rail";
+import "./PhotoDraft.css";
+import { PhotoPrivacy } from "./PhotoPrivacy";
 
 export type QuestionRequest = ChatRequest & { shopOnly?: true; photoReviewed?: true };
 export interface Sent { id: string; request: QuestionRequest; state: "asking" | "waiting" | "failed"; labels?: string[]; message?: string; lostPhoto?: boolean }
@@ -47,7 +49,6 @@ export function Ask({ turns, questions, opening, busy, onAsk, onAgain }: AskProp
       const resized = await shrink(file);
       if (version.current !== current) return;
       setPhoto({ photo: resized, photoIntent, original: photoIntent ? undefined : file });
-      box.current?.focus();
     } catch (e) {
       if (version.current === current) setProblem((e as Error).message);
     } finally {
@@ -123,7 +124,7 @@ function AppleGuide() {
       const top = document.querySelector(".offline")?.getBoundingClientRect().bottom;
       if (top) window.scrollBy(0, Math.min(0, guide.getBoundingClientRect().top - top - 6));
     }}>
-      <summary>{IPHONE ? "Add Vesta to Home Screen" : "Add Vesta to Dock"}</summary>
+      <summary>{IPHONE ? "Save a web shortcut to Home Screen" : "Save a web shortcut to Dock"}</summary>
       {IPHONE
         ? <p>In Safari, tap <strong>Share</strong> → <strong>Add to Home Screen</strong>. Turn on <strong>Open as Web App</strong> if shown, then tap <strong>Add</strong>.</p>
         : <p>In Safari on macOS Sonoma 14 or later, choose <strong>File</strong> → <strong>Add to Dock</strong>, then click <strong>Add</strong>.</p>}
@@ -146,14 +147,22 @@ function Welcome({ onAsk, onPhoto }: { onAsk: (r: ChatRequest) => void; onPhoto:
   return (
     <div className="welcome">
       <div className="welcome-top">
-        <h1>What are you getting dressed for?</h1>
-        <p className="lead">Show me your style or pick someone in a group photo. I'll find similar clothes in real stores.</p>
-        <PhotoButton className="button main" onFiles={([file]) => onPhoto(file)}><Icon name="photo" />Add a photo of yourself</PhotoButton>
-        <PersonButton mode="ask" onStart={() => onPhoto()} onPick={onPhoto} />
+        <div className="stylist-intro">
+          <div>
+            <p className="eyebrow">AI stylist</p>
+            <h1>Find <em>my look</em></h1>
+            <p className="lead">Show me a photo of yourself or an outfit you love. You can also describe a look.</p>
+          </div>
+          <img src="/shop/campaign.webp" alt="" width="1254" height="1254" />
+        </div>
+        <div className="stylist-photos">
+          <PhotoButton className="button main" onFiles={([file]) => onPhoto(file)}><Icon name="camera" />Choose a photo</PhotoButton>
+          <PersonButton mode="ask" onStart={() => onPhoto()} onPick={onPhoto} />
+        </div>
         {/* Asked here, not only in My fit: a man who never opened that page was shown women's coats */}
         <Choice legend="I shop for" value={fit?.audience} options={SHOP_FOR} onChange={(audience) => void keepFit({ ...fit, audience }).catch(() => {})} />
-        <p className="quiet small-print">Type a question or review your photo before sending it to Vesta’s AI. <a tabIndex={0} href="/privacy" target="_blank" rel="noopener noreferrer">Photos and privacy (new tab)</a></p>
-          {!visitorScope && /Android/.test(navigator.userAgent) && !IN_APP && <a tabIndex={0} className="button" href="/vesta.apk" download="Vesta.apk">Install the Android app</a>}
+        <p className="quiet small-print">Review your photo before sending it to Vesta’s AI. <PhotoPrivacy /></p>
+          {/Android/.test(navigator.userAgent) && !IN_APP && <a tabIndex={0} className="button" href="/download/Vesta.apk" download="Vesta-1.4.apk">Install the Android app</a>}
         <AppleGuide />
       </div>
       {ideas === null && <EmptyRail />}
@@ -176,13 +185,36 @@ function Composer({ busy, first, onAsk, box, photo, problem, onPhoto, onDrop }: 
   const [group, setGroup] = useState<File>();
   const [review, setReview] = useState<Attachment>();
   const look = photo?.photoIntent === "look";
+  const heading = useRef<HTMLHeadingElement>(null);
+  const action = photo?.original ? "Review photo" : photo ? "Send to stylist" : "Send";
   const setText = (next: string) => { showText(next); holdTyped(next); };
+  const restorePicker = useRef(false);
+  const cancel = () => {
+    restorePicker.current = true;
+    setReview(undefined);
+    setGroup(undefined);
+    onDrop();
+  };
+  useEffect(() => {
+    if (photo) restorePicker.current = false;
+    if (busy || photo || group || review || (!restorePicker.current && !problem)) return;
+    restorePicker.current = false;
+    // Android has a button in front of its file inputs. Focus the visible control there.
+    box.current?.form?.querySelector<HTMLElement>(".composer-row > button[title], .composer-row > label input")?.focus();
+  }, [photo, group, review, busy, problem]);
+
+  // Start at the picture, without bringing a phone keyboard over the review.
+  useLayoutEffect(() => {
+    if (!photo) return;
+    heading.current?.focus({ preventScroll: true });
+    box.current?.form?.scrollIntoView({ block: "start" });
+  }, [photo]);
 
   useEffect(() => {
     const el = box.current!;
     el.style.height = "auto";
     el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
-  }, [text]);
+  }, [text, photo]);
 
   const send = (item?: Attachment, shopOnly = false) => {
     const message = text.trim() || (item?.photoIntent === "look" ? "Find this look" : item ? "What would suit me?" : "");
@@ -200,32 +232,47 @@ function Composer({ busy, first, onAsk, box, photo, problem, onPhoto, onDrop }: 
   };
 
   return (
-    <form className="composer" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+    <form className={photo ? "composer photo-draft" : "composer"} onSubmit={(e) => { e.preventDefault(); submit(); }}>
       {problem && <p role="alert" className="problem">{problem}</p>}
-      {photo && (
-        <div className="attached">
-          <img src={photo.photo} alt="Photo to send" />
-          <span>{look ? "Find this look. Tell me if you want just one piece." : photo.photoIntent === "me" ?
-            "Your photo. Tell me your style or where you are going." :
-            <button type="button" className="link" onClick={() => {
-              setGroup(photo.original);
-              onDrop();
-            }}>Group photo? Pick a person</button>}</span>
-          <button type="button" className="round" aria-label="Remove photo" onClick={onDrop}><Icon name="close" /></button>
-        </div>
-      )}
-      {group && <PersonPicker file={group} mode="ask" close={() => setGroup(undefined)} onPick={onPhoto} />}
-      {review?.original && <PersonPicker file={review.original} mode="ask" close={() => setReview(undefined)} onPick={onPhoto}
+      {group && <PersonPicker file={group} mode="ask" close={cancel} onPick={onPhoto} />}
+      {review?.original && <PersonPicker file={review.original} mode="ask" close={cancel} onPick={onPhoto}
         onSolo={photoIntent => { send({ photo: review.photo, photoIntent }); setReview(undefined); }} />}
       <div className="composer-row">
-        <PhotoButton className="round" title="Add a photo of yourself or of a garment" onFiles={([file]) => onPhoto(file)}><Icon name="photo" /><span className="unseen">Add a photo of yourself or of a garment</span></PhotoButton>
+        {photo ? <>
+          <div className="draft-title">
+            <h1 ref={heading} tabIndex={-1} className={look ? "inspiration" : undefined}>
+              {look ? <>Find <em>similar pieces</em></> : photo.photoIntent === "me" ?
+                <>Style <em>me</em></> : <>Find <em>my look</em></>}
+            </h1>
+            <button type="button" className="round" aria-label="Remove photo" onClick={cancel}><Icon name="close" /></button>
+          </div>
+          <div className="attached">
+            <img src={photo.photo} alt={photo.original ? "Your photo for review" : "The person you selected"} />
+            <div className="draft-tools">
+              <PhotoButton className="draft-change" onFiles={([file]) => onPhoto(file)}>
+                <Icon name="photo" />Change photo
+              </PhotoButton>
+              {photo.original && <button type="button" onClick={() => {
+                setGroup(photo.original);
+                onDrop();
+              }}>Group photo? Pick a person</button>}
+            </div>
+          </div>
+          <label className="draft-note" htmlFor="stylist-note">What are you looking for? <span>Optional</span></label>
+        </> : <PhotoButton className="round" title="Add a photo of yourself or of a garment" onFiles={([file]) => onPhoto(file)}><Icon name="photo" /><span className="unseen">Add a photo of yourself or of a garment</span></PhotoButton>}
         <textarea
+          id="stylist-note"
           ref={box} rows={1} value={text} lang={lang(text)} maxLength={2000} aria-label="What are you looking for?"
-          placeholder={look ? "Just the jacket under $100" : photo ? "70s rock, jeans, nothing pink" : first ? "Brown Docs under $200" : "More, in black, cheaper"}
+          placeholder={look ? "Just the jacket under $100" : photo ? "70s rock, jeans, nothing pink" : first ? "Ask your stylist" : "Ask a follow-up"}
           onChange={(e) => setText(e.target.value)}
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }}
         />
-        <button className="round go" aria-label="Send" disabled={busy || (!text.trim() && !photo)}><Icon name="send" /></button>
+        {photo && <p className="draft-notice">
+          <span id="draft-privacy">{photo.original ? "Your photo stays here until you confirm." : "Only this selection goes to Vesta."}</span>{" "}
+          <PhotoPrivacy short />
+        </p>}
+        <button className="round go" aria-label={action} aria-describedby={photo ? "draft-privacy" : undefined}
+          disabled={busy || (!text.trim() && !photo)}>{photo && action}<Icon name="send" /></button>
       </div>
       {!photo && !first && !text && <PersonButton mode="ask" compact onStart={onDrop} onPick={onPhoto} />}
       {!photo && <button type="button" className="store-search" disabled={busy || !text.trim()} onClick={() => submit(true)}>

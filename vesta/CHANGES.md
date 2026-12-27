@@ -3,6 +3,21 @@
 Anisa's original is untouched: `AnisaAl/vesta-ai-copy`, and the `main` branch here. Everything below is on
 branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git log -- vesta`.
 
+## 2026-12-27 | Photo styling and mobile apps
+
+| Area | Change |
+|---|---|
+| First screen | Put **Find my look** before **Shop by item**. Keep typed search and the price suggestions available without AI. |
+| One visual design | Carry the storefront portrait, cream paper, wine controls and serif headings through the stylist, fitting room, Closet, My fit, privacy, member sign-in and icons. |
+| Photo draft | Show the picture, a note, change and remove actions, and a review step before sending. Distinguish **Style me** from **I like this outfit** and preserve the selected-person preview. |
+| Recommendations | Show seller, price and listed size. Keep swipe and keyboard navigation, restore focus to the opener, and protect gaps between controls. |
+| Saved | Show the piece, seller, listed size and total in **Shop the look**. Keep deletion confirmation and fitting eligibility. |
+| Android 1.4 | Add a native home and an offline budget with separate clearing controls. Open Vesta styling and shopping in-app, handle photo and backup selection, and send deliberate store visits to the browser. |
+| Public installer | Serve the signed public APK at `/download/Vesta.apk` without forwarding credentials. Reject missing files and HTML fallbacks. Keep member routes protected. |
+| Android privacy | Open the photo notice inline so a single-window browser cannot discard a draft. Explain backup imports and separate native storage. |
+| iPhone | Add a SwiftUI catalog, item details, local Saved, verified offer photos and a bridge to the existing fitting flow. Signing and device validation remain pending. Label Safari shortcuts explicitly. |
+| Regression tests | Exercise both photo intents, explicit confirmation, Android privacy, native entry, app download, isolation, seller navigation and Saved controls without a model call. |
+
 ## For the person using it
 
 | | Before | Now |

@@ -4,6 +4,7 @@ import type { Item } from "../shared/types";
 import { garmentOf } from "../worker/words";
 import { money, photoAt } from "./api";
 import { Card, useOpenItem, useWear } from "./Rail";
+import { guardOfferGap, OfferPhoto } from "./Offers";
 import { Icon } from "./icons";
 import { useMine } from "./Mine";
 import * as store from "./store";
@@ -68,8 +69,11 @@ export function Saved({ message, savingOffer }: { message?: string; savingOffer?
     }
   };
   return (
-    <div className="page">
-      <h1>Saved</h1>
+    <div className="page saved-page" onTouchEnd={guardOfferGap}>
+      <div className="saved-heading">
+        <h1>Saved</h1>
+        {ready && saved.length > 0 && <span>{saved.length} {saved.length === 1 ? "piece" : "pieces"}</span>}
+      </div>
       {message && !problem && <p role="status" className="look-notice">{message}</p>}
       {problem && <p role="alert" className="problem">{problem}</p>}
       {ready && (saved.length > 0 || !!looks?.length) && (
@@ -80,7 +84,7 @@ export function Saved({ message, savingOffer }: { message?: string; savingOffer?
               aria-pressed={active === look.id} onClick={() => edit(look)}>{look.name}</button>)}
           </div>}
           <div className="look-title">
-            <h2>{chosen.length ? "Your look" : "Build a look"}</h2>
+            <h2>{chosen.length ? "Shop the look" : "Build a look"}</h2>
             {!!chosen.length && <span aria-live="polite" aria-atomic="true">
               <span className="unseen">Outfit total </span>
               <strong className="look-total price">{price(chosen)}</strong>
@@ -90,17 +94,26 @@ export function Saved({ message, savingOffer }: { message?: string; savingOffer?
           {chosen.length ? <>
             <ul className="look-pieces">
               {chosen.map(item => <li key={item.id}>
-                <button aria-label={`View ${item.name}`} onClick={() => open(item)}>
-                  <img src={photoAt(item.image, 400)} alt="" />
+                <button aria-label={`View ${item.name}`} onClick={event => {
+                  event.currentTarget.focus({ preventScroll: true });
+                  open(item);
+                }}>
+                  <span className="look-photo"><OfferPhoto src={photoAt(item.image, 400)} /></span>
                   <span className="look-piece-name">{item.name}</span>
-                  <strong>{price([item])}</strong>
-                  {item.sizes.length === 1 && <span className="look-piece-size">Listed size {item.sizes[0]}</span>}
+                  {item.store && <span className="look-store">{item.store}</span>}
+                  <span className="look-offer">
+                    <strong>{price([item])}</strong>
+                    {item.sizes.length === 1 && <span className="look-piece-size">Listed size {item.sizes[0]}</span>}
+                  </span>
                 </button>
                 <button className="look-take" aria-label={`Take out ${item.name}`} onClick={() => toggle(offer(item))}><Icon name="close" /></button>
               </li>)}
             </ul>
-            <p className="quiet small-print">Total before tax and shipping. Tap a piece to check stock and price.</p>
-            {!duplicate && !missingPhoto && <button type="button" className="button main small" onClick={() => wear(chosen)}><Icon name="photo" />Try on look</button>}
+            <p className="quiet small-print">Before tax and shipping. Select a piece to check stock and price.</p>
+            {!duplicate && !missingPhoto && <button type="button" className="button main small" onClick={event => {
+              event.currentTarget.focus({ preventScroll: true });
+              wear(chosen);
+            }}><Icon name="photo" />Try on this look</button>}
             <form className="look-actions" onSubmit={e => { e.preventDefault(); void write(false); }}>
               <input aria-label="Look name" placeholder="Name your look" maxLength={48} value={name}
                 onChange={e => { setName(e.target.value); setNotice(""); setRemoving(false); }} />
@@ -108,7 +121,7 @@ export function Saved({ message, savingOffer }: { message?: string; savingOffer?
             </form>
             {duplicate && <p className="quiet small-print">Choose one piece of each kind to try on this look.</p>}
             {missingPhoto && <p className="quiet small-print">One of these items is unavailable for try-on.</p>}
-          </> : <p>Choose up to four pieces below. Save them together or try them on.</p>}
+          </> : <p className="look-hint">Add up to four pieces to save or try on together.</p>}
           {active && <div className="look-delete">
             <button disabled={busy} onClick={() => removing ? void write(true) : setRemoving(true)}>{removing ? "Confirm removal" : "Delete look"}</button>
             {removing && <button onClick={() => setRemoving(false)}>Cancel</button>}
@@ -122,7 +135,7 @@ export function Saved({ message, savingOffer }: { message?: string; savingOffer?
       }}>Review {chosen.length} {chosen.length === 1 ? "piece" : "pieces"} for {price(chosen)}</button>}
       {ready && !savingOffer && saved.length === 0 && (
         <>
-          <p className="lead">Nothing here yet. Tap the tag on anything you like and it waits for you here.</p>
+          <p className="lead">Nothing here yet. Tap the tag on a piece to save it here and build a look.</p>
           <Link tabIndex={0} href="/" className="button main">Find something</Link>
         </>
       )}

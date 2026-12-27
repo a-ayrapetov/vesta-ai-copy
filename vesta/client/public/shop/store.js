@@ -391,14 +391,16 @@ byId("keep-shopping").addEventListener("click", () => access.close());
 byId("about").addEventListener("click", () => byId("info").showModal());
 
 // Adding a web app is a Safari action. Never prompt again inside an installed window.
+const nativeApp = /\bVesta(?:Android|IOS)\//.test(window.navigator?.userAgent || "");
+if (nativeApp) byId("android-app").hidden = true;
 function offerAppleGuide() {
   const device = window.navigator;
-  if (!device || device.standalone || window.matchMedia?.("(display-mode: standalone)").matches) return;
+  if (!device || nativeApp || device.standalone || window.matchMedia?.("(display-mode: standalone)").matches) return;
   const mac = /Macintosh/.test(device.userAgent);
   const phone = /iPhone|iPad|iPod/.test(device.userAgent) || (mac && device.maxTouchPoints > 1);
   if (!mac && !phone) return;
   const opener = byId("apple-guide"), guide = byId("apple-help");
-  opener.textContent = phone ? "Add Vesta to Home Screen" : "Add Vesta to Dock";
+  opener.textContent = phone ? "Save a web shortcut to Home Screen" : "Save a web shortcut to Dock";
   byId("apple-title").textContent = opener.textContent;
   byId(phone ? "apple-phone" : "apple-mac").hidden = false;
   opener.hidden = false;
@@ -590,4 +592,15 @@ byId("member").addEventListener("click", () => {
 });
 for (const button of document.querySelectorAll("#studio, #photo-start")) {
   button.addEventListener("click", event => enter(event.currentTarget));
+}
+// A tap in the signed app opens the same consent flow as the prominent photo button.
+// Consume the fragment before navigating so Back never reopens it.
+if (nativeApp && walkIn) {
+  function openStylist() {
+    if (location.hash !== "#find-my-look") return;
+    history.replaceState(history.state, "", location.pathname + location.search);
+    enter(byId("photo-start"));
+  }
+  window.addEventListener("hashchange", openStylist);
+  openStylist();
 }

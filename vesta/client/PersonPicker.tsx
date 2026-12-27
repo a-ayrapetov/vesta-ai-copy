@@ -4,6 +4,7 @@ import { pickerProblem } from "./photoCanvas";
 import type { GroupPhoto } from "./groupPhoto";
 import { Icon } from "./icons";
 import { PhotoButton } from "./PhotoButton";
+import { PhotoPrivacy } from "./PhotoPrivacy";
 import { crowdedMarkers, personAt } from "./subjects";
 import "./people.css";
 
@@ -20,7 +21,7 @@ export function PersonButton({ disabled, compact, onStart, ...props }: Props & {
   return <>
     <PhotoButton className={compact ? "link pick-link" : "button pick-person"} disabled={disabled}
       privacy="Choose someone on this device. The group photo stays here." onFiles={([first]) => { onStart?.(); setFile(first); }}>
-      <Icon name="photo" />{props.mode === "ask" ? "Pick a person in a photo" : "Pick me from a group"}
+      <Icon name="people" />{props.mode === "ask" ? "Pick a person in a photo" : "Pick me from a group"}
     </PhotoButton>
     {file && <PersonPicker {...props} file={file} close={() => setFile(undefined)} />}
   </>;
@@ -34,6 +35,22 @@ export function guardMarkerGap(event: React.TouchEvent) {
 }
 
 const unclear = "I couldn't separate that person clearly. Try someone else or choose a clearer photo.";
+
+function StylingChoices({ choose, disabled }: { choose: (intent: "me" | "look") => void; disabled?: boolean }) {
+  return <div className="styling-choices" onTouchEnd={guardMarkerGap}>
+    <button type="button" className="button main" disabled={disabled} onClick={() => choose("me")}
+      aria-labelledby="style-me" aria-describedby="style-advice photo-notice">
+      <span id="style-me">Style me</span>
+      <small id="style-advice">Use my photo to suggest outfits.</small>
+    </button>
+    <button type="button" className="button" disabled={disabled} onClick={() => choose("look")}
+      aria-labelledby="style-look" aria-describedby="style-inspiration photo-notice">
+      <span id="style-look">I like this outfit</span>
+      <small id="style-inspiration">Find similar pieces in stores.</small>
+    </button>
+  </div>;
+}
+
 export function PersonPicker({ mode, file, onPick, close, onSolo }: Props & {
   file: File; close: () => void; onSolo?: (intent?: "look" | "me", allowBasics?: boolean) => void;
 }) {
@@ -123,16 +140,17 @@ export function PersonPicker({ mode, file, onPick, close, onSolo }: Props & {
     close();
     onPick(preview, intent, allowBasics);
   }
+  const styling = mode === "ask" && (preview || (solo && group?.people.length === 1));
   const photoNotice = mode === "fit" ? "The photo stays on this device for measurement."
-    : solo ? (mode === "ask" ? "Either send option sends the whole photo to Vesta now." :
+    : solo ? (mode === "ask" ? "Tap either choice to send the whole photo to Vesta now." :
       "“Use my solo photo” sends this whole photo to Vesta now for try-on.")
-    : mode === "ask" ? "Only this preview goes to Vesta when you tap Send in chat."
+    : mode === "ask" ? "Only this selection goes to Vesta when you tap Send to stylist. The group stays here."
     : "“Try it on me” sends only this preview to Vesta now. The group stays here.";
   const reviewOptions = mode === "tryon" && <label className="keep coverage">
     <input type="checkbox" checked={allowBasics} onChange={e => setAllowBasics(e.target.checked)} />
     <span>Allow a white T-shirt or blue jeans if needed for coverage. Leave off to skip previews that need them.</span>
   </label>;
-  const privacyLink = mode !== "fit" && <a tabIndex={0} href="/privacy" target="_blank" rel="noopener noreferrer">Photos and privacy (new tab)</a>;
+  const privacyLink = mode !== "fit" && <PhotoPrivacy />;
   const markers = !solo && group?.people.map(({ x, y }, i) => <button key={i} ref={i === 0 ? firstMarker : undefined}
     type="button" aria-label={"Person " + (i + 1)}
     style={crowded ? undefined : { left: 100 * x / group.width + "%", top: 100 * y / group.height + "%" }}
@@ -141,20 +159,20 @@ export function PersonPicker({ mode, file, onPick, close, onSolo }: Props & {
     onCancel={e => { e.preventDefault(); close(); }}>
     <div className="sheet-in">
       <button type="button" className="round sheet-close" onClick={close} aria-label="Cancel selection"><Icon name="close" /></button>
-      <h2 id="pick-name">{preview || solo ? "Check your photo" : mode === "ask" ? "Whose look?" : "Which one is you?"}</h2>
+      <h2 id="pick-name">{styling ? "How should I use this photo?" : preview || solo ? "Check your photo" : mode === "ask" ? "Whose look?" : "Which one is you?"}</h2>
       {preview ? <>
         {picture && <img className="person-preview" alt="The selected person" src={picture}
           onLoad={() => setVisible(true)} onError={() => {
             setPreview(undefined); setPicture(""); setProblem("The preview couldn't open. Choose another photo.");
           }} />}
-        <p>{mode === "ask" ? "Only one person in view? Find their outfit or use this as your own photo." :
+        <p>{mode === "ask" ? "Check that only the person you chose is visible." :
           "Continue only if this shows just you."}</p>
         <p className="photo-notice" id="photo-notice">{photoNotice} {privacyLink}</p>
         {reviewOptions}
-        {mode === "ask" && <button type="button" aria-describedby="photo-notice" className="button main" disabled={!visible} onClick={() => accept("look")}>Find this look</button>}
-        <button type="button" aria-describedby="photo-notice" className={mode === "ask" ? "button" : "button main"} disabled={!visible} onClick={() => accept("me")}>
-          {mode === "ask" ? "This is me" : mode === "fit" ? "Measure me" : "Try it on me"}
-        </button>
+        {mode === "ask" ? <StylingChoices choose={accept} disabled={!visible} /> :
+          <button type="button" aria-describedby="photo-notice" className="button main" disabled={!visible} onClick={() => accept("me")}>
+            {mode === "fit" ? "Measure me" : "Try it on me"}
+          </button>}
         <button type="button" className="link" onClick={() => { setPicture(""); setPreview(undefined); }}>Choose someone else</button>
       </> : <>
         {group && <>
@@ -176,12 +194,12 @@ export function PersonPicker({ mode, file, onPick, close, onSolo }: Props & {
           {solo && !reading && <>
             <p className="photo-notice" id="photo-notice">{photoNotice} {privacyLink}</p>
             {reviewOptions}
-            <button type="button" aria-describedby="photo-notice" className="button main" onClick={() => onSolo("me", allowBasics)}>
-              {mode === "ask" ? "Send my photo" : "Use my solo photo"}
-            </button>
-            {mode === "ask" && (group.people.length
-              ? <button type="button" className="button" aria-describedby="photo-notice" onClick={() => onSolo("look")}>Find this look</button>
-              : <button type="button" className="button" aria-describedby="photo-notice" onClick={() => onSolo()}>Send clothing only</button>)}
+            {styling ? <StylingChoices choose={intent => onSolo(intent)} /> : <>
+              <button type="button" aria-describedby="photo-notice" className="button main" onClick={() => onSolo("me", allowBasics)}>
+                {mode === "ask" ? "Send my photo" : "Use my solo photo"}
+              </button>
+              {mode === "ask" && <button type="button" className="button" aria-describedby="photo-notice" onClick={() => onSolo()}>Send clothing only</button>}
+            </>}
             <button type="button" className="button" onClick={() => setPicking(true)}>Pick a person instead</button>
             <button type="button" className="link" onClick={close}>Cancel photo</button>
           </>}

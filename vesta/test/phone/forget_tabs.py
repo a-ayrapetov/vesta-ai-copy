@@ -97,7 +97,7 @@ def exercise(browser, mode, guest=False):
         else:
             a.locator(".welcome .pick-person input").first.set_input_files(fixture(a))
             a.get_by_role("button", name="Person 2", exact=True).tap()
-            a.get_by_role("button", name="This is me", exact=True).tap()
+            a.get_by_role("button", name="Style me", exact=True).tap()
             a.locator(".attached").wait_for()
             a.locator(".composer textarea").fill("Queued photo")
             if mode == "reply":
@@ -117,7 +117,7 @@ def exercise(browser, mode, guest=False):
                     if (document.body.textContent.includes('Stale answer')) window.staleReply();
                   }).observe(document.body, {childList:true, subtree:true});
                 }""")
-            a.get_by_role("button", name="Send", exact=True).tap()
+            a.get_by_role("button", name="Send to stylist", exact=True).tap()
             if mode == "reply":
                 a.locator("html[data-pending=yes]").wait_for()
             else:

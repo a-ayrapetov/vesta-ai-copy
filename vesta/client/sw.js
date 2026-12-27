@@ -63,7 +63,7 @@ self.addEventListener("fetch", (e) => {
   // A visit to the public shop must never fall back to the private app shell.
   if (url.origin === location.origin && /^\/shop(?:\/|$)/.test(url.pathname)) return;
   if (url.hostname === "cdn.shopify.com") return e.respondWith(picture(e).catch(() => Response.error()));
-  if (url.origin !== location.origin || /^\/(api\/|mcp|vesta\.apk|\.well-known\/|sw\.js)/.test(url.pathname)) return;
+  if (url.origin !== location.origin || /^\/(api\/|mcp|vesta\.apk|download\/|\.well-known\/|sw\.js)/.test(url.pathname)) return;
   if (request.mode === "navigate") return e.respondWith(page(request));
   if (url.pathname === "/") return;
   // The body reader is 23 MB; it is kept the first time somebody uses it

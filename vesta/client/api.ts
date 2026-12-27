@@ -110,7 +110,8 @@ export const photoAt = (address: string, width: number): string => {
 
 export const IPHONE = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 /** Opened from its own icon, not in a browser. */
-export const IN_APP = matchMedia("(display-mode: standalone)").matches ||
+export const ANDROID_APP = /VestaAndroid\//.test(navigator.userAgent);
+export const IN_APP = ANDROID_APP || /VestaIOS\//.test(navigator.userAgent) || matchMedia("(display-mode: standalone)").matches ||
   (navigator as Navigator & { standalone?: boolean }).standalone === true;
 
 /** The font draws Cyrillic the Bulgarian way unless told the text is Russian. */

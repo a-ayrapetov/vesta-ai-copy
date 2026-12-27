@@ -452,6 +452,22 @@ export default {
     const url = new URL(request.url);
     try {
       if (url.pathname === "/privacy") return finish(privacy(request));
+      if (url.pathname === "/download/Vesta.apk") {
+        if (!["GET", "HEAD"].includes(request.method)) return finish(new Response(null, { status: 405, headers: { allow: "GET, HEAD" } }));
+        // The public release is the tracked, key-free APK. Never forward credentials or a fallback page.
+        const apk = await env.ASSETS.fetch(new Request(url.origin + "/vesta.apk", { redirect: "manual" }));
+        const type = apk.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+        if (apk.status !== 200 || !apk.body || !["application/vnd.android.package-archive", "application/octet-stream", "application/zip"].includes(type || "")) {
+          await apk.body?.cancel();
+          return finish(new Response(null, { status: 404 }));
+        }
+        if (request.method === "HEAD") await apk.body.cancel();
+        return finish(new Response(request.method === "HEAD" ? null : apk.body, { headers: {
+          "content-type": "application/vnd.android.package-archive",
+          "content-disposition": 'attachment; filename="Vesta-1.4.apk"',
+          "cache-control": "no-store",
+        } }));
+      }
       // Says only that the site is up and which version answers; a deploy from anywhere can check itself with it
       if (url.pathname === "/api/health" && request.method === "GET") return finish(Response.json({ status: "ok", build: env.BUILD }, { headers: { "cache-control": "no-store" } }));
       // Installed workers must be able to retire their member shell after sign-out.

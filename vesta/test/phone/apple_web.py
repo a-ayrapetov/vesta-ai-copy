@@ -74,7 +74,7 @@ def exercise(browser, device, width, height, mode="browser"):
     page = context.new_page()
     page.set_default_timeout(6000)
     page.on("pageerror", lambda error: errors.append(error.message))
-    title = "Add Vesta to Home Screen" if phone else "Add Vesta to Dock"
+    title = "Save a web shortcut to Home Screen" if phone else "Save a web shortcut to Dock"
 
     def landing(path):
         page.goto(ORIGIN + path)

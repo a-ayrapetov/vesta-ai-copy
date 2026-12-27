@@ -346,9 +346,9 @@ def exercise(browser, case="group"):
             page.evaluate("Object.defineProperty(navigator,'onLine',{get:()=>false,configurable:true})")
             select(".welcome", duo)
             button("Person 2").tap()
-            button("Find this look").tap()
+            button("I like this outfit").tap()
             page.locator(".attached").wait_for()
-            button("Send").tap()
+            button("Send to stylist").tap()
             page.locator(".turn [role=alert]").wait_for()
             queued = note("outbox")
             assert queued[0].get("photoReviewed") is True and not writes
@@ -364,12 +364,13 @@ def exercise(browser, case="group"):
             # WebKit may abort the in-flight fetch just before it tears down a page.
             page.locator(".composer-row input").first.set_input_files(duo)
             page.locator(".attached").wait_for()
-            button("Send").tap()
+            button("Review photo").tap()
             button("Person 2").tap()
-            button("This is me").tap()
+            button("Style me").tap()
             page.locator(".attached").wait_for()
+            expect(page.locator(".composer h1")).to_have_text("Style me")
             page.locator(".composer textarea").fill("find boots from my photo")
-            button("Send").tap()
+            button("Send to stylist").tap()
             page.locator(".turn [role=alert]").wait_for()
             queued = note("outbox")
             assert queued and queued[0].get("lostPhoto") and "data:image" not in json.dumps(queued), "missing safe interruption notice"
@@ -379,19 +380,20 @@ def exercise(browser, case="group"):
             print(name, "PASS interrupted photo leaves one notice, no stored photo or replay", flush=True)
             return
         if case == "ordinary":
-            # Enter and the arrow both used to send the entire group without a choice.
+            # Enter and the primary action both used to send the entire group without a choice.
             for enter in (True, False):
                 page.locator(".composer-row input").first.set_input_files(duo)
                 page.locator(".attached").wait_for()
                 if enter:
                     page.locator(".composer textarea").press("Enter")
                 else:
-                    button("Send").tap()
+                    button("Review photo").tap()
                 page.locator(".people, .turn").first.wait_for()
                 assert not writes and not page.locator(".turn").count(), "unreviewed group submitted"
                 page.locator(".person-frame canvas").wait_for()
                 expect(page.locator(".person-frame button")).to_have_count(2)
                 assert not button("Send my photo").count()
+                assert not button("Style me").count() and not button("I like this outfit").count()
                 button("Cancel selection").tap()
                 expect(page.locator(".attached")).to_have_count(0)
             page.locator(".composer-row input").first.set_input_files(duo)
@@ -420,7 +422,7 @@ def exercise(browser, case="group"):
             page.locator(".composer-row input").first.set_input_files(fixture(page, 0))
             page.locator(".attached").wait_for()
             page.locator(".composer textarea").fill("black leather jacket")
-            button("Send").tap()
+            button("Review photo").tap()
             button("Send clothing only").tap()
             button("See this look on me").tap()
             page.locator(".tryon").wait_for()
@@ -581,17 +583,19 @@ def exercise(browser, case="group"):
         areas = page.evaluate("() => window.readAreas")
         assert len(areas) == 2 and all(0 < size < 800*400 for size in areas), areas
         print(name, "cancel skipped drawing and scanning, selected pixel reads", areas, "instead of 320000 each", flush=True)
-        button("Find this look").tap()
+        button("I like this outfit").tap()
         photo = page.locator(".attached img")
         photo.wait_for()
         right = check_pixels(photo.get_attribute("src"), "red")
         assert not writes
-        button("Send").tap()
+        button("Send to stylist").tap()
         button("See this look on me").wait_for()
         assert [w[0] for w in writes] == ["/api/chat"]
         assert writes[0][1]["message"] == "Find this look" and writes[0][1]["photoIntent"] == "look"
         check_pixels(writes[0][1]["photo"], "red")
         button("See this look on me").tap()
+        expect(page.locator(".tryon")).to_be_visible()
+        expect(page.locator(".tryon .last-photo")).to_have_count(0)
         page.locator(".tryon input[type=file]").first.set_input_files(duo)
         expect(page.locator(".person-frame button")).to_have_count(2)
         assert not button("Use my solo photo").count()
@@ -644,7 +648,7 @@ def exercise(browser, case="group"):
         shot("wide")
         rect = canvas.bounding_box()
         canvas.tap(position={"x": rect["width"]*.5, "y": rect["height"]*.53})
-        button("This is me").tap()
+        button("Style me").tap()
         photo.wait_for()
         check_pixels(photo.get_attribute("src"), "red")
         button("Remove photo").tap()

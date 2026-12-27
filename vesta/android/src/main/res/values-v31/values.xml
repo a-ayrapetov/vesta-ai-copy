@@ -1,0 +1,6 @@
+<resources>
+    <style name="Launch" parent="VestaBase">
+        <item name="android:windowSplashScreenBackground">@color/ink</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@mipmap/icon</item>
+    </style>
+</resources>

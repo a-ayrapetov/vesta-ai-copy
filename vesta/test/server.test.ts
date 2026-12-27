@@ -144,6 +144,41 @@ const shopHTMLResponse = (html = shopHTML) => new Response(html, { headers: { "c
 const publicSearch = "/api/store-search";
 const allowSearch = { limit: async () => ({ success: true }) } as RateLimit;
 
+test("the photo stylist is the primary action before text search on the guest storefront", async () => {
+  const { default: html } = await import("../client/public/shop/index.html?raw");
+  const { browser } = await server({ env: { ...visitorEnv, ASSETS: shopAssets(() => shopHTMLResponse(html)) } });
+  const { text } = await (await browser(false)).send("GET", "/shop");
+  expect(text).toMatch(/<button id="photo-start"[^>]*>[\s\S]*?Find my look[\s\S]*?<\/button>/);
+  expect(text.indexOf('id="photo-start"')).toBeLessThan(text.indexOf('id="search"'));
+  expect(text).toContain('href="/download/Vesta.apk"');
+});
+
+test("the public Android download returns only the fixed installer without signing in", async () => {
+  const loads: Request[] = [];
+  const { browser, aiCalls } = await server({ env: { ASSETS: shopAssets(request => {
+    loads.push(request);
+    return new Response("PK-sample", { headers: { "content-type": "application/octet-stream" } });
+  }) } });
+  const guest = await browser(false);
+  const result = await guest.send("GET", "/download/Vesta.apk?source=phone", undefined, { cookie: "private=ignored" });
+  expect(result.status).toBe(200);
+  expect(result.headers.get("content-type")).toBe("application/vnd.android.package-archive");
+  expect(result.headers.get("content-disposition")).toMatch(/attachment; filename="Vesta.*\.apk"/);
+  expect(result.headers.getSetCookie()).toHaveLength(0);
+  expect(result.text).toBe("PK-sample");
+  expect(loads.map(r => r.url)).toEqual([SITE + "/vesta.apk"]);
+  expect(loads[0].headers.has("cookie")).toBe(false);
+  expect((await guest.send("POST", "/download/Vesta.apk", {})).status).toBe(405);
+  expect(aiCalls).toHaveLength(0);
+});
+
+test("a missing Android installer must never download an HTML fallback", async () => {
+  const { browser } = await server({ env: { ASSETS: shopAssets(() => shopHTMLResponse(privateHTML)) } });
+  const result = await (await browser(false)).send("GET", "/download/Vesta.apk");
+  expect(result.status).toBe(404);
+  expect(result.text).not.toContain(privateHTML);
+});
+
 test("storefront: visitor markup hides the invitation before the shop script arrives", async () => {
   const { default: html } = await import("../client/public/shop/index.html?raw");
   const { browser, aiCalls } = await server({ env: { ...visitorEnv, ASSETS: shopAssets(() => shopHTMLResponse(html)) } });
@@ -2971,4 +3006,40 @@ test("the storefront includes a keyboard-dismissable photo viewer with a seller 
   expect(viewer).toContain('method="dialog"');
   expect(viewer).toContain('id="piece-store"');
   expect(viewer).toContain('referrerpolicy="no-referrer"');
+});
+
+test("draft photo: the action distinguishes local review from sending a chosen cutout", async () => {
+  const { default: ask } = await import("../client/Ask.tsx?raw");
+  expect(ask).toMatch(/photo\?\.original\s*\?\s*"Review photo"\s*:\s*photo\s*\?\s*"Send to stylist"\s*:\s*"Send"/);
+  expect(ask).toContain('aria-describedby={photo ? "draft-privacy" : undefined}');
+  expect(ask).toContain('id="draft-privacy"');
+});
+
+test("Vesta identifies Safari shortcuts clearly and uses one brand on the home icon and member page", async () => {
+  const [icon, member, ask, store] = await Promise.all([
+    import("../client/public/icon.svg?raw"), import("../worker/visitor.ts?raw"),
+    import("../client/Ask.tsx?raw"), import("../client/public/shop/store.js?raw"),
+  ]);
+  for (const source of [icon.default, member.default]) {
+    expect(source).toContain("#702037");
+    expect(source).toContain("#faf8f4");
+  }
+  for (const source of [ask.default, store.default]) expect(source).toContain("Save a web shortcut");
+});
+
+test("Android budget deletion is separate from clearing a shopping workspace", async () => {
+  const [policy, fit, transfer] = await Promise.all([
+    import("../worker/privacy.ts?raw"), import("../client/Fit.tsx?raw"), import("../client/Transfer.tsx?raw"),
+  ]);
+  for (const source of [policy.default, fit.default]) expect(source).toContain("Clear budget and note");
+  expect(transfer.default).toContain("Import a backup");
+});
+
+test("stylist photo review: explain both choices and exactly when the photo leaves", async () => {
+  const { default: picker } = await import("../client/PersonPicker.tsx?raw");
+  expect(picker).toContain("How should I use this photo?");
+  expect(picker).toContain("Use my photo to suggest outfits.");
+  expect(picker).toContain("Find similar pieces in stores.");
+  expect(picker).toContain("send the whole photo to Vesta now");
+  expect(picker).toContain("Only this selection goes to Vesta when you tap Send to stylist");
 });

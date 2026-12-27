@@ -344,31 +344,15 @@ Installed Android apps receive site changes automatically. Only a change under `
 
 ## 15. Android app
 
-It is a Trusted Web Activity: a thin window onto the site, full screen, no address bar. Package `co.ayrapetov.vesta`, androidbrowserhelper 2.8.0, AGP 8.13.2, Gradle 8.14, compileSdk 36, minSdk 26. Android trusts it because `client/public/.well-known/assetlinks.json` on the site names the signing key's fingerprint:
-`D5:B2:D3:9D:BB:A1:BC:DD:E8:02:6D:B6:2C:3A:61:20:B4:A3:F8:12:77:44:86:62:5B:30:85:B5:30:68:55:54`
+The release APK under `client/public/vesta.apk` uses package `co.ayrapetov.vesta`, version 1.4, version code 5, minimum SDK 26 and target 36. Its stable public address is [Download Vesta for Android](https://vestastyles.com/download/Vesta.apk). Verify the certificate against the published asset links and the download against the exact release binary. Never ship a password, member link or signing material. Retire old private launchers from distribution.
 
-Two builds from the same source:
+Native Home and Budget work offline. The embedded first-party storefront handles live inventory, fitting and the stylist. The native button opens `/shop#find-my-look` and consumes the fragment once. Seller links open outside Vesta. The app has a private browser profile. Earlier browser outfits can be brought in with a Saved backup. Web downloads and export are available in the browser.
 
-| Build | Start address | Where |
-|---|---|---|
-| Without sign-in | `/` | `client/public/vesta.apk` in the repository; GitHub tests this one |
-| With sign-in (`VESTA_START="/?key=<password>"`) | opens signed in | Never in the repository. His copy: `Vesta Android\Vesta.apk` on the laptop, also given to Anisa |
-
-Build, only when something under `android/` changes (raise `versionCode` first):
-```
-cd vesta/android
-export ANDROID_HOME=<sdk with platform 36> VESTA_KEYSTORE=<path>/vesta.p12 VESTA_KEYSTORE_PASSWORD=<password> VESTA_START="/"
-gradle --no-daemon -q assembleRelease        # JDK 21
-cp build/outputs/apk/release/vesta-release.apk ../client/public/vesta.apk
-```
-Key alias `vesta`, valid until 2126. The key is only on the laptop (and should go into 1Password). With another key the app cannot update over the installed one. Do not ask him to upload the key anywhere unless a new apk is really needed.
-Coming: Google requires registered developers for apps installed outside its store, worldwide in 2027. Before then: register, or publish in the Play Store.
+For a new binary, increase the version code, supply the existing signing key and password only to the local build environment, then run the release build in `android/`. Verify the output with the Android SDK, test the upgrade and repeat the first-run checks before replacing the tracked package. The existing Android workflow runs `android/try-on-phone.sh` on a disposable emulator.
 
 ## 16. iPhone and Mac
 
-Use the Safari web app described in [README.md](README.md#iphone-and-mac). The two entry pages share the root launch URL and the same 180 px touch icon. Opening the icon relies on the existing session rules. Keep passwords, shopping data and measurements out of launch URLs. Safari storage and installed-app storage are separate. For existing outfits use the reviewable copy in My fit.
-
-The laptop checks use local WebKit with simulated standalone signals. They cover guidance, focus and access controls. Installation, camera decoding, sharing and persistence on a physical Apple device remain unverified. A signed iOS app would require a separate [Xcode distribution build](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases/).
+See [the native iPhone project](ios/README.md). It still needs a Mac with Xcode, Apple signing, device checks and a TestFlight release. Online access is through [the browser](https://vestastyles.com/shop). The Safari shortcut is optional. Local WebKit checks cover the browser flow only. Keep passwords, personal photos and shopping data out of launch URLs.
 
 ## 17. What was tested, and the numbers to beat
 
