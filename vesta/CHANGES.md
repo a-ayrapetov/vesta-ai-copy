@@ -373,3 +373,9 @@ The laptop had the test kit only. Separate visitor spending limits, new storefro
 | Requests a minute for DeepSeek. The documented limit is 20 on the standard plan, 50 with prepaid AI Gateway credits; the backups cover the rest | More than about ten people chatting in the same minute |
 | Privacy policy, terms and Impressum. Drafts are in Duet's launch pack, for a lawyer | Before a public launch |
 | It earns nothing yet: Shopify pays only through Promoted Placements, by invitation | When there are users |
+
+## Show the linked size and price together and separate store and save actions, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| A size switch changed the price with no size on the card. Save was below the fold. | Match the linked offer, keep unspecified sizes unclaimed and show the price per item. Give the seller and save actions separate touch targets. Repeat the offer in preview sign-in. | Chromium and WebKit at 320, 384, 430 and desktop with simulated variants. At 384 by 740 both actions fit for the short boots listing. Seller link, guest cancel and price filter checked offline. |

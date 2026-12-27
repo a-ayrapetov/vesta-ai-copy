@@ -20,7 +20,7 @@ function label(tag, text) {
   return node;
 }
 
-function card(item) {
+function card(item, sizeLabel) {
   const article = document.createElement("article");
   const link = document.createElement("a");
   link.href = item.url;
@@ -39,18 +39,22 @@ function card(item) {
   image.addEventListener("error", nextPhoto);
   frame.append(image);
   nextPhoto();
-  link.append(frame, label("small", item.store || new URL(item.url).hostname),
-    label("h3", item.name), label("strong", money.format(item.priceCents / 100)));
+  const details = label("span", "");
+  details.className = "offer";
+  details.append(label("strong", money.format(item.priceCents / 100)));
+  if (sizeLabel) details.append(" ", label("span", "Size " + sizeLabel));
+  link.append(frame, details, label("h3", item.name),
+    label("small", item.store || new URL(item.url).hostname));
   const go = label("span", "View in store ↗");
   go.className = "go";
   link.append(go);
   const save = label("button", "Save to outfit"), issue = label("p", "");
   save.className = "save";
   save.setAttribute("aria-label", "Save to outfit");
-  save.setAttribute("aria-description", item.name);
+  save.setAttribute("aria-description", [item.name, details.textContent, item.store].filter(Boolean).join(", "));
   issue.hidden = true;
   issue.setAttribute("role", "alert");
-  save.addEventListener("click", () => enter(save, item, issue));
+  save.addEventListener("click", () => enter(save, item, issue, details.textContent));
   article.append(link, save, issue);
   return article;
 }
@@ -60,20 +64,27 @@ function render() {
   const ceiling = price.value ? Number(price.value) * 100 : Infinity;
   for (const { sizeOffers, ...item } of items) {
     if (size.value && !item.sizes.includes(size.value)) continue;
+    let sizeLabel = "";
     if (sizeOffers && (size.value || item.priceCents > ceiling)) {
       const offer = sizeOffers.find(o => (!size.value || o.size === size.value) && o.priceCents <= ceiling);
       if (!offer || !secure(offer.url) || !secure(offer.image) || !(offer.priceCents > 0)) continue;
       // The card, seller link and private save all use this same offer.
+      sizeLabel = offer.size;
       Object.assign(item, { priceCents: offer.priceCents, url: offer.url, store: offer.store,
         image: offer.image, images: [offer.image], sizes: [offer.size] });
     }
-    if (item.priceCents <= ceiling) visible.push(item);
+    if (item.priceCents <= ceiling) {
+      // A size list alone cannot identify the linked variant.
+      const sizes = (sizeOffers || []).filter(o => o.url === item.url && o.priceCents === item.priceCents)
+        .map(o => o.size);
+      visible.push({ item, sizeLabel: sizeLabel || (sizes.length === 1 ? sizes[0] : "") });
+    }
   }
-  if (sort.value) visible.sort((a, b) => (sort.value === "low" ? 1 : -1) * (a.priceCents - b.priceCents));
+  if (sort.value) visible.sort((a, b) => (sort.value === "low" ? 1 : -1) * (a.item.priceCents - b.item.priceCents));
   statusLine.textContent = visible.length ? visible.length + (visible.length === 1 ? " result" : " results") : "No matches";
-  hint.textContent = visible.length ? "Size filters use priced offers. Check other sizes, stock and final price in store." :
+  hint.textContent = visible.length ? "Prices per item. Check stock in store." :
     items.length ? "Try another size or reset the filters." : "Try a broader search, like “boots” or “linen shirt”.";
-  products.replaceChildren(...visible.map(card));
+  products.replaceChildren(...visible.map(({ item, sizeLabel }) => card(item, sizeLabel)));
 }
 
 function reset() {
@@ -247,7 +258,7 @@ function carry(item, target) {
   }
 }
 
-async function enter(button, item, issue) {
+async function enter(button, item, issue, details) {
   if (button.disabled) return;
   // A slow response for another card must never change the shopper's latest selection.
   stopEntry();
@@ -265,7 +276,7 @@ async function enter(button, item, issue) {
     }
     if (check.status !== 401) throw new Error();
     selected = item;
-    note.textContent = item ? "Sign in to save " + item.name + " on this device and build an outfit." : ordinary;
+    note.textContent = item ? `${item.name} · ${details}. Sign in to save on this device. To shop without signing in, close this and tap “View in store”.` : ordinary;
     signIn.querySelector(".primary").textContent = item ? "Sign in and save" : "Open stylist";
     signInIssue.hidden = true;
     access.showModal();
