@@ -1,0 +1,7 @@
+.transfer { margin-top: 1.5rem; padding-block: .65rem; max-width: 40rem; border-block: 1px solid var(--line); }
+.transfer summary { padding: .65rem 0; cursor: pointer; font-weight: 650; }
+.transfer > :not(summary) { margin-block: .65rem; }
+.transfer-check { display: grid; gap: .65rem; }
+.transfer-check h3 { font-size: 1.5rem; }
+.transfer-check ul { overflow-wrap: anywhere; max-height: 24vh; overflow-y: auto; }
+.transfer-check .link { padding-inline: .65rem; }

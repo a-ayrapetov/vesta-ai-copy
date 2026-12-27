@@ -16,6 +16,10 @@ export interface Env {
   AI_DOLLARS_PER_DAY?: string;
   /** Pictures of a shopper one internet address may ask for in a day. 40 when not set. */
   PICTURES_PER_ADDRESS?: string;
+  /** Only the exact value on permits shoppers to start local-only sessions from the storefront. */
+  VISITOR_MODE?: string;
+  /** Set for a single local visitor request by the Worker, never taken from the client. */
+  visitLimits?: import("./data").VisitLimits;
 }
 
 /** An answer with a status and a message written for the shopper. */

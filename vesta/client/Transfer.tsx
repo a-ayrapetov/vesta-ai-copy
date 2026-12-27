@@ -1,0 +1,146 @@
+import { useEffect, useRef, useState } from "react";
+import { additions, makeTransfer, MAX_BYTES, readTransfer, type Local, type TransferFile } from "../shared/transfer";
+import { useMine } from "./Mine";
+import { opened } from "./store";
+import "./Transfer.css";
+
+type Preview = { kind: "export"; data: TransferFile; skipped: number; href: string } |
+  { kind: "import"; data: Local; skipped: number; source: TransferFile };
+
+const count = (s: Local) => s.saved.length + s.looks.length + Number(!!s.fit);
+const changed = "Your saved pieces or settings changed. Choose the file again to check what will be added.";
+
+// Read only the records that can travel. Never enumerate notes, which may contain photos or pending chats.
+// Recheck the preview and add the missing records in the same transaction, even with another tab open.
+async function snapshot(apply?: Extract<Preview, { kind: "import" }>): Promise<Local> {
+  const database = await opened;
+  if (!database) throw Error();
+  return new Promise((resolve, reject) => {
+    const tx = database.transaction(["saved", "notes"], apply ? "readwrite" : "readonly", { durability: "strict" });
+    const saved = tx.objectStore("saved"), notes = tx.objectStore("notes");
+    const records = saved.getAll(), looks = notes.get("saved-looks"), fit = notes.get("fit");
+    let local: Local;
+    tx.onabort = () => reject(Error());
+    tx.oncomplete = () => resolve(local);
+    // Requests finish in order. Queue all writes before returning from the final success callback.
+    fit.onsuccess = () => {
+      const rows: { item: Local["saved"][number]; at: number }[] = records.result;
+      local = { saved: rows.sort((a, b) => b.at - a.at).map(r => r.item), looks: looks.result ?? [], fit: fit.result ?? null };
+      if (!apply) return;
+      const plan = additions(local, apply.source);
+      if (JSON.stringify(plan) !== JSON.stringify(apply.data)) {
+        reject(Error(changed));
+        tx.abort();
+        return;
+      }
+      const now = Date.now();
+      plan.saved.forEach((item, i) => saved.add({ item, at: now - i }, item.id));
+      if (plan.looks.length) notes.put([...plan.looks, ...local.looks], "saved-looks");
+      if (plan.fit) notes.add(plan.fit, "fit");
+    };
+  });
+}
+
+export function Transfer() {
+  const { ready, temporary, fit } = useMine();
+  const [includeFit, setIncludeFit] = useState(false);
+  const [preview, show] = useState<Preview>();
+  const [message, tell] = useState("");
+  const [busy, setBusy] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const generation = useRef(0);
+  useEffect(() => () => { generation.current++; }, []);
+  useEffect(() => () => {
+    if (preview?.kind === "export") URL.revokeObjectURL(preview.href);
+  }, [preview]);
+
+  const cancel = () => {
+    generation.current++;
+    setIncludeFit(false);
+    tell(""); show(undefined); setBusy(false);
+  };
+
+  const prepare = async (file?: File) => {
+    const id = ++generation.current;
+    show(undefined); tell(""); setBusy(true);
+    try {
+      if (file && file.size > MAX_BYTES) { tell("Choose a Vesta file under 5 MB."); return; }
+      if (file) setIncludeFit(false);
+      const text = file && await file.text();
+      if (id !== generation.current) return;
+      const source = text === undefined ? undefined : readTransfer(text);
+      const local = await snapshot();
+      if (id !== generation.current) return;
+      if (source) {
+        const data = additions(local, source);
+        if (!count(data)) { tell("Nothing to add. Your existing items and settings stay as they are."); return; }
+        show({ kind: "import", source, data, skipped: count(source) - count(data) });
+      } else {
+        const { file: data, skipped } = makeTransfer(local, includeFit);
+        if (!count(data)) { tell(skipped ? "These items can’t be copied. Only store pieces with supported photos and complete looks can travel." :
+          "Save a store piece or choose to include your fit settings first."); return; }
+        const blob = new Blob([JSON.stringify(data)], { type: "application/json" });
+        if (blob.size > MAX_BYTES) { tell("This collection is too large for a 5 MB file."); return; }
+        show({ kind: "export", data, skipped, href: URL.createObjectURL(blob) });
+      }
+    } catch {
+      if (id === generation.current) tell(file ? "This file couldn’t be read. Choose a backup made in Vesta." : "Couldn’t prepare the file. Try again.");
+    } finally {
+      if (id === generation.current) setBusy(false);
+    }
+  };
+  const add = async () => {
+    if (busy || preview?.kind !== "import") return;
+    setBusy(true);
+    try {
+      await snapshot(preview);
+    } catch (error) {
+      show(undefined); setBusy(false);
+      tell(error instanceof Error && error.message === changed ? changed : "Nothing was added. Check the space on this phone and try again.");
+      return;
+    }
+    // Reopen the app after commit so Saved and My fit use the imported records.
+    location.assign("/saved");
+  };
+
+  return (
+    <details className="transfer" onToggle={e => {
+      // Closing discards preparation. An approved import must finish atomically.
+      if (e.currentTarget.open || (busy && preview?.kind === "import")) return;
+      cancel();
+    }}>
+      <summary>Move to another phone</summary>
+      <p>Download a copy of Saved and your outfits. On your new phone, come back here and choose the file.</p>
+      <p className="quiet small-print">Chats, your photos and Closet stay here. Anyone with the file can read it. Keep it private and only open your own copy.</p>
+      {!ready || temporary ? <p role="status">{temporary ? "Allow storage in this browser to move your things." : "Opening your saved pieces…"}</p> :
+        !preview && <>
+          {fit && <label className="keep"><input type="checkbox" checked={includeFit} disabled={busy}
+            onChange={e => setIncludeFit(e.target.checked)} />Include my measurements and fit preferences</label>}
+          <div className="actions">
+            <button type="button" className="button" disabled={busy} onClick={() => void prepare()}>Prepare a copy</button>
+            <button type="button" className="button" disabled={busy} onClick={() => input.current?.click()}>Choose a backup</button>
+            <input ref={input} hidden type="file" accept=".json,application/json" onChange={e => {
+              const file = e.target.files?.[0]; e.target.value = "";
+              if (file) void prepare(file);
+            }} />
+          </div>
+        </>}
+      {preview && <section aria-label="Review your backup" className="transfer-check">
+        <h3>{preview.kind === "export" ? "In your copy" : "To add on this phone"}</h3>
+        <p role="status">{preview.data.saved.length} saved {preview.data.saved.length === 1 ? "piece" : "pieces"}, {preview.data.looks.length} {preview.data.looks.length === 1 ? "outfit" : "outfits"}{preview.data.fit && ", plus fit settings and any measurements"}</p>
+        {preview.data.saved.length + preview.data.looks.length > 0 &&
+          <ul>{preview.data.looks.map(l => <li key={l.id}>{l.name}</li>)}
+            {preview.data.saved.map(s => <li key={s.id}>{s.name} · {new URL(s.url!).hostname}</li>)}</ul>}
+        {preview.skipped > 0 && <p>{preview.skipped} skipped. {preview.kind === "export" ?
+          "Only supported store items and complete outfits are included." : "Existing pieces, outfits and fit settings stay unchanged."}</p>}
+        <div className="actions">
+          {preview.kind === "export" ?
+            <a className="button main" download={`Vesta-${new Date().toISOString().slice(0, 10)}.json`} href={preview.href}>Download copy</a> :
+            <button type="button" className="button main" disabled={busy} onClick={() => void add()}>Add and open Saved</button>}
+          <button type="button" className="link" disabled={busy} onClick={cancel}>{preview.kind === "export" ? "Done" : "Cancel"}</button>
+        </div>
+      </section>}
+      {message && <p role="status">{message}</p>}
+    </details>
+  );
+}

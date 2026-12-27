@@ -53,7 +53,7 @@ export async function ask<T>(env: Env, q: Question<T>): Promise<T | null> {
     const started = Date.now();
     if (started >= deadline) return null;
     try {
-      const settle = await reserveAI(env.DB, limit, maximum);
+      const settle = await reserveAI(env.DB, limit, maximum, env.visitLimits);
       if (!settle) continue;
       const { raw, cost } = await run(env, id, model, q, deadline - started);
       let held = maximum;

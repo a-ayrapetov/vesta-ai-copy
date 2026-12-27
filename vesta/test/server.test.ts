@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/client";
 import { encode as encodePng } from "fast-png";
 import { ask } from "../worker/ai";
-import { reserveAI } from "../worker/data";
+import { admitVisit, reserveAI } from "../worker/data";
 import { mayRead } from "../worker/eyes";
 import { open } from "../worker/pictures";
 import { outfitLimits } from "../worker/rules";
@@ -126,6 +126,22 @@ test("storefront: only a recent complete store offer can enter Saved", () => {
   expect(check({}, at + 600_001)).toBeNull();
   expect(check({}, at - 1)).toBeNull();
   expect(shopChoice("{")).toBeNull();
+});
+
+test("storefront: a fitting request never turns into a save or silently changes offers", () => {
+  const at = Date.now(), image = "https://cdn.shopify.com/coat.jpg";
+  const item = { id: "shop-123", name: "Coat", sizes: ["M"], about: "Wool", image, images: [image],
+    url: "https://example.com/coat?variant=8", currency: "USD", priceCents: 8995 };
+  const text = JSON.stringify({ at, action: "try", item });
+  expect(shopChoice(text)).toBeNull();
+  expect(shopChoice(text, at, "try")).toEqual(item);
+  expect(shopChoice(text, at + 600_001, "try")).toBeNull();
+  expect(shopChoice(JSON.stringify({ at, item }), at, "try")).toBeNull();
+  for (const action of [null, true, "other", "preview"]) {
+    const invalid = JSON.stringify({ at, item, action });
+    expect(shopChoice(invalid)).toBeNull();
+    expect(shopChoice(invalid, at, "try")).toBeNull();
+  }
 });
 
 test("storefront: canonical folder redirects stay inside the asset binding", async () => {
@@ -2024,4 +2040,190 @@ test("no face in the photo: nobody talks about their coloring", async () => {
   const { data } = await (await browser()).say("what would suit me?", { photo: PHOTO });
   expect(picker(aiCalls)).toMatch(/face is not in the photo/i);
   expect(data.seen).toMatch(/face is not in the photo/i);
+});
+
+// Visitor mode uses local browser data and the existing counter table, never member records.
+const guestPage = '<!doctype html><html lang="en"><body><div id="root"></div></body></html>';
+const visitorEnv = {
+  VISITOR_MODE: "on", LIMITER: allowSearch,
+  ASSETS: shopAssets(r => {
+    const path = new URL(r.url).pathname;
+    if (path === "/shop/index.html") return shopHTMLResponse();
+    if (path === "/sw.js" || path === "/assets/main.js") return new Response("app", { headers: { "content-type": "application/javascript" } });
+    return shopHTMLResponse(guestPage);
+  }),
+};
+const startVisitor = "/api/visitor", sitePost = { origin: SITE, "cf-connecting-ip": "192.0.2.12" };
+const localMine = { past: [], used: [], closet: [], fit: null };
+type TestBrowser = Awaited<ReturnType<Awaited<ReturnType<typeof server>>["browser"]>>;
+async function beginVisitor(browser: TestBrowser) {
+  const opened = await browser.send("POST", startVisitor, {}, sitePost);
+  expect(opened.status).toBe(200);
+  expect(opened.data).toEqual({ enabled: true, mode: "visitor" });
+  const page = await browser.send("GET", "/");
+  const scope = /data-vesta-visitor="([0-9a-f]{32})"/.exec(page.text)?.[1];
+  expect(scope).toBeTruthy();
+  return { ...sitePost, "x-vesta-visitor": scope! };
+}
+
+test("visitor mode is off by default and requires an explicit same-origin start", async () => {
+  const { browser, env } = await server({ env: { ...visitorEnv, VISITOR_MODE: undefined } });
+  const fresh = await browser(false);
+  expect((await fresh.send("GET", startVisitor)).data).toEqual({ enabled: false, mode: "shop" });
+  expect((await fresh.send("POST", startVisitor, {}, sitePost)).status).toBe(404);
+  env.VISITOR_MODE = "on";
+  expect((await fresh.send("GET", "/")).text).toBe(shopHTML);
+  expect((await fresh.send("GET", startVisitor)).data).toEqual({ enabled: true, mode: "shop" });
+  for (const headers of [{}, { origin: "https://elsewhere.test" }, { origin: "null" }, { ...sitePost, "sec-fetch-site": "cross-site" }] as Record<string, string>[]) {
+    expect((await fresh.send("POST", startVisitor, {}, headers)).status).toBe(403);
+  }
+  expect((await fresh.send("POST", startVisitor, { owner: "member" }, sitePost)).status).toBe(400);
+  expect((await fresh.send("POST", startVisitor, {}, { ...sitePost, "content-type": "text/plain" })).status).toBe(415);
+  expect((await fresh.send("GET", "/saved")).status).toBe(401);
+  expect(fresh.jar.size).toBe(0);
+  env.LIMITER = { limit: async () => ({ success: false }) } as RateLimit;
+  expect((await fresh.send("POST", startVisitor, {}, sitePost)).status).toBe(429);
+  expect(fresh.jar.size).toBe(0);
+});
+
+test("visitor mode binds the same isolated browser to the app pages but excludes privileged routes", async () => {
+  const { browser, env, aiCalls } = await server({ env: visitorEnv });
+  const one = await browser(false), two = await browser(false);
+  const headers = await beginVisitor(one), other = await beginVisitor(two);
+  expect(headers["x-vesta-visitor"]).not.toBe(other["x-vesta-visitor"]);
+  expect(one.jar.has("vesta_gate")).toBe(false);
+  expect(one.jar.has("vesta_id")).toBe(false);
+  expect(await beginVisitor(one)).toEqual(headers);
+  for (const path of ["/", "/fit", "/closet", "/saved"]) {
+    const res = await one.send("GET", path);
+    expect(res.status).toBe(200);
+    expect(res.text).toContain(headers["x-vesta-visitor"]);
+    expect(res.headers.get("cache-control")).toContain("no-store");
+    expect((await one.send("HEAD", path)).status).toBe(200);
+  }
+  expect((await one.send("GET", "/shop")).text).toBe(shopHTML);
+  expect((await one.send("GET", "/assets/main.js")).text).toBe("app");
+  for (const path of ["/assets/none.js", "/sw.js", "/mcp", "/vesta.apk", "/secret", "/admin", "/api/photos/x", "/api/chats/x"]) {
+    expect((await one.send("GET", path, undefined, headers)).status).toBeGreaterThanOrEqual(400);
+  }
+  expect((await one.send("POST", "/mcp", {}, headers)).status).toBe(401);
+  expect((await one.send("GET", "/api/saved", undefined, other)).status).toBe(403);
+  expect((await one.send("GET", "/api/saved")).status).toBe(403);
+  expect((await one.send("POST", "/api/search", { message: "jackets" }, { "x-vesta-visitor": headers["x-vesta-visitor"] })).status).toBe(403);
+  env.VISITOR_MODE = "off";
+  expect((await one.send("GET", "/")).text).toBe(shopHTML);
+  expect((await one.send("GET", "/saved")).status).toBe(401);
+  expect(aiCalls).toHaveLength(0);
+});
+
+test("visitor mode never imports, writes or deletes personal data and leaves a member signed in", async () => {
+  const { browser, env, aiCalls } = await server({ env: visitorEnv });
+  const member = await browser(), fresh = await browser(false);
+  const initial = [...member.jar.entries()];
+  expect((await member.send("POST", startVisitor, {}, sitePost)).data.mode).toBe("member");
+  expect([...member.jar.entries()]).toEqual(initial);
+  expect((await member.send("GET", "/")).text).toBe(guestPage);
+  expect((await member.send("PUT", "/api/fit", { audience: "masculine" })).status).toBe(200);
+  const headers = await beginVisitor(fresh);
+  fresh.jar.set("vesta_id", member.jar.get("vesta_id")!);
+  for (const key of ["chats", "saved", "closet", "fit"]) {
+    expect((await fresh.send("GET", "/api/" + key, undefined, headers)).data).toEqual(key === "fit" ? null : []);
+    expect((await fresh.send("PUT", "/api/" + key, {}, headers)).status).toBeGreaterThanOrEqual(400);
+  }
+  expect((await fresh.send("DELETE", "/api/me", undefined, headers)).status).toBeGreaterThanOrEqual(400);
+  expect((await fresh.send("POST", "/api/chat", { message: "jacket" }, headers)).status).toBe(400);
+  expect((await fresh.send("POST", "/api/chat", { message: "jacket", mine: localMine, retryWithoutAI: true }, headers)).status).toBe(200);
+  expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM chats").first("n")).toBe(0);
+  expect((await member.send("GET", "/api/fit")).data?.audience).toBe("masculine");
+  expect((await fresh.send("GET", "/?key=" + KEY)).status).toBe(302);
+  expect((await fresh.send("GET", "/api/fit", undefined, headers)).status).toBe(403);
+  expect((await fresh.send("GET", "/")).text).toBe(guestPage);
+  expect(aiCalls).toHaveLength(0);
+});
+
+test("visitor mode enforces a daily limit by device and address before paid work, keeping store searches available", async () => {
+  const { browser, env, aiCalls } = await server({ env: visitorEnv, ai: () => says({ name: "Blue jeans" }) });
+  const [one, two, three] = await Promise.all([browser(false), browser(false), browser(false)]);
+  const first = await beginVisitor(one), second = await beginVisitor(two), third = await beginVisitor(three);
+  const ask = (b: TestBrowser, h: typeof first) => b.send("POST", "/api/name", { photo: PHOTO }, h);
+  for (let i = 0; i < 6; i++) expect((await ask(one, first)).status).toBe(200);
+  expect((await ask(one, { ...first, "cf-connecting-ip": "192.0.2.13" })).status).toBe(429);
+  for (let i = 0; i < 6; i++) expect((await ask(two, second)).status).toBe(200);
+  expect((await ask(three, third)).status).toBe(429);
+  expect((await two.send("POST", "/api/tryon", { photo: PHOTO, garments: [{ name: "Coat", image: "https://cdn.shopify.com/coat.jpg" }] }, second)).status).toBe(429);
+  expect((await one.send("POST", "/api/chat", { message: "jacket", mine: localMine }, first)).status).toBe(429);
+  expect((await one.send("POST", "/api/search", { message: "jacket" }, first)).status).toBe(200);
+  expect((await one.send("POST", "/api/chat", { message: "jacket", mine: localMine, retryWithoutAI: true }, first)).status).toBe(200);
+  expect(aiCalls).toHaveLength(12);
+  const rows = await env.DB.prepare("SELECT name, n FROM counters").all<{ name: string; n: number }>();
+  expect(rows.results.some(r => r.name.includes("192.0.2."))).toBe(false);
+  expect(rows.results.find(r => r.name === "ai_microdollars")?.n).toBe(12 * 420);
+  expect(rows.results.filter(r => r.name.startsWith("visit-cost:")).map(r => r.n).sort((a, b) => a - b)).toEqual([6 * 420, 6 * 420, 12 * 420]);
+});
+
+test("visitor mode refuses old spending identities at midnight and settles the original day", async () => {
+  const { env } = await server();
+  const old = { day: "2026-12-27", device: "browser:old", network: "network:old" };
+  const fresh = { day: "2026-12-28", device: "browser:new", network: "network:new" };
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date("2026-12-27T23:59:59Z"));
+    expect(await admitVisit(env.DB, old.day, old)).toBe(true);
+    const settle = await reserveAI(env.DB, 5, 300000, old);
+    expect(settle).toBeTypeOf("function");
+    vi.setSystemTime(new Date("2026-12-28T00:00:01Z"));
+    expect(await reserveAI(env.DB, 5, 300000, old)).toBeNull();
+    expect(await admitVisit(env.DB, fresh.day, old)).toBe(false);
+    expect(await reserveAI(env.DB, 5, 300000, fresh)).toBeTypeOf("function");
+    expect(await reserveAI(env.DB, 5, 300000, fresh)).toBeNull();
+    await settle!(1500);
+    const rows = await env.DB.prepare("SELECT day, n FROM counters WHERE name='ai_microdollars' ORDER BY day").all();
+    expect(rows.results).toEqual([{ day: old.day, n: 1500 }, { day: fresh.day, n: 300000 }]);
+  } finally { vi.useRealTimers(); }
+});
+
+test("visitor mode admits six out of ten simultaneous commands and caps outstanding reservations", async () => {
+  const { browser, env, aiCalls } = await server({ env: visitorEnv, ai: () => { throw new Error("uncertain charge"); } });
+  const one = await browser(false), first = await beginVisitor(one);
+  const all = await Promise.all(Array.from({ length: 10 }, () => one.send("POST", "/api/name", { photo: PHOTO }, first)));
+  expect(all.filter(r => r.status === 200)).toHaveLength(6);
+  expect(all.filter(r => r.status === 429)).toHaveLength(4);
+  expect(aiCalls).toHaveLength(1);
+  const counters = await env.DB.prepare("SELECT n FROM counters WHERE name LIKE 'visit-count:%'").all<{ n: number }>();
+  expect(counters.results.map(r => r.n)).toEqual([6, 6]);
+});
+
+test("visitor mode rejects a stale ticket and refuses a disabled or wrongly configured launch", async () => {
+  const { browser, env } = await server({ env: visitorEnv });
+  const one = await browser(false);
+  const headers = await beginVisitor(one);
+  const token = one.jar.get("__Host-vesta_visit")!;
+  one.jar.set("__Host-vesta_visit", token.slice(0, -2) + "xx");
+  expect((await one.send("GET", "/")).text).toBe(shopHTML);
+  expect((await one.send("GET", "/api/fit", undefined, headers)).status).toBe(403);
+  one.jar.set("__Host-vesta_visit", token);
+  env.LIMITER = undefined;
+  expect((await one.send("GET", "/")).text).toBe(shopHTML);
+  expect((await one.send("POST", startVisitor, {}, sitePost)).status).toBe(404);
+  env.LIMITER = allowSearch;
+  env.ASSETS = shopAssets(() => shopHTMLResponse(privateHTML));
+  expect((await one.send("GET", "/")).status).toBe(503);
+});
+
+test("visitor mode stops excessive model reservations inside the global ceiling including ambiguous errors", async () => {
+  const { browser, env, aiCalls } = await server({ env: visitorEnv, ai: () => { throw new Error("uncertain charge"); } });
+  for (let i = 0; i < 5; i++) {
+    const fresh = await browser(false), headers = await beginVisitor(fresh);
+    await fresh.send("POST", "/api/name", { photo: PHOTO }, headers);
+    await fresh.send("POST", "/api/name", { photo: PHOTO }, headers);
+    if (i === 0) expect(aiCalls).toHaveLength(1);
+  }
+  expect(aiCalls).toHaveLength(3);
+  const count = () => env.DB.prepare("SELECT n FROM counters WHERE name='ai_microdollars'").first<number>("n");
+  expect(await count()).toBe(3 * 314933);
+  await env.DB.prepare("UPDATE counters SET n=4800000 WHERE name='ai_microdollars'").run();
+  const fresh = await browser(false), headers = await beginVisitor(fresh);
+  await fresh.send("POST", "/api/name", { photo: PHOTO }, { ...headers, "cf-connecting-ip": "192.0.2.14" });
+  expect(aiCalls).toHaveLength(3);
+  expect(await count()).toBe(4800000);
 });

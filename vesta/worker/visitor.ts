@@ -78,8 +78,27 @@ async function formKey(request: Request): Promise<string> {
   return keys.length === 1 ? keys[0] : "";
 }
 
-/** Only undefined grants access to the private app. A first visit to / gets the public shop instead. */
-export async function lock(request: Request, env: Env, url: URL): Promise<Response | "storefront" | undefined> {
+/** A shopper can open a private-on-device workspace without receiving member credentials. */
+export const visitingEnabled = (env: Env) => env.VISITOR_MODE === "on" && Boolean(env.SITE_KEY && env.SESSION_SECRET && env.LIMITER);
+const VISIT_COOKIE = "__Host-vesta_visit";
+export interface LocalVisitor { scope: string }
+
+async function localVisitor(request: Request, env: Env): Promise<LocalVisitor | undefined> {
+  const token = cookies(request)[VISIT_COOKIE];
+  if (!token || !visitingEnabled(env)) return;
+  const match = /^([a-f0-9]{48})\.([a-f0-9]{64})$/.exec(token);
+  if (!match || !await same(match[2], await sign(env.SESSION_SECRET!, "visit." + match[1]))) return;
+  return { scope: (await sha256("workspace." + match[1])).slice(0, 32) };
+}
+
+export async function issueVisit(env: Env, url: URL) {
+  if (!visitingEnabled(env) || url.protocol !== "https:") throw new HttpError(403, "Use the secure Vesta site.");
+  const id = hex(crypto.getRandomValues(new Uint8Array(24)));
+  return cookie(VISIT_COOKIE, id + "." + await sign(env.SESSION_SECRET!, "visit." + id), DAYS_400, url);
+}
+
+/** Only undefined grants member access. A local visitor has a smaller, explicit set of routes. */
+export async function lock(request: Request, env: Env, url: URL): Promise<Response | "storefront" | LocalVisitor | undefined> {
   if (!env.SITE_KEY || !env.SESSION_SECRET) return page(loginPage("Not set up yet: the site has no password."), 503);
   const pass = await sign(env.SITE_KEY, "vesta-gate");
   const has = cookies(request).vesta_gate;
@@ -103,7 +122,11 @@ export async function lock(request: Request, env: Env, url: URL): Promise<Respon
     if (url.pathname === "/mcp" || url.pathname.startsWith("/api/")) return Response.json({ message: "Wrong key." }, { status: 401 });
     return page(loginPage("That password is not right."), 401);
   }
-  if (url.pathname === "/" && (request.method === "GET" || request.method === "HEAD") && !request.headers.has("authorization")) return "storefront";
+  if (!request.headers.has("authorization")) {
+    const current = await localVisitor(request, env);
+    if (current) return current;
+    if (url.pathname === "/" && (request.method === "GET" || request.method === "HEAD")) return "storefront";
+  }
   if (url.pathname === "/mcp" || url.pathname.startsWith("/api/")) return Response.json({ message: "Open the link you were sent first." }, { status: 401 });
   return page(loginPage(), 401);
 }

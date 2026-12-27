@@ -76,7 +76,7 @@ async function judge(env: Env, state: string, images: Picture[], questions: Reco
     if (!env.AI || images.length > MAX_PHOTOS || Object.keys(questions).length > MAX_QUESTIONS ||
         images.reduce((sum, p) => sum + imageBytes(p), 0) > MAX_IMAGE_BYTES) return null;
     // clef-2 counts both the images and questions inside its 65,536-token input window.
-    const settle = await reserveAI(env.DB, Number(env.AI_DOLLARS_PER_DAY), Math.ceil(MAX_TOKENS * MICRODOLLARS_PER_TOKEN));
+    const settle = await reserveAI(env.DB, Number(env.AI_DOLLARS_PER_DAY), Math.ceil(MAX_TOKENS * MICRODOLLARS_PER_TOKEN), env.visitLimits);
     if (!settle) return null;
     const result: any = await Promise.race([
       env.AI!.run(MODEL as any, { model: "clef-2", state, images, questions: Object.fromEntries(Object.entries(questions).map(([id, instructions]) => [id, { type: "noul", instructions }])) } as any),

@@ -184,7 +184,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
     form.append("height", String(side(person.height)));
     const packed = new Response(form);
     // Counted before it runs: a picture that fails or comes too late may still be on the bill
-    if (!(await reserveAI(env.DB, limit, Math.ceil(dollars * 1e6)))) {
+    if (!(await reserveAI(env.DB, limit, Math.ceil(dollars * 1e6), env.visitLimits))) {
       throw new HttpError(503, "Pictures of you are used up for today. Here's your look, laid out meanwhile.");
     }
     const result: any = await Promise.race([

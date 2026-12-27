@@ -51,7 +51,11 @@ function card(item) {
   issue.hidden = true;
   issue.setAttribute("role", "alert");
   save.addEventListener("click", () => enter(save, item, issue));
-  article.append(link, save, issue);
+  const fit = label("button", "Try it on");
+  fit.className = "try";
+  fit.setAttribute("aria-description", item.name);
+  fit.addEventListener("click", () => enter(fit, item, issue, "try"));
+  article.append(link, fit, save, issue);
   return article;
 }
 
@@ -226,28 +230,38 @@ function home() {
   query.focus({ preventScroll: true });
   window.scrollTo(0, 0);
 }
+byId("keep-shopping").addEventListener("click", () => access.close());
 byId("about").addEventListener("click", () => byId("info").showModal());
 // Carry only this catalog offer in the current tab. Private saves happen inside the signed-in app.
+const walkIn = document.documentElement.hasAttribute("data-visitor-mode");
+byId("member").hidden = !walkIn;
+byId("invite-note").hidden = walkIn;
 const access = byId("access"), note = byId("access-note"), ordinary = note.textContent;
 const signIn = access.querySelector('form[method="post"]');
 const signInIssue = signIn.querySelector("[role=alert]");
-let selected, checking;
+let selected, checking, action;
 function stopEntry() {
   checking?.abort();
   checking = undefined;
 }
-function carry(item, target) {
+function clearChoice() {
+  sessionStorage.removeItem("vesta-fitting");
+  sessionStorage.removeItem("vesta-selection");
+}
+function carry(item, target, action) {
   try {
-    sessionStorage.setItem("vesta-selection", JSON.stringify({ at: Date.now(), item }));
+    clearChoice();
+    const key = action === "try" ? "vesta-fitting" : "vesta-selection";
+    sessionStorage.setItem(key, JSON.stringify({ at: Date.now(), item, action }));
     return true;
   } catch {
-    target.textContent = "Allow storage in this browser to save a piece.";
+    target.textContent = "Allow storage in this browser to take this piece with you.";
     target.hidden = false;
     return false;
   }
 }
 
-async function enter(button, item, issue) {
+async function enter(button, item, issue, intent = "save") {
   if (button.disabled) return;
   // A slow response for another card must never change the shopper's latest selection.
   stopEntry();
@@ -257,16 +271,30 @@ async function enter(button, item, issue) {
   button.disabled = true;
   if (issue) issue.hidden = true;
   try {
-    const check = await fetch("/saved", { method: "HEAD", cache: "no-store", redirect: "error", signal: request.signal });
+    const destination = item && intent === "save" ? "/saved" : button.id === "photo-start" ? "/#photo" : "/";
+    signIn.action = destination === "/#photo" ? destination : "/";
+    const options = { cache: "no-store", redirect: "error", signal: request.signal };
+    const check = walkIn
+      ? await fetch("/api/visitor", { ...options, method: "POST", headers: { "content-type": "application/json" }, body: "{}" })
+      : await fetch("/saved", { ...options, method: "HEAD" });
     if (checking !== request) return;
     if (check.ok) {
-      if (!item || carry(item, issue)) location.assign(item ? "/saved" : "/");
+      if (walkIn) {
+        const status = await check.json();
+        if (checking !== request) return;
+        if (!["visitor", "member"].includes(status.mode)) throw new Error();
+      }
+      if (!item || carry(item, issue, intent)) location.assign(destination);
       return;
     }
     if (check.status !== 401) throw new Error();
     selected = item;
-    note.textContent = item ? "Sign in to save " + item.name + " on this device and build an outfit." : ordinary;
-    signIn.querySelector(".primary").textContent = item ? "Sign in and save" : "Open stylist";
+    action = intent;
+    const fitting = intent === "try";
+    byId("access-title").textContent = fitting ? "Your fitting room" : item ? "Save to outfit" : "My stylist";
+    note.textContent = fitting ? "Sign in to try on " + item.name + ". You’ll review your photo before sending it."
+      : item ? "Sign in to save " + item.name + " on this device and build an outfit." : ordinary;
+    signIn.querySelector(".primary").textContent = fitting ? "Open fitting room" : item ? "Sign in and save" : "Open stylist";
     signInIssue.hidden = true;
     access.showModal();
   } catch {
@@ -274,7 +302,12 @@ async function enter(button, item, issue) {
     const target = issue || byId("access-note");
     target.textContent = "Couldn’t reach Vesta. Check your connection and try again.";
     target.hidden = false;
-    if (!issue) access.showModal();
+    if (!issue) {
+      byId("access-title").textContent = "My stylist";
+      signIn.querySelector(".primary").textContent = "Open stylist";
+      signInIssue.hidden = true;
+      access.showModal();
+    }
   } finally {
     clearTimeout(timer);
     if (checking === request) checking = undefined;
@@ -282,11 +315,22 @@ async function enter(button, item, issue) {
   }
 }
 signIn.addEventListener("submit", event => {
-  if (selected && !carry(selected, signInIssue)) event.preventDefault();
+  if (selected && !carry(selected, signInIssue, action)) event.preventDefault();
 });
-access.addEventListener("close", () => { selected = undefined; signIn.reset(); });
+access.addEventListener("close", () => { selected = action = undefined; signIn.reset(); });
 window.addEventListener("pageshow", () => {
-  try { sessionStorage.removeItem("vesta-selection"); } catch {}
+  try { clearChoice(); } catch {}
   if (access.open) access.close();
 });
-byId("studio").addEventListener("click", event => enter(event.currentTarget));
+byId("member").addEventListener("click", () => {
+  stopEntry();
+  byId("access-title").textContent = "Member sign-in";
+  signIn.action = "/";
+  note.textContent = "Open the member wardrobe saved in this browser.";
+  signIn.querySelector(".primary").textContent = "Sign in";
+  signInIssue.hidden = true;
+  access.showModal();
+});
+for (const button of document.querySelectorAll("#studio, #photo-start")) {
+  button.addEventListener("click", event => enter(event.currentTarget));
+}

@@ -1,3 +1,4 @@
+import { localKey } from "./workspace";
 import { useEffect, useRef, useState } from "react";
 import { Link, Route, Switch, useLocation } from "wouter";
 import type { Turn } from "../shared/types";
@@ -8,7 +9,7 @@ import { Ask, type QuestionRequest, type Sent, type ShownTurn } from "./Ask";
 import { Closet } from "./Closet";
 import { Fit } from "./Fit";
 import { Icon } from "./icons";
-import { SheetHost } from "./Rail";
+import { SheetHost, useWear } from "./Rail";
 import { Saved } from "./Saved";
 import { luggage, MineProvider, useMine } from "./Mine";
 import { OfflineNote } from "./online";
@@ -22,7 +23,7 @@ const PAGES = [
 ] as const;
 
 /** The open chat, kept for this tab: a phone throws a page away while its owner is in the camera or in a store. */
-const KEPT = "vesta-chat";
+const KEPT = localKey("vesta-chat");
 const kept = () => { try { return sessionStorage.getItem(KEPT) ?? undefined; } catch { return undefined; } };
 const keep = (id?: string) => { try { id ? sessionStorage.setItem(KEPT, id) : sessionStorage.removeItem(KEPT); } catch { /* private mode: then it is not kept */ } };
 
@@ -31,23 +32,31 @@ interface Question extends Sent { chatId: string; at: number; tries: number; uns
 const OUTBOX = "outbox", TRIES = 5, STALE_MS = 12 * 3600_000;
 const WAITING = "No connection. I'll send this by itself as soon as you're back.";
 
-export const App = () => <MineProvider><Vesta /></MineProvider>;
+export const App = () => <MineProvider><SheetHost><Vesta /></SheetHost></MineProvider>;
 
 function Vesta() {
   const mine = useMine();
   const { chats } = mine;
   const [path, go] = useLocation();
+  const wear = useWear();
   const [shopNote, setShopNote] = useState("");
   useEffect(() => {
     if (!mine.ready) return;
-    let incoming;
+    let incoming, fitting;
     try {
+      fitting = sessionStorage.getItem("vesta-fitting");
       incoming = sessionStorage.getItem("vesta-selection");
-      if (!incoming) return;
+      if (!incoming && !fitting) return;
       sessionStorage.removeItem("vesta-selection");
+      sessionStorage.removeItem("vesta-fitting");
     } catch { return; }
     if (location.pathname !== "/saved" && location.pathname !== "/") return;
-    const item = shopChoice(incoming);
+    // Older tabs only understand saves. A fitting has its own key and never writes to Saved.
+    if (fitting) {
+      const piece = shopChoice(fitting, Date.now(), "try");
+      if (piece) { wear([piece]); return; }
+    }
+    const item = !fitting && incoming ? shopChoice(incoming) : null;
     const existing = item && mine.saved.find(s => s.id === item.id);
     if (!item) setShopNote("This selection expired or was incomplete. Choose it again in Shop.");
     else if (existing) setShopNote(existing.url === item.url
@@ -60,7 +69,10 @@ function Vesta() {
     if (location.pathname !== "/saved") go("/saved", { replace: true });
   }, [mine.ready]);
   useEffect(() => { if (path !== "/saved") setShopNote(""); }, [path]);
-  const [chatId, setChatId] = useState(kept);
+  const [chatId, setChatId] = useState(() => location.hash === "#photo" ? undefined : kept());
+  useEffect(() => {
+    if (location.hash === "#photo") history.replaceState(history.state, "", location.pathname);
+  }, []);
   const [opening, setOpening] = useState(Boolean(chatId));
   const [questions, setQuestions] = useState<Question[]>([]);
   /** Photos sent with a question: on this screen until the page closes, never in the kept chat. */
@@ -228,7 +240,7 @@ function Vesta() {
   );
 
   return (
-      <SheetHost>
+      <>
         <div className="app">
           <header className="side">
             <Link href="/" className="wordmark" onClick={() => open()}>Vesta</Link>
@@ -268,6 +280,6 @@ function Vesta() {
             {pastChats}
           </div>
         </dialog>
-      </SheetHost>
+      </>
   );
 }

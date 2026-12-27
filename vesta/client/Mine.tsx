@@ -1,3 +1,4 @@
+import { visitorScope } from "./workspace";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { BodyProfileInput } from "../shared/bodyProfile";
 import { SIZE } from "../shared/asked";
@@ -79,6 +80,7 @@ export function MineProvider({ children }: { children: ReactNode }) {
     }, (e) => {
       if (e instanceof store.StorageError) setProblem(e.message + " Your original items are still on the server.");
     });
+    if (visitorScope) return;
     move();
     addEventListener("online", move);
     return () => removeEventListener("online", move);
@@ -134,7 +136,7 @@ export function MineProvider({ children }: { children: ReactNode }) {
     forget: async () => {
       await store.empty();
       await store.put("notes", "moved", true);
-      await api("DELETE", "me").catch(() => {});
+      if (!visitorScope) await api("DELETE", "me").catch(() => {});
     },
   }), [ready, temporary, problem, chats, saved, pieces, fit]);
   return <Context.Provider value={mine}>{children}</Context.Provider>;

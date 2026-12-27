@@ -14,7 +14,7 @@ import { searchShops, ShopError } from "./shop";
 import { answer, withFitNote, type Past } from "./stylist";
 import { fromStore } from "./eyes";
 import { tryOn } from "./tryon";
-import { lock, OPEN_FILES, renew, sign, visitor } from "./visitor";
+import { issueVisit, lock, OPEN_FILES, renew, sign, visitor, visitingEnabled, type LocalVisitor } from "./visitor";
 import { isHate, NEAR_HATE } from "./words";
 
 const MAX_BODY = 6 * 1024 * 1024;
@@ -121,11 +121,13 @@ async function throttle(request: Request, env: Env, what: string, owner: string,
 
 async function chat(request: Request, env: Env, owner: string, ctx: ExecutionContext): Promise<Response> {
   const input = await body(request, chatSchema);
+  if (env.visitLimits && (!input.mine || input.chatId || input.wardrobeId || input.history)) throw new HttpError(400, "Send your question from this browser.");
   if (input.photoIntent && !input.photo) throw new HttpError(400, "Attach the selected photo again.");
   if (input.retryWithoutAI && (input.photo || input.wardrobeId)) throw new HttpError(400, "Send your photo again when you're ready.");
   await throttle(request, env, "chat", owner, "That's a lot of messages at once. Give me a minute.");
 
   let photo = input.photo ? readPhoto(input.photo) : undefined;
+  if (!input.retryWithoutAI) await countVisit(env);
   const { mine } = input;
   const [turns, profile, closet] = mine ? [null, mine.fit, mine.closet.map((p) => data.pieceToItem({ id: p.id.slice(4), name: p.name }))] : await Promise.all([
     input.chatId ? data.getChat(env.DB, owner, input.chatId) : null,
@@ -210,7 +212,8 @@ async function storefront(request: Request, env: Env, url: URL): Promise<Respons
   headers.set("cache-control", "no-store");
   headers.set("vary", "Cookie, Authorization");
   headers.set("content-security-policy", "default-src 'none'; img-src 'self' https: data:; script-src 'self'; style-src 'self'; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'");
-  return new Response(request.method === "HEAD" ? null : html, { headers });
+  const page = visitingEnabled(env) ? html.replace("<html ", "<html data-visitor-mode ") : html;
+  return new Response(request.method === "HEAD" ? null : page, { headers });
 }
 
 async function catalog(message: string, withSizes = false) {
@@ -237,6 +240,79 @@ async function storeSearch(request: Request, env: Env, url: URL): Promise<Respon
   const { message } = await body(request, z.strictObject({ message: z.string().trim().min(2).max(140) }), 1024);
   const items = (await catalog(message, true)).slice(0, 10);
   return Response.json({ items }, { headers: { "cache-control": "no-store" } });
+}
+
+const VISIT_PAGES = new Set(["/", "/fit", "/closet", "/saved"]);
+const VISIT_FILES = new Set(["/vendor/mediapipe/vision_wasm_internal.js", "/vendor/mediapipe/vision_wasm_internal.wasm",
+  "/models/pose_landmarker_full.task", "/sw.js"]);
+const VISIT_ACTIONS = new Set(["POST /api/chat", "POST /api/search", "POST /api/similar",
+  "POST /api/tryon", "POST /api/picks", "POST /api/name", "GET /api/ideas"]);
+
+function requireShopOrigin(request: Request, url: URL) {
+  const site = request.headers.get("sec-fetch-site");
+  if (request.headers.get("origin") !== url.origin || (site && site !== "same-origin")) throw new HttpError(403, "Open this from Vesta.");
+}
+
+async function visitEntry(request: Request, env: Env, url: URL, access: Response | "storefront" | LocalVisitor | undefined) {
+  const enabled = visitingEnabled(env);
+  let mode = !access ? "member" : isVisit(access) ? "visitor" : "shop";
+  let ticket;
+  if (url.search || request.headers.has("authorization")) throw new HttpError(400, "Use the shop to continue.");
+  if (request.method === "POST") {
+    if (!enabled) throw new HttpError(404, "Visitor access is closed.");
+    requireShopOrigin(request, url);
+    await body(request, z.strictObject({}), 64);
+    if (mode === "shop") {
+      if (!(await env.LIMITER!.limit({ key: "visit:at:" + await address(request, env) })).success) throw new HttpError(429, "Wait a minute and try again.");
+      ticket = await issueVisit(env, url);
+      mode = "visitor";
+    }
+  } else if (request.method !== "GET") throw new HttpError(405, "Use the shop to continue.");
+  return finish(Response.json({ enabled, mode }, { headers: { "cache-control": "private, no-store", vary: "Cookie" } }), ticket);
+}
+
+function isVisit(value: Response | "storefront" | LocalVisitor | undefined): value is LocalVisitor {
+  return typeof value === "object" && "scope" in value;
+}
+
+async function visitorPage(request: Request, env: Env, url: URL, visit: LocalVisitor) {
+  const path = url.pathname;
+  const page = VISIT_PAGES.has(path);
+  const file = VISIT_FILES.has(path) || /^\/assets\/[a-zA-Z0-9_-]+\.(?:js|css|woff2)$/.test(path);
+  if ((!page && !file) || !["GET", "HEAD"].includes(request.method)) throw new HttpError(401, "That needs private access.");
+  // Only the fixed app shell can be personalized. A static file miss must never return an unmarked app.
+  const asset = await env.ASSETS.fetch(new Request(url.origin + (page ? "/" : path), { redirect: "manual" }));
+  if (asset.status !== 200 || /^text\/html\b/i.test(asset.headers.get("content-type") || "") !== page) {
+    throw new HttpError(404, "This page is unavailable.");
+  }
+  if (file) return new Response(request.method === "HEAD" ? null : asset.body, asset);
+  const html = await asset.text();
+  if (!/<html[ >]/i.test(html) || html.includes("data-vesta-visitor")) throw new HttpError(503, "Reopen Vesta and try again.");
+  return new Response(request.method === "HEAD" ? null : html.replace(/<html\b/i, '<html data-vesta-visitor="' + visit.scope + '"'), {
+    headers: { "content-type": "text/html; charset=utf-8", "cache-control": "private, no-store", vary: "Cookie, Authorization" },
+  });
+}
+
+async function visitorAPI(request: Request, env: Env, url: URL, ctx: ExecutionContext, visit: LocalVisitor) {
+  if (request.headers.get("x-vesta-visitor") !== visit.scope) throw new HttpError(403, "Reopen Vesta in this browser.");
+  if (request.method !== "GET") requireShopOrigin(request, url);
+  // Older member installations migrate these records once. Visitors have no account to migrate.
+  if (request.method === "GET" && ["/api/chats", "/api/saved", "/api/closet", "/api/fit"].includes(url.pathname)) {
+    return Response.json(url.pathname === "/api/fit" ? null : [], { headers: { "cache-control": "no-store" } });
+  }
+  if (!VISIT_ACTIONS.has(request.method + " " + url.pathname)) throw new HttpError(403, "That needs private access.");
+  const network = await address(request, env);
+  const day = new Date().toISOString().slice(0, 10);
+  const token = async (name: string) => (await sign(env.SESSION_SECRET!, day + ":" + name)).slice(0, 32);
+  const limits = { day, device: "browser:" + await token("browser:" + visit.scope), network: "network:" + await token("network:" + network) };
+  return api(request, { ...env, visitLimits: limits }, ctx, url, "visit:" + visit.scope);
+}
+
+async function countVisit(env: Env) {
+  if (!env.visitLimits || !env.AI) return;
+  if (!await data.admitVisit(env.DB, new Date().toISOString().slice(0, 10), env.visitLimits)) {
+    throw new HttpError(429, "Today's visitor allowance is used up. You can still search stores directly.");
+  }
 }
 
 async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, owner: string): Promise<Response> {
@@ -271,7 +347,7 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, 
     case "POST similar": {
       const input = await body(request, z.object({ gid: z.string().startsWith("gid://shopify/").max(120), fit: bodyProfileInputSchema.nullable().optional() }));
       const { gid } = input;
-      const { fit, audience } = data.fitContext(input.fit === undefined ? await data.getFit(db, owner) : input.fit);
+      const { fit, audience } = data.fitContext(input.fit === undefined ? env.visitLimits ? null : await data.getFit(db, owner) : input.fit);
       const items = await searchShops({ likeId: gid, audience, limit: 20 });
       return Response.json(items.filter((i) => i.gid !== gid).slice(0, 10).map((i) => withFitNote(i, fit)));
     }
@@ -281,11 +357,13 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, 
         garments: z.array(z.object({ name: z.string().min(1).max(200), image: https.refine(fromStore, "must be a store photo") })).min(1).max(4),
       }));
       await throttle(request, env, "tryon", owner, "That's a lot at once. Give me a minute.");
+      const photo = readPhoto(input.photo);
+      await countVisit(env);
       // One address can't use up everybody's pictures for the day
       if ((await data.countToday(db, `pictures:${await address(request, env)}`)) > (Number(env.PICTURES_PER_ADDRESS) || 40)) {
         throw new HttpError(429, "That's all the pictures for today from here. Here's your look, laid out meanwhile.");
       }
-      return tryOn(env, readPhoto(input.photo), input.garments);
+      return tryOn(env, photo, input.garments);
     }
     case "GET fit": return Response.json(data.fitView(await data.getFit(db, owner)));
     case "PUT fit": {
@@ -305,7 +383,9 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, 
     case "POST name": {
       const { photo } = await body(request, z.object({ photo: z.string().max(MAX_BODY) }));
       await throttle(request, env, "closet", owner, "That's a lot at once. Give me a minute.");
-      return Response.json({ name: (await nameGarment(env, readPhoto(photo))) ?? "New piece" });
+      const garment = readPhoto(photo);
+      await countVisit(env);
+      return Response.json({ name: (await nameGarment(env, garment)) ?? "New piece" });
     }
     case "GET saved": return Response.json(await data.listSaved(db, owner));
     case "PUT saved": {
@@ -378,6 +458,12 @@ export default {
       const shop = url.pathname === "/shop" || url.pathname === "/shop/" || SHOP_ASSETS.has(url.pathname);
       if (shop && !url.searchParams.has("key") && !request.headers.has("authorization")) return finish(await storefront(request, env, url));
       const stop = await lock(request, env, url);
+      if (url.pathname === "/api/visitor") return await visitEntry(request, env, url, stop);
+      if (isVisit(stop)) {
+        if (url.pathname.startsWith("/api/")) return finish(await visitorAPI(request, env, url, ctx, stop));
+        return finish(await visitorPage(request, env, url, stop));
+      }
+      if (request.headers.has("x-vesta-visitor")) throw new HttpError(403, "Reopen Vesta in this browser.");
       if (stop === "storefront") return finish(await storefront(request, env, url));
       if (stop) return finish(stop);
       if (shop) return finish(await storefront(request, env, url));

@@ -1,3 +1,4 @@
+import { localKey } from "./workspace";
 /** The phone's own storage (IndexedDB). Everything a person has in Vesta lives here and nowhere else. */
 export type Shelf = "chats" | "saved" | "closet" | "notes";
 const SHELVES: Shelf[] = ["chats", "saved", "closet", "notes"];
@@ -5,9 +6,9 @@ const SHELVES: Shelf[] = ["chats", "saved", "closet", "notes"];
 /** A browser that allows no storage (some private windows) still works; it just forgets when the page closes. */
 const memory = new Map<Shelf, Map<string, unknown>>(SHELVES.map((s) => [s, new Map()]));
 
-const opened: Promise<IDBDatabase | null> = new Promise((done) => {
+export const opened: Promise<IDBDatabase | null> = new Promise((done) => {
   try {
-    const request = indexedDB.open("vesta", 1);
+    const request = indexedDB.open(localKey("vesta"), 1);
     request.onupgradeneeded = () => SHELVES.forEach((s) => request.result.createObjectStore(s));
     request.onsuccess = () => done(request.result);
     request.onerror = request.onblocked = () => done(null);

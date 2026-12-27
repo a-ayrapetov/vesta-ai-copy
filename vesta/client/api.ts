@@ -1,3 +1,4 @@
+import { visitorScope } from "./workspace";
 import type { ChatEvent, ChatRequest, Item, Turn } from "../shared/types";
 
 /** No connection, or one that never answers, as in a tunnel. Then the same thing can simply be sent again later. */
@@ -10,7 +11,7 @@ async function send(method: string, path: string, body?: unknown, accept = "appl
   let res: Response;
   const signal = AbortSignal.any ? AbortSignal.any([AbortSignal.timeout(patience), ...(stop ? [stop] : [])]) : stop;
   try {
-    res = await fetch(`/api/${path}`, { method, headers: { accept, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, signal });
+    res = await fetch(`/api/${path}`, { method, headers: { accept, ...(visitorScope ? { "x-vesta-visitor": visitorScope } : {}), ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, signal });
   } catch {
     throw new Offline();
   }

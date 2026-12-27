@@ -1,5 +1,6 @@
 """Open the built shop and private screens in one tab, with all network calls intercepted."""
 from pathlib import Path
+import os
 from urllib.parse import urlsplit
 from playwright.sync_api import expect, sync_playwright
 
@@ -53,6 +54,13 @@ def exercise(browser):
     context.route("**/*", respond)
     save = page.get_by_role("button", name="Save to outfit", exact=True)
 
+    fitting = page.get_by_role("button", name="Try it on", exact=True)
+    room = page.locator("dialog[open] .tryon")
+
+    def shot(name):
+        if folder := os.getenv("VESTA_FITTING_SHOTS"):
+            page.screenshot(path=Path(folder) / f"{browser.browser_type.name}-{name}.png")
+
     def search():
         page.goto(ORIGIN + "/shop")
         page.get_by_role("button", name="Black boots", exact=True).tap()
@@ -60,6 +68,31 @@ def exercise(browser):
         expect(save).to_be_visible(timeout=2400)
 
     try:
+        search()
+        expect(fitting).to_be_visible()
+        fitting.tap()
+        expect(page.locator("#access-note")).to_contain_text(ITEM["name"])
+        expect(page.locator("input[type=file]")).to_have_count(0)
+        shot("invite")
+        page.locator("#access button[aria-label=Close]").tap()
+        assert not page.evaluate("sessionStorage.getItem('vesta-selection')")
+        fitting.tap()
+        page.locator("#key").fill("fixture")
+        page.locator("#access .primary").tap()
+        expect(room).to_contain_text(ITEM["name"])
+        expect(room).to_contain_text("$89")
+        expect(room.get_by_role("link").first).to_have_attribute("href", ITEM["url"])
+        expect(room.get_by_text("Choose a photo of just you", exact=True)).to_be_visible()
+        assert not page.evaluate("sessionStorage.getItem('vesta-selection')")
+        assert not writes
+        shot("fitting")
+        page.locator("dialog[open] .sheet-close").tap()
+        expect(page.locator(".welcome")).to_be_visible()
+        shot("member")
+        page.goto(ORIGIN + "/saved")
+        expect(page.locator(".wall .card")).to_have_count(0)
+        expect(room).to_have_count(0)
+        signed = False
         search()
         save.tap()
         expect(page.locator("#access")).to_be_visible()
@@ -100,6 +133,16 @@ def exercise(browser):
         expect(page.locator("#products")).to_contain_text("$149")
         expect(page.locator("#products")).to_contain_text("Store 9")
         expect(page.locator("#products article a").first).to_have_attribute("href", item["sizeOffers"][1]["url"])
+        fitting.tap()
+        expect(room).to_contain_text("Tall ankle boots")
+        expect(room).to_contain_text("$149")
+        expect(room.get_by_role("link").first).to_have_attribute("href", item["sizeOffers"][1]["url"])
+        assert not writes
+        page.reload()
+        expect(page.locator("textarea")).to_be_visible()
+        expect(room).to_have_count(0)
+        search()
+        page.locator("#size").select_option("9")
         save.tap()
         expect(page.locator(".wall .card")).to_have_count(2)
         chosen = page.locator(".wall .card").filter(has_text="Tall ankle boots")
