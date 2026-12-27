@@ -1,3 +1,4 @@
+import { fileURLToPath } from "node:url";
 /**
  * Runs the real server against a real local database. Only what is outside is replaced:
  * the store search (answers recorded from the real one) and the AI models (scripted per test).
@@ -16,7 +17,7 @@ const read = (file: string) => JSON.parse(readFileSync(new URL(file, import.meta
 export const RECORDED = { jackets: read("./shop-search-reply.json"), martens: read("./shop-search-martens.json") };
 
 const realFetch = globalThis.fetch;
-const proxy = await getPlatformProxy<Env>({ configPath: new URL("./wrangler.test.jsonc", import.meta.url).pathname, persist: false });
+const proxy = await getPlatformProxy<Env>({ configPath: fileURLToPath(new URL("./wrangler.test.jsonc", import.meta.url)), persist: false });
 for (const sql of readFileSync(new URL("../migrations/0001_start.sql", import.meta.url), "utf8").replace(/^--.*$/gm, "").split(";")) if (sql.trim()) await proxy.env.DB.prepare(sql).run();
 export const stopServer = () => proxy.dispose();
 

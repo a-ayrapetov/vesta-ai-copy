@@ -1,6 +1,7 @@
 // The built screens (npm run build) with a stand-in API, so the clumsy user costs nothing: node test/phone/fake.mjs
+import {fileURLToPath} from "node:url";
 import { createServer } from "node:http"; import { readFileSync, existsSync, statSync } from "node:fs";
-const D=new URL("../../dist",import.meta.url).pathname; const T={js:"text/javascript",css:"text/css",html:"text/html",svg:"image/svg+xml",png:"image/png",woff2:"font/woff2",webmanifest:"application/manifest+json",wasm:"application/wasm"};
+const D=fileURLToPath(new URL("../../dist",import.meta.url)); const T={js:"text/javascript",css:"text/css",html:"text/html",svg:"image/svg+xml",png:"image/png",woff2:"font/woff2",webmanifest:"application/manifest+json",wasm:"application/wasm"};
 const P="https://cdn.shopify.com/s/files/1/0790/5925/5552/files/Sc846aa92c07f443894e113d847acecefI.webp";
 const it=(n)=>({id:`shop-${n}`,gid:`gid://shopify/p/${n}`,name:`Item ${n}`,image:P,images:[P],url:"https://example.com/x",store:"Store",priceCents:1999,sizes:["10","11"],about:"Nice."});
 let n=0, kept=false, down=false; const log=[];
