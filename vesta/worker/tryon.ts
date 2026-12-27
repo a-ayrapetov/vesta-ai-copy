@@ -175,7 +175,6 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   // With only a bag, shoes or a scarf to add, the clothes are meant to stay. "The Lynn" could be anything, so it counts as clothes
   const dressing = visible.some((g) => !["shoes", "bag", "accessory"].includes(detectAnchorCategory(g.name)) && !shoes.has(g) && !hats.has(g) && !WORN_WITH.test(g.name));
   let why = "I couldn't get a picture that really looks like you this time. Try again, or use another photo.";
-  let best: { bytes: Uint8Array<ArrayBuffer>; slim: number } | undefined;
   let tries = 0, made = 0;
   while (tries++ < 3 && made < 2) {
     const model = MODELS[Math.min(tries - 1, MODELS.length - 1)];
@@ -232,8 +231,10 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         }
         continue;
       }
-      if (!best || seen.slim < best.slim) best = { bytes, slim: seen.slim };
-      if (seen.slim <= 0.35) break;
+      if (seen.slim <= 0.35) {
+        return new Response(bytes, { headers: { "content-type": contentType, "cache-control": "no-store", ...(note ? { "x-vesta-note": note } : {}) } });
+      }
+      why = "I couldn't keep your proportions in the picture. Here's the look laid out instead.";
       prompt += " Important: keep the full width of the waist, belly, hips, arms and thighs of image 0. The clothes are cut in exactly that size; a slimmer body is wrong.";
     } catch (error) {
       if (error instanceof HttpError) {
@@ -250,6 +251,5 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       why = "I couldn't make a good picture with these pieces. Try other ones.";
     }
   }
-  if (!best) throw new HttpError(503, why);
-  return new Response(best.bytes, { headers: { "content-type": best.bytes[0] === 0x89 ? "image/png" : "image/jpeg", "cache-control": "no-store", ...(note ? { "x-vesta-note": note } : {}) } });
+  throw new HttpError(503, why);
 }

@@ -10,21 +10,27 @@ import type { Env } from "./env";
 const MODEL = "@cf/cloudflare/clef-2";
 const MICRODOLLARS_PER_TOKEN = 0.24;
 export const MAX_PHOTOS = 32;
+const MAX_QUESTIONS = 64;
+const MAX_IMAGE_BYTES = 16 * 1024 * 1024;
+const MAX_TOKENS = 65_536;
 const PHOTO_WIDTH = 256; // smaller photos are scaled up by the model, larger ones only cost more
 const PHOTO_BYTES = 3_000_000;
+const DOWNLOADS = 6;
 const FETCH_MS = 2_500;
 const LOOK_MS = 6_000;
 
 export interface Look { image: string; shows: string }
 
-const toBase64 = (buffer: ArrayBuffer) => {
+const toBase64 = (chunks: Uint8Array[]) => {
   let out = "";
-  const bytes = new Uint8Array(buffer);
-  for (let i = 0; i < bytes.length; i += 0x8000) out += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  for (const bytes of chunks) {
+    for (let i = 0; i < bytes.length; i += 0x8000) out += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  }
   return btoa(out);
 };
 
 export interface Picture { content_type: string; base64: string }
+const imageBytes = ({ base64 }: Picture) => Math.floor(base64.length * 3 / 4) - (base64.endsWith("==") ? 2 : base64.endsWith("=") ? 1 : 0);
 export const fromStore = (address: string) => URL.canParse(address) && new URL(address).protocol === "https:" && new URL(address).hostname === "cdn.shopify.com";
 
 /** A product photo as a JPEG or PNG of that width. The server fetches from the stores' photo host and nowhere else. */
@@ -36,9 +42,26 @@ export async function loadPhoto(address: string, width: number, height?: number)
     if (height) url.searchParams.set("height", String(height));
     const res = await fetch(url.href, { headers: { accept: "image/jpeg,image/png" }, signal: AbortSignal.timeout(FETCH_MS) });
     const type = (res.headers.get("content-type") || "").split(";")[0];
-    if (!res.ok || !/^image\/(jpeg|png|webp)$/.test(type)) return null;
-    const bytes = await res.arrayBuffer();
-    return bytes.byteLength > PHOTO_BYTES ? null : { content_type: type, base64: toBase64(bytes) };
+    if (!res.ok || !/^image\/(jpeg|png|webp)$/.test(type) || Number(res.headers.get("content-length")) > PHOTO_BYTES) {
+      await res.body?.cancel();
+      return null;
+    }
+    if (!res.body) return null;
+    // Do not buffer the rest of a large response just to discover it is too big.
+    const reader = res.body.getReader();
+    const chunks: Uint8Array[] = [];
+    let size = 0;
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > PHOTO_BYTES) {
+        await reader.cancel();
+        return null;
+      }
+      chunks.push(value);
+    }
+    return size ? { content_type: type, base64: toBase64(chunks) } : null;
   } catch {
     return null;
   }
@@ -49,19 +72,29 @@ async function judge(env: Env, state: string, images: Picture[], questions: Reco
   const started = Date.now();
   try {
     // Past the day's limit nobody looks; every caller treats that as "could not look"
-    if (!env.AI) return null;
+    if (!env.AI || images.length > MAX_PHOTOS || Object.keys(questions).length > MAX_QUESTIONS ||
+        images.reduce((sum, p) => sum + imageBytes(p), 0) > MAX_IMAGE_BYTES) return null;
     // clef-2 counts both the images and questions inside its 65,536-token input window.
-    const settle = await reserveAI(env.DB, Number(env.AI_DOLLARS_PER_DAY), Math.ceil(65_536 * MICRODOLLARS_PER_TOKEN));
+    const settle = await reserveAI(env.DB, Number(env.AI_DOLLARS_PER_DAY), Math.ceil(MAX_TOKENS * MICRODOLLARS_PER_TOKEN));
     if (!settle) return null;
     const result: any = await Promise.race([
       env.AI!.run(MODEL as any, { model: "clef-2", state, images, questions: Object.fromEntries(Object.entries(questions).map(([id, instructions]) => [id, { type: "noul", instructions }])) } as any),
       new Promise((_, no) => setTimeout(() => no(new Error("too slow")), LOOK_MS)),
     ]);
     const tokens = result?.usage?.input_tokens;
-    if (Number.isSafeInteger(tokens) && tokens >= 0) await settle(Math.ceil(tokens * MICRODOLLARS_PER_TOKEN));
+    if (Number.isSafeInteger(tokens) && tokens > 0 && tokens <= MAX_TOKENS) {
+      // A failed refund leaves the full reservation. Do not discard an answer we already paid for.
+      await settle(Math.ceil(tokens * MICRODOLLARS_PER_TOKEN)).catch(() => console.error("Clef budget settlement failed"));
+    }
     console.log(JSON.stringify({ ai: MODEL, photos: images.length, ms: Date.now() - started }));
-    const answers = Object.entries<any>(result?.answers ?? {}).filter(([, a]) => typeof a?.noul === "number");
-    return Object.fromEntries(answers.map(([id, a]) => [id, a.noul]));
+    // A missing or malformed score cannot establish that a photo is safe to send or show.
+    const answers: Record<string, number> = {};
+    for (const id of Object.keys(questions)) {
+      const score = result?.answers?.[id]?.noul;
+      if (!Number.isFinite(score) || score < 0 || score > 1) return null;
+      answers[id] = score;
+    }
+    return answers;
   } catch (error) {
     console.error(`${MODEL} failed after ${Date.now() - started} ms: ${error instanceof Error ? error.message.slice(0, 300) : "unknown"}`);
     return null;
@@ -77,28 +110,46 @@ export interface Seen { match?: number; worn: boolean; hate?: boolean }
  * And is there a person in it at all? The planner overlooked that for 2 of 14 people.
  */
 export async function look(env: Env, looks: Look[], shopper?: Picture, nearHate = false): Promise<{ products: Seen[]; person: boolean }> {
-  const each = MAX_PHOTOS - (shopper ? 1 : 0);
-  if (looks.length > each) {
-    // More than the model takes at once: two goes side by side, each with its own numbering
-    const [a, b] = await Promise.all([look(env, looks.slice(0, each), shopper, nearHate), look(env, looks.slice(each, 2 * each), shopper, nearHate)]);
-    return { products: [...a.products, ...b.products], person: a.person || b.person };
-  }
   const blind = { products: looks.map((): Seen => ({ worn: false })), person: false };
   if (!env.AI || looks.length === 0 || (await spentToday(env.DB)) >= (Number(env.AI_DOLLARS_PER_DAY) || 0)) return blind;
-  const loaded = await Promise.all(looks.slice(0, MAX_PHOTOS - (shopper ? 1 : 0)).map((l) => loadPhoto(l.image, PHOTO_WIDTH)));
-  const seen = loaded.flatMap((photo, at) => (photo ? [{ photo, at }] : []));
-  if (seen.length === 0) return blind;
-  const last = seen.length + 1;
-  const answers = await judge(env, `Product photos from online clothing stores, numbered in order from image 1.${shopper ? ` Image ${last} is a photo of the shopper.` : ""}`,
-    [...seen.map((s) => s.photo), ...(shopper ? [shopper] : [])],
-    Object.fromEntries([...(shopper ? [["person", `Look only at image ${last}. Is it a photo of a person, with at least the upper body visible?`]] : []), ...seen.flatMap((s, i) => [
-      [`i${i + 1}`, `Look only at image ${i + 1}. Is the item for sale ${looks[s.at].shows}?`],
-      ...(nearHate ? [[`h${i + 1}`, `Look only at image ${i + 1}. Is there a swastika, SS runes, a Nazi eagle, a skull of the SS or another hate symbol in it?`]] : []),
-      ...(shopper ? [[`w${i + 1}`, `Is the item for sale in image ${i + 1} the very same garment that the person in image ${last} is wearing: same color, same cut, same details?`]] : []),
-    ])]));
-  const products = [...blind.products];
-  seen.forEach((s, i) => (products[s.at] = { match: answers?.[`i${i + 1}`], worn: (answers?.[`w${i + 1}`] ?? 0) >= 0.85, ...(nearHate ? { hate: (answers?.[`h${i + 1}`] ?? 1) >= 0.4 } : {}) }));
-  return { products, person: (answers?.person ?? 0) >= 0.5 };
+  // Every batch repeats the shopper image and one person question. Products can need up to three questions each.
+  const extra = shopper ? 1 : 0;
+  const each = Math.min(MAX_PHOTOS - extra, Math.floor((MAX_QUESTIONS - extra) / (1 + extra + Number(nearHate))));
+  const available = MAX_IMAGE_BYTES - (shopper ? imageBytes(shopper) : 0);
+  const products = blind.products;
+  const seen: { photo: Picture; at: number }[] = [];
+  let bytes = 0, person = false;
+  const scoreBatch = async () => {
+    const last = seen.length + 1;
+    const answers = await judge(env, `Product photos from online clothing stores, numbered in order from image 1.${shopper ? ` Image ${last} is a photo of the shopper.` : ""}`,
+      [...seen.map((s) => s.photo), ...(shopper ? [shopper] : [])],
+      Object.fromEntries([...(shopper ? [["person", `Look only at image ${last}. Is it a photo of a person, with at least the upper body visible?`]] : []), ...seen.flatMap((s, i) => [
+        [`i${i + 1}`, `Look only at image ${i + 1}. Is the item for sale ${looks[s.at].shows}?`],
+        ...(nearHate ? [[`h${i + 1}`, `Look only at image ${i + 1}. Is there a swastika, SS runes, a Nazi eagle, a skull of the SS or another hate symbol in it?`]] : []),
+        ...(shopper ? [[`w${i + 1}`, `Is the item for sale in image ${i + 1} the very same garment that the person in image ${last} is wearing: same color, same cut, same details?`]] : []),
+      ])]));
+    seen.forEach((s, i) => (products[s.at] = { match: answers?.[`i${i + 1}`], worn: (answers?.[`w${i + 1}`] ?? 0) >= 0.85, ...(nearHate ? { hate: (answers?.[`h${i + 1}`] ?? 1) >= 0.4 } : {}) }));
+    person ||= (answers?.person ?? 0) >= 0.5;
+    seen.length = 0;
+    bytes = 0;
+  };
+  // Keep one batch and a small window of downloads. Consume in request order even if a later photo arrives first.
+  const loading: Promise<Picture | null>[] = [];
+  for (let at = 0; at < looks.length; at++) {
+    while (loading.length < DOWNLOADS && at + loading.length < looks.length) {
+      loading.push(loadPhoto(looks[at + loading.length].image, PHOTO_WIDTH));
+    }
+    const photo = await loading.shift()!;
+    if (!photo) continue;
+    const size = imageBytes(photo);
+    if (size > available) continue;
+    if (bytes + size > available) await scoreBatch();
+    seen.push({ photo, at });
+    bytes += size;
+    if (seen.length === each) await scoreBatch();
+  }
+  if (seen.length) await scoreBatch();
+  return { products, person };
 }
 
 const ABOUT_THEM = {
@@ -115,9 +166,9 @@ export const isGrown = (a: { adult: number; minor: number }) => a.adult >= 0.9 &
  */
 export async function mayRead(env: Env, photo: Picture): Promise<{ allowed: boolean; undressed: boolean; person: boolean; legs: boolean; face: boolean } | null> {
   const a = await judge(env, "Image 1 is a photo a shopper uploaded.", [photo], { ...ABOUT_THEM, person: "Look only at image 1. Is there a person in it: a face, or a body wearing the clothes?", legs: "Look only at image 1. Are the person's legs visible, at least down to the knees?", face: "Look only at image 1. Can the person's face be seen?" });
-  if (!a || a.adult === undefined || a.minor === undefined || a.undressed === undefined || a.person === undefined) return null;
+  if (!a) return null;
   const person = a.person >= 0.5, undressed = person && a.undressed >= 0.5;
-  return { person, undressed, legs: (a.legs ?? 1) >= 0.5, face: (a.face ?? 1) >= 0.3, allowed: !undressed || isGrown({ adult: a.adult, minor: a.minor }) };
+  return { person, undressed, legs: a.legs >= 0.5, face: a.face >= 0.3, allowed: !undressed || isGrown({ adult: a.adult, minor: a.minor }) };
 }
 
 /** Checks a photo and garments before anyone is dressed. Null when the check could not run: then nobody is. */
@@ -129,8 +180,13 @@ export async function inspect(env: Env, person: Picture, garments: Picture[]): P
     // Titles don't always say so: "Air Force 1 Low Red", "The Cattleman"
     ...Object.fromEntries(garments.flatMap((_, i) => [[`shoes${i + 2}`, `Look only at image ${i + 2}. Is the item for sale a pair of shoes, boots or sandals?`], [`hat${i + 2}`, `Look only at image ${i + 2}. Is the item for sale a hat, a cap or something else worn on the head?`]])),
   });
-  const bare = garments.map((_, i) => a?.[`bare${i + 2}`]);
-  return a && a.person !== undefined && a.adult !== undefined && a.minor !== undefined && bare.every((p) => p !== undefined) ? { person: a.person, adult: a.adult, minor: a.minor, undressed: a.undressed ?? 0, bare: bare as number[], shoes: garments.map((_, i) => (a[`shoes${i + 2}`] ?? 0) >= 0.7), hat: garments.map((_, i) => (a[`hat${i + 2}`] ?? 0) >= 0.7) } : null;
+  if (!a) return null;
+  return {
+    person: a.person, adult: a.adult, minor: a.minor, undressed: a.undressed,
+    bare: garments.map((_, i) => a[`bare${i + 2}`]),
+    shoes: garments.map((_, i) => a[`shoes${i + 2}`] >= 0.7),
+    hat: garments.map((_, i) => a[`hat${i + 2}`] >= 0.7),
+  };
 }
 
 /** Compares the shopper's photo with the finished picture. Under a hat only the face can tell. Null when the check could not run. */
@@ -143,5 +199,5 @@ export async function compare(env: Env, before: Picture, after: Picture, hat = f
     changed: "Is the person in image 2 wearing different clothes than in image 1?",
     bare: "Look only at image 2. Is the person in underwear or swimwear, or without a shirt, or naked?",
   });
-  return a && a.same !== undefined && a.hair !== undefined && a.slim !== undefined ? { same: hat ? a.face ?? a.same : a.same, hair: hat ? 1 : a.hair, slim: a.slim, changed: a.changed ?? 1, bare: a.bare ?? 1 } : null;
+  return a ? { same: hat ? a.face : a.same, hair: hat ? 1 : a.hair, slim: a.slim, changed: a.changed, bare: a.bare } : null;
 }
