@@ -474,9 +474,10 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         why = "I couldn't check the finished preview. Please try again in a minute.";
         break;
       }
-      if (pair && (pair.rest < 0.9 || pair.changes.length || emptyInventory(pair.original) !== emptyInventory(pair.preview))) {
+      const inventoryMismatch = pair && emptyInventory(pair.original) !== emptyInventory(pair.preview);
+      if (pair && (pair.rest < 0.9 || pair.changes.length || inventoryMismatch)) {
         why = "I couldn't keep your shoes and accessories consistent in this preview. Your selected piece is below.";
-        if (made === 1 && pair.proportions === "same" && pair.slim <= 0.35) {
+        if (made === 1 && (pair.changes.length || inventoryMismatch) && pair.proportions === "same" && pair.slim <= 0.35) {
           // The selected outfit and identity already passed. Correct the named discrepancy
           // in memory, then check the new result against the original shopper and listing.
           pictures = [within(open(bytes), SMALL), within(person, SMALL), within(person, SMALL, head)];
