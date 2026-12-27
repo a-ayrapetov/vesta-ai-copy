@@ -29,26 +29,50 @@ const MODELS: Record<string, { in: number; out: number; sees: boolean; options?:
 };
 
 const TIMEOUT_MS = 25_000;
+class ModelTimeout extends Error {}
+const CONTEXT_TOKENS = 1_048_576;
+
+// The Workers AI binding prefixes the message with the provider code. Only 3036
+// exhausts the shared allowance. An HTTP 429 can also mean a single busy model.
+function outOfQuota(error: unknown): boolean {
+  if (!error || typeof error !== "object") return false;
+  const { internalCode, code, message } = error as { internalCode?: unknown; code?: unknown; message?: unknown };
+  return internalCode === 3036 || internalCode === "3036" || code === 3036 || code === "3036"
+    || (typeof message === "string" && /^3036:/.test(message));
+}
 
 export async function ask<T>(env: Env, q: Question<T>): Promise<T | null> {
   if (!env.AI) return null;
   const limit = Number(env.AI_DOLLARS_PER_DAY) || 0;
+  const deadline = Date.now() + TIMEOUT_MS;
   for (const id of (env.AI_MODELS || "").split(",").map((m) => m.trim()).filter(Boolean)) {
     const model = MODELS[id];
     if (!model || (q.photo && !model.sees)) continue;
     // All four models accept up to 1,048,576 tokens including photos. Tokenization is only known afterwards.
-    const maximum = Math.ceil(1_048_576 * model.in + q.maxTokens * model.out);
+    const maximum = Math.ceil(CONTEXT_TOKENS * model.in + q.maxTokens * model.out);
     const started = Date.now();
+    if (started >= deadline) return null;
     try {
       const settle = await reserveAI(env.DB, limit, maximum);
       if (!settle) continue;
-      const { raw, cost } = await run(env, id, model, q);
-      if (cost !== null) await settle(cost);
-      const dollars = (cost ?? maximum) / 1e6;
+      const { raw, cost } = await run(env, id, model, q, deadline - started);
+      let held = maximum;
+      if (cost !== null) {
+        try {
+          await settle(cost);
+          held = cost;
+        } catch {
+          // A failed refund may already have reached D1. Never retry it or buy a second answer.
+          console.error(`${id} could not confirm the AI refund`);
+        }
+      }
+      const dollars = held / 1e6;
       const answer = raw === null ? null : q.parse(raw);
       console.log(JSON.stringify({ ai: id, ms: Date.now() - started, dollars, ok: answer !== null }));
       if (answer !== null) return answer;
     } catch (error) {
+      // A local timeout does not cancel the provider's work. Leave its hold and use the rules.
+      if (error instanceof ModelTimeout || outOfQuota(error)) return null;
       // The message only: the question can hold the shopper's photo
       console.error(`${id} failed after ${Date.now() - started} ms: ${error instanceof Error ? error.message.slice(0, 300) : "unknown"}`);
     }
@@ -56,7 +80,7 @@ export async function ask<T>(env: Env, q: Question<T>): Promise<T | null> {
   return null;
 }
 
-async function run<T>(env: Env, id: string, model: (typeof MODELS)[string], q: Question<T>): Promise<{ raw: unknown; cost: number | null }> {
+async function run<T>(env: Env, id: string, model: (typeof MODELS)[string], q: Question<T>, timeout: number): Promise<{ raw: unknown; cost: number | null }> {
   const system = `${q.system}\n\nAnswer with one JSON object that matches this JSON Schema, and nothing else:\n${JSON.stringify(q.schema)}`;
   const input = {
     messages: [
@@ -74,11 +98,18 @@ async function run<T>(env: Env, id: string, model: (typeof MODELS)[string], q: Q
   };
   const result: any = await Promise.race([
     env.AI!.run(id as any, input as any),
-    new Promise((_, no) => setTimeout(() => no(new Error("too slow")), TIMEOUT_MS)),
+    new Promise((_, no) => setTimeout(() => no(new ModelTimeout()), timeout)),
   ]);
   const content = result?.choices?.[0]?.message?.content ?? result?.response ?? "";
-  const { prompt_tokens: inputCount, completion_tokens: outputCount } = result?.usage ?? {};
-  const cost = Number.isSafeInteger(inputCount) && inputCount >= 0 && Number.isSafeInteger(outputCount) && outputCount >= 0
+  const { prompt_tokens: inputCount, completion_tokens: outputCount, total_tokens: total, prompt_tokens_details } = result?.usage ?? {};
+  const cached = prompt_tokens_details?.cached_tokens;
+  // Keep the full hold for impossible usage. Bill valid cache hits at the ordinary
+  // input rate so the guard never depends on receiving a cache discount.
+  const cost = Number.isSafeInteger(inputCount) && inputCount > 0
+    && Number.isSafeInteger(outputCount) && outputCount > 0 && outputCount <= q.maxTokens
+    && inputCount + outputCount <= CONTEXT_TOKENS
+    && (total === undefined || total === inputCount + outputCount)
+    && (cached === undefined || (Number.isSafeInteger(cached) && cached >= 0 && cached <= inputCount))
     ? Math.ceil(inputCount * model.in + outputCount * model.out) : null;
   return { raw: typeof content === "object" ? content : readJson(String(content)), cost };
 }
