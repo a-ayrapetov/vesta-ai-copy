@@ -34,12 +34,12 @@
     <div class="hero">
       <section class="intro" aria-label="Find fashion">
         <div class="welcome">
-          <p class="eyebrow"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 1C11 9 9 11 1 12c8 1 10 3 11 11 1-8 3-10 11-11C15 11 13 9 12 1Z"/></svg>Your AI stylist</p>
+          <p class="eyebrow">Personal styling</p>
           <h1>What should <em>I wear?</em></h1>
-          <p class="sub">Start with a photo of yourself or an outfit you love.<span id="invite-note" hidden> Fittings are by invitation.</span></p>
+          <p class="sub">Start with your photo or a look you love.<span id="invite-note" hidden> Fittings are by invitation.</span></p>
         </div>
         <button id="photo-start" aria-haspopup="dialog">
-          <svg class="camera" viewBox="0 0 26 24" aria-hidden="true"><path d="M15 5H9L7 8H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-7"/><circle cx="12" cy="13.5" r="4"/><path d="M21 1c-.5 3-1 3.5-4 4 3 .5 3.5 1 4 4 .5-3 1-3.5 4-4-3-.5-3.5-1-4-4Z"/></svg>
+          <svg class="camera" viewBox="0 0 24 24" aria-hidden="true"><path d="M3.5 7H7l1.6-2.6h6.8L17 7h3.5A1.5 1.5 0 0 1 22 8.5v10a1.5 1.5 0 0 1-1.5 1.5h-17A1.5 1.5 0 0 1 2 18.5v-10A1.5 1.5 0 0 1 3.5 7Z"/><circle cx="12" cy="13" r="4"/><path d="M19 10h-.2"/></svg>
           Find my look
           <svg class="next" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12h19m-7-7 7 7-7 7"/></svg>
         </button>
@@ -48,14 +48,36 @@
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
           <input id="query" type="search" aria-label="Search stores" autocomplete="off" placeholder="Linen pants, size 8" maxlength="140" enterkeyhint="search" required>
           <button class="primary" aria-label="Search stores" type="submit">
-            <span>Search</span>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
           </button>
         </form>
         <div class="ideas" aria-label="Try a search">
-          <button data-query="Black boots under $200">Black boots under $200</button>
-          <button data-query="Linen shirts">Linen shirts</button>
-          <button data-query="Silk dresses">Silk dresses</button>
+          <button data-query="Black boots under $200">
+            <svg aria-hidden="true" viewBox="0 0 52 48">
+              <path fill="#65564c" d="m26 4 11 2-3 22 5 4 9 4v2c-5 2-14 1-19-2l-2 3h-4l1-11Z"/>
+              <path fill="#352f30" d="M11 7c4 1 11 1 15 0l-4 24q1 4 13 8c2 1 2 3-1 4-7 1-14-1-19-5l-1 5H9l1-11Z"/>
+              <path stroke="#ae9281" d="m14 10-1 21 3 1m8-21-2.5 13m7-17-1 18M11 35q11 8 21 6"/>
+            </svg>
+            <span>Black boots <small>under $200</small></span>
+          </button>
+          <button data-query="Linen shirts">
+            <svg aria-hidden="true" viewBox="0 0 52 48">
+              <path fill="#fffaf2" d="m6 34 4-22 10-5V4l12 1 1 3 9 4 4 23-6 2-3-15 1 19q-13 5-24 0l1-20-3 15Z"/>
+              <path fill="#e1d1bc" d="m20 5 6 10 6-10-6 1Zm-1 2 1 9 4-3Zm14 1-1 8-5-3Z"/>
+              <path d="m10 12 5 5m26-5-4 6m-11-3v28m-5-28v27M6 31l6 1m28 1 5-2M29 18h6v6l-3 1-3-1Z" stroke="#ab9480"/>
+              <path stroke-width="2" d="M23.5 19v.2m0 6v.2m0 6v.2m0 6v.2"/>
+            </svg>
+            <span>Linen shirts</span>
+          </button>
+          <button data-query="Silk dresses">
+            <svg aria-hidden="true" viewBox="0 0 52 48">
+              <path d="m18 12 1-9m15 9-1-9"/>
+              <path fill="#872c46" stroke="#602238" d="M18 10q3-1 8 4 5-5 8-4c1 4-4 6-3 11 3 4 5 13 12 18-9 5-22 8-34 2 6-6 7-13 12-20 1-6-4-7-3-11Z"/>
+              <path stroke="#c87884" d="M20 12q4 5 3 10l-6 15m10-12-1 16m4-16 5 15"/>
+              <path d="M21 21q5 1 10 0" stroke="#522133"/>
+            </svg>
+            <span>Silk dresses</span>
+          </button>
         </div>
         <noscript>Turn on JavaScript to search stores.</noscript>
       </section>

@@ -15,6 +15,7 @@ const unpacked = ({ photo }: Piece) => new Blob([photo.bytes], { type: photo.typ
 interface SavedItem { item: Item; at: number }
 
 interface Mine {
+  dismissDeleted: (chatId: string, pieceId?: string) => void;
   ready: boolean;
   temporary: boolean;
   chats: Chat[]; turnsOf: (id?: string) => Turn[]; addTurn: (id: string, title: string, turn: Turn, questionId: string) => Promise<boolean>; dropChat: (id: string) => void;
@@ -101,6 +102,10 @@ export function MineProvider({ children }: { children: ReactNode }) {
 
   const mine = useMemo<Mine>(() => ({
     ready, temporary, problem, fit,
+    dismissDeleted: (id, pieceId) => {
+      if (pieceId) setPieces(old => old.filter(p => p.id !== pieceId));
+      else setChats(shelf.current.filter(c => c.id !== id));
+    },
     chats,
     turnsOf: (id) => shelf.current.find((c) => c.id === id)?.turns ?? [],
     addTurn: async (id, title, turn, questionId) => {
@@ -109,6 +114,7 @@ export function MineProvider({ children }: { children: ReactNode }) {
       const next = newest([chat, ...shelf.current.filter((c) => c.id !== id)]);
       shelf.current = next.slice(0, MAX_CHATS);
       const saved = await keep(Promise.all([store.saveAnswer(chat, questionId), ...next.slice(MAX_CHATS).map((c) => store.drop("chats", c.id))]));
+      if (saved && !saved[0]) throw new store.RemovedSource();
       // A different answer or a deletion may have changed the shelf during the write.
       if (!store.forgotten) showChats(shelf.current);
       return Boolean(saved);
@@ -147,7 +153,7 @@ export function MineProvider({ children }: { children: ReactNode }) {
       return stored === true;
     },
     dropPiece: id => keep((async () => {
-      await store.drop("closet", id);
+      await store.removePiece(id);
       setPieces(old => old.filter(p => p.id !== id));
     })()),
     pieceFile: (id) => { const p = pieces.find((x) => x.id === id); return p && unpacked(p); },

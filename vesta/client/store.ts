@@ -84,26 +84,124 @@ export const saveAnswer = <T extends { id: string }>(chat: T, questionId: string
   updateChat(chat.id, chat, questionId);
 export const removeChat = (id: string) => updateChat(id);
 
+// Only the random local id is retained. Forget clears these along with the rest
+// of this workspace. A suspended tab may resume long after a deletion.
+const deletedKey = (id: string) => "deleted-chat:" + id;
+export class RemovedSource extends StorageError {
+  constructor(readonly pieceId?: string) {
+    super(pieceId ? "This piece was removed." : "This chat was deleted.");
+  }
+}
+type Entry = { id: string; chatId: string; pieceId?: string };
+type Notes = Pick<IDBObjectStore, "put" | "delete"> | Map<string, unknown>;
+
+function writeQueue(notes: Notes, entries: Entry[]) {
+  if (!entries.length) notes.delete("outbox");
+  else if ("put" in notes) notes.put(entries, "outbox");
+  else notes.set("outbox", entries);
+}
+
+/** Replace only entries edited by this tab. Check deletion in the transaction
+ * that would store a photo, even when restoring an old startup snapshot. */
+export async function updateOutbox(changed: string[], next: Entry[]) {
+  const ids = new Set([...changed, ...next.map(q => q.id)]);
+  const merge = (notes: Notes, current: Entry[] = [], deleted: Set<IDBValidKey>, pieces: Set<IDBValidKey>) => {
+    const kept = next.filter(q => !deleted.has(deletedKey(q.chatId)) && (!q.pieceId || pieces.has(q.pieceId)));
+    // Map.set preserves an existing question's original queue position.
+    const merged = new Map(current.map(q => [q.id, q]));
+    for (const entry of kept) {
+      ids.delete(entry.id);
+      merged.set(entry.id, entry);
+    }
+    for (const id of ids) merged.delete(id);
+    writeQueue(notes, [...merged.values()]);
+  };
+  await run("notes", "readwrite", notes => {
+    const deleted = notes.getAllKeys(IDBKeyRange.bound("deleted-chat:", "deleted-chat:\uffff"));
+    const pieces = notes.transaction.objectStore("closet").getAllKeys();
+    const read = notes.get("outbox");
+    read.onsuccess = () => merge(notes, read.result, new Set(deleted.result), new Set(pieces.result));
+    return read;
+  }, notes => merge(notes, notes.get("outbox") as Entry[], new Set(notes.keys()), new Set(memory.get("closet")!.keys())),
+  "relaxed", ["notes", "closet"]);
+}
+
+export async function removePiece(id: string) {
+  const prune = (notes: Notes, current?: Entry[]) => {
+    if (current?.some(q => q.pieceId === id)) writeQueue(notes, current.filter(q => q.pieceId !== id));
+  };
+  await run("closet", "readwrite", pieces => {
+    const notes = pieces.transaction.objectStore("notes");
+    const read = notes.get("outbox");
+    read.onsuccess = () => prune(notes, read.result);
+    return pieces.delete(id);
+  }, pieces => {
+    const notes = memory.get("notes")!;
+    prune(notes, notes.get("outbox") as Entry[]);
+    pieces.delete(id);
+  });
+}
+
+/** Start the fetch from the final read callback, never after a separate await. */
+export async function withQuestion<T>(chatId: string, pieceId: string | undefined, start: (pieces: Set<IDBValidKey>) => Promise<T>): Promise<T> {
+  const db = await opened;
+  const original = await revision;
+  const check = (deleted: boolean, pieces: Set<IDBValidKey>) => {
+    if (forgotten || deleted) throw new RemovedSource();
+    if (pieceId && !pieces.has(pieceId)) throw new RemovedSource(pieceId);
+    return start(pieces);
+  };
+  if (!db) {
+    if (!await isCurrentPage()) throw new RemovedSource();
+    return check(memory.get("notes")!.has(deletedKey(chatId)), new Set(memory.get("closet")!.keys()));
+  }
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction(["notes", "closet"], "readonly");
+    const notes = tx.objectStore("notes");
+    const marker = notes.get(RESET);
+    const deleted = notes.get(deletedKey(chatId));
+    const pieces = tx.objectStore("closet").getAllKeys();
+    tx.onabort = () => reject(new StorageError("This phone could not check your question."));
+    pieces.onsuccess = () => {
+      if (marker.result !== original) retire(true);
+      try { resolve(check(Boolean(deleted.result), new Set(pieces.result))); }
+      catch (error) { reject(error); }
+    };
+  });
+}
+
 async function updateChat(id: string, chat?: { id: string }, questionId?: string) {
-  const consume = (queue: unknown, notes: Pick<IDBObjectStore, "put" | "delete"> | Map<string, unknown>) => {
+  let accepted = true;
+  const consume = (queue: unknown, notes: Notes) => {
     if (!Array.isArray(queue)) return;
     const left = queue.filter(q => chat ? q?.id !== questionId : q?.chatId !== id);
     if (left.length === queue.length) return;
-    if (!left.length) notes.delete("outbox");
-    else if ("put" in notes) notes.put(left, "outbox");
-    else notes.set("outbox", left);
+    writeQueue(notes, left);
   };
   await run("chats", "readwrite", chats => {
     const notes = chats.transaction.objectStore("notes");
     const read = notes.get("outbox");
     read.onsuccess = () => consume(read.result, notes);
-    return chat ? chats.put(chat, id) : chats.delete(id);
+    if (!chat) {
+      notes.put(true, deletedKey(id));
+      return chats.delete(id);
+    }
+    const deleted = notes.get(deletedKey(id));
+    deleted.onsuccess = () => {
+      if (deleted.result) accepted = false;
+      else chats.put(chat, id);
+    };
+    return deleted;
   }, chats => {
     const notes = memory.get("notes")!;
     consume(notes.get("outbox"), notes);
-    if (chat) chats.set(id, chat);
-    else chats.delete(id);
+    if (!chat) {
+      notes.set(deletedKey(id), true);
+      chats.delete(id);
+    } else if (notes.has(deletedKey(id))) accepted = false;
+    else chats.set(id, chat);
   });
+  return accepted;
 }
 
 export const UNNAMED = "New piece";

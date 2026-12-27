@@ -280,6 +280,59 @@ test("fit: wait for the profile and populate the first editable frame", async ()
   }
 });
 
+test("cross-tab privacy: retrying the first message preserves the order of unsent questions", async () => {
+  const store = await import("../client/store");
+  const first = { id: "first", chatId: "test", state: "waiting" };
+  const second = { id: "second", chatId: "test", state: "waiting" };
+  const retry = { ...first, tries: 1 };
+  await store.put("notes", "outbox", [first, second]);
+  try {
+    await store.updateOutbox([first.id], [retry]);
+    expect(await store.get("notes", "outbox")).toEqual([retry, second]);
+  } finally { await store.drop("notes", "outbox"); }
+});
+
+test("cross-tab privacy: a late reply cannot restore a deleted conversation", async () => {
+  const store = await import("../client/store");
+  const chat = { id: "retired-chat", turns: ["old"] };
+  await store.put("chats", chat.id, chat);
+  await store.removeChat(chat.id);
+  await store.saveAnswer(chat, "stale");
+  expect(await store.get("chats", chat.id)).toBeUndefined();
+});
+
+test("cross-tab privacy: a stale outbox write cannot restore a removed source or erase a different queue", async () => {
+  const store = await import("../client/store");
+  const other = { id: "other-tab", chatId: "active" };
+  await store.put("notes", "outbox", [other]);
+  try {
+    await store.removeChat("gone");
+    await store.updateOutbox([], [{ id: "old", chatId: "gone" }, { id: "old-piece", chatId: "active", pieceId: "missing" }]);
+    expect(await store.get("notes", "outbox")).toEqual([other]);
+    const kept = { id: "keep", chatId: "active", pieceId: "own-kept" };
+    await store.put("closet", "own-kept", { name: "Coat" });
+    await store.updateOutbox([], [kept]);
+    expect(await store.get("notes", "outbox")).toEqual([other, kept]);
+    await store.removePiece("own-kept");
+    expect(await store.get("notes", "outbox")).toEqual([other]);
+  } finally {
+    await store.drop("notes", "outbox");
+    await store.drop("closet", "own-kept");
+  }
+});
+
+test("cross-tab privacy: check original chat and piece at the last step before dispatch", async () => {
+  const store = await import("../client/store");
+  const start = vi.fn(async () => "ok");
+  await store.put("closet", "own-c", { name: "Coat" });
+  expect(await store.withQuestion("ok", "own-c", start)).toBe("ok");
+  await store.drop("closet", "own-c");
+  await expect(store.withQuestion("ok", "own-c", start)).rejects.toThrow("This piece was removed.");
+  await store.removeChat("gone-elsewhere");
+  await expect(store.withQuestion("gone-elsewhere", undefined, start)).rejects.toThrow("This chat was deleted.");
+  expect(start).toHaveBeenCalledTimes(1);
+});
+
 test("chat: recording an answer consumes exactly its own outbox entry, even across Back", async () => {
   const store = await import("../client/store");
   const chat = { id: "blue", turns: [{ ask: "Jacket", reply: "A blue one" }] };
@@ -324,6 +377,21 @@ test("chat: a failed queue read offers a retry and the photo entry stays fresh",
   expect(app).toContain("!pickedChat.current && !known(");
 });
 
+test("Vesta styling: use a shared rounded silhouette, keep native campaign controls and respect reduced motion", async () => {
+  const { default: shop } = await import("../client/public/shop/index.html?raw");
+  const { readFileSync } = await import("node:fs");
+  for (const file of ["client/public/shop/store.css", "client/style.css"]) {
+    const styles = readFileSync(file, "utf8");
+    expect(styles).toMatch(/--portrait-radius:\s*(?:2[0-9]|30)px/);
+    expect(styles).toContain("var(--portrait-radius)");
+    expect(styles).toContain("prefers-reduced-motion");
+  }
+  expect(shop).toContain('<details class="look">');
+  expect(shop).toContain('<summary>Shop the look</summary>');
+  expect(shop).toContain('aria-label="Search stores"');
+  expect(shop).toMatch(/<button id="photo-start"[^>]*>[\s\S]*?Find my look/);
+});
+
 test("closet: check the piece after reading its photo and immediately before naming", async () => {
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
   const store = await import("../client/store");
@@ -357,7 +425,7 @@ test("closet: show a pending name and only confirm an edit or remove the card af
   expect(closet.indexOf("Name saved")).toBeLessThan(closet.indexOf('className="piece-name"'));
   expect(closet).toContain("Removing…");
   expect(closet).toContain("await mine.renamePiece(");
-  expect(mine).toMatch(/await store.drop\("closet", id\);\s*setPieces\(/);
+  expect(mine).toMatch(/await store.removePiece\(id\);\s*setPieces\(/);
 });
 
 test("closet: a late suggestion preserves a manual name and never recreates a removed piece", async () => {

@@ -1,5 +1,6 @@
 .transfer { margin-top: 1.5rem; padding-block: .65rem; max-width: 40rem; border-block: 1px solid var(--line); }
-.transfer summary { padding: .65rem 0; cursor: pointer; font-weight: 650; }
+.transfer summary { padding: .65rem 0; cursor: pointer; font: 1.4rem/1.15 var(--serif); letter-spacing: -.025em; color: var(--wine); }
+.transfer summary::marker { font-size: .85rem; }
 .transfer > :not(summary) { margin-block: .65rem; }
 .transfer-check { display: grid; gap: .65rem; }
 .transfer-check h3 { font-size: 1.5rem; }

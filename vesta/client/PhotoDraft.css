@@ -33,7 +33,7 @@
 .draft-title h1 { font: normal clamp(2.25rem, 11.5vw, 4.5rem)/1 "Times New Roman", Times, serif; letter-spacing: -.055em; }
 .draft-title h1.inspiration { font-size: clamp(1.85rem, 9.7vw, 3.5rem); }
 .draft-title em { color: var(--wine); }
-.draft-title .round { color: var(--wine); border: 1px solid #d8cec5; width: 44px; height: 44px; }
+.draft-title .round { color: var(--wine); border: 1px solid var(--line); width: 44px; height: 44px; background: var(--white); box-shadow: var(--lift); }
 .photo-draft .attached {
   display: block;
   min-width: 0;
@@ -46,10 +46,10 @@
   height: clamp(144px, 100dvh - 470px - env(safe-area-inset-top) - env(safe-area-inset-bottom), 46dvh);
   object-fit: contain;
   background: #eee8df;
-  border-radius: 1px;
+  border-radius: var(--portrait-radius);
 }
 .draft-tools, .draft-note { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; column-gap: 10px; }
-.draft-tools { border-bottom: 1px solid #d8cec5; font-size: .84rem; color: var(--wine); }
+.draft-tools { border-bottom: 1px solid var(--line); font-size: .84rem; color: var(--wine); }
 .draft-tools > button, .draft-change {
   min-height: 44px; display: inline-flex; align-items: center; gap: 6px; cursor: pointer;
   padding: 0; text-decoration: underline; text-underline-offset: .2em; text-decoration-color: #b49c91;
@@ -59,7 +59,7 @@
 .draft-note span, .draft-notice { font-size: .85rem; font-weight: normal; color: #645953; }
 .photo-draft textarea {
   width: 100%; min-height: 48px; padding: 11px 12px;
-  border: 1px solid #917a70; border-radius: 2px; background: white;
+  border: 1px solid #bc9e99; border-radius: var(--product-radius); background: white;
   font-size: 1rem; line-height: 1.45;
 }
 .photo-draft textarea::placeholder { color: #70645e; }
@@ -68,7 +68,7 @@
 .draft-notice a { color: var(--wine); text-underline-offset: .2em; }
 .photo-draft .go {
   display: flex; justify-content: center; align-items: center; gap: 10px;
-  background: var(--wine); color: white; border-radius: 1px;
+  background: var(--wine); color: white; border-radius: 999px; box-shadow: var(--lift); font-weight: 600;
   width: 100%; height: auto; min-height: 52px;
 }
 .photo-draft .go .icon { transform: rotate(90deg); width: 1.25rem; }
@@ -76,7 +76,7 @@
 .photo-draft .go:disabled { background: #eee8e1; color: #645953; }
 .photo-draft :is(button, label, textarea) { scroll-margin-bottom: calc(var(--tabs) + env(safe-area-inset-bottom) + 12px); }
 .styling-choices { display: grid; gap: 12px; }
-.styling-choices .button { flex-direction: column; gap: 2px; padding: 9px; line-height: 1.3; }
+.styling-choices .button { flex-direction: column; gap: 2px; padding: 10px; line-height: 1.3; font-weight: 600; border-radius: var(--product-radius); }
 .styling-choices small { font-weight: 400; font-size: .86rem; }
 .people .sheet-in:has(.styling-choices) .person-frame { max-width: 28dvh; }
 .people .sheet-in:has(.styling-choices) .person-preview { max-height: 28dvh; }

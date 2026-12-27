@@ -1,9 +1,9 @@
 .sheet.people { width: min(100%, 32rem); }
-.people .photo-notice { background: #f0ebe4; color: var(--ink); padding: .65rem .75rem;
-  border-left: 2px solid var(--wine); font-size: .95rem; line-height: 1.35; }
+.people .photo-notice { background: var(--blush); color: var(--ink); padding: .65rem .9rem;
+  border-radius: 14px; font-size: .95rem; line-height: 1.35; }
 .people .sheet-in { gap: .65rem; padding-bottom: max(1.2rem, env(safe-area-inset-bottom)); }
 .people .person-frame { position: relative; justify-self: center; cursor: pointer; }
-.person-frame canvas { display: block; width: 100%; height: 100%; border-radius: 2px; }
+.person-frame canvas { display: block; width: 100%; height: 100%; border-radius: var(--product-radius); }
 .person-frame button { position: absolute; transform: translate(-50%, -50%); }
 .people .person-row { display: flex; flex-wrap: wrap; justify-content: center; gap: .6rem; direction: ltr; }
 .person-frame button, .person-row button {
@@ -16,9 +16,9 @@
 .people .button { white-space: normal; overflow-wrap: anywhere; }
 .people .sheet-in > .link { min-height: 2.75rem; }
 .people .person-frame:has(+ .photo-notice) { max-width: 35dvh; }
-.person-preview { max-height: 32dvh; max-width: 100%; object-fit: contain; justify-self: center; }
+.person-preview { max-height: 32dvh; max-width: 100%; object-fit: contain; justify-self: center; border-radius: var(--product-radius); }
 .pick-link { display: inline-flex; align-items: center; gap: .4rem; font-weight: 500; color: var(--ink); cursor: pointer; }
 .pick-link .icon { width: 1.15rem; }
-.composer .pick-link { margin: .15rem .5rem 0; }
+.composer .pick-link { display: flex; width: fit-content; max-width: 100%; margin: .15rem auto 0; color: var(--wine); }
 .from-photo .pick-person { margin: .5rem 0 0; }
 .tryon .last-photo img { width: 2.75rem; height: 2.75rem; object-fit: contain; border-radius: .3rem; }

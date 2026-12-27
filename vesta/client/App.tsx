@@ -28,7 +28,7 @@ const kept = () => { try { return sessionStorage.getItem(KEPT) ?? undefined; } c
 const keep = (id?: string) => { try { id ? sessionStorage.setItem(KEPT, id) : sessionStorage.removeItem(KEPT); } catch { /* private mode: then it is not kept */ } };
 
 /** A question on its way: being answered, waiting for a connection, or not answered. More than one can wait, also in different chats. */
-interface Question extends Sent { chatId: string; at: number; tries: number; unsent?: boolean; interruptedPhoto?: boolean; photoReviewed?: boolean }
+interface Question extends Sent { chatId: string; pieceId?: string; at: number; tries: number; unsent?: boolean; interruptedPhoto?: boolean; photoReviewed?: boolean }
 const OUTBOX = "outbox", TRIES = 5, STALE_MS = 12 * 3600_000;
 const WAITING = "No connection. I'll send this by itself as soon as you're back.";
 
@@ -87,6 +87,7 @@ function Vesta() {
   // A new question written before the outbox read can be mistaken for a lost reply.
   const [queueReady, setQueueReady] = useState(false);
   const [queueFailed, setQueueFailed] = useState(false);
+  const [removedNote, setRemovedNote] = useState("");
   const [attempt, setAttempt] = useState(0);
   const pickedChat = useRef(location.hash === "#photo");
   const removedWhileOpening = useRef(new Set<string>());
@@ -103,21 +104,26 @@ function Vesta() {
   const recording = useRef(new Set<string>());
   const change = (next: (old: Question[]) => Question[], persisted = false) => {
     if (store.forgotten) return;
-    const list = (now.current.questions = next(now.current.questions));
+    const previous = now.current.questions;
+    const list = (now.current.questions = next(previous));
     setQuestions(list);
     if (persisted) return;
     // A phone closes apps as it likes. What waits is kept with its photo until it is sent; what is being answered without
     // An older app would replay everything in this outbox as a paid stylist question.
     // A reload can cancel fetch before unloading the old page. Keep one notice in
     // that case too. Restoring it consumes the notice and never retries the upload.
-    const outbox = list.filter(q => !recording.current.has(q.id) && !q.request.shopOnly && (q.state !== "failed" || (q.interruptedPhoto && q.request.photo)))
+    const edited = list.filter(q => !previous.includes(q));
+    // A restored question can be terminal on its first render. Consume its
+    // stored copy even though this page never saw the original queued state.
+    const changed = [...previous.filter(q => !list.includes(q)), ...edited].map(q => q.id);
+    const outbox = edited.filter(q => !recording.current.has(q.id) && !q.request.shopOnly && (q.state !== "failed" || (q.interruptedPhoto && q.request.photo)))
       .map(q => q.state === "waiting" || !q.request.photo ? q : { ...q, request: { ...q.request, photo: undefined }, lostPhoto: true });
-    void (outbox.length ? store.put("notes", OUTBOX, outbox) : store.drop("notes", OUTBOX)).catch(() => {});
+    if (changed.length) void store.updateOutbox(changed, outbox).catch(() => {});
   };
   const set = (id: string, part: Partial<Question>) => change((all) => all.map((q) => (q.id === id ? { ...q, ...part } : q)));
 
   /** Sends one question; false when there is no connection. Its answer goes into its own chat, whatever is open by then. */
-  const send = async ({ id, chatId, request, tries, unsent }: Question): Promise<boolean> => {
+  const send = async ({ id, chatId, pieceId, request, tries, unsent }: Question): Promise<boolean> => {
     if (store.forgotten) return false;
     // A question written offline still gets its first full attempt when the connection returns.
     if (!request.shopOnly && !navigator.onLine) {
@@ -137,7 +143,7 @@ function Vesta() {
       }
       const done = request.shopOnly
         ? await searchStores(request.message)
-        : await chat({ ...request, retryWithoutAI: tries > 0, mine: luggage(before, now.current.mine, request.message) }, (labels) => set(id, { labels }));
+        : await chat({ ...request, retryWithoutAI: tries > 0, mine: luggage(before, now.current.mine, request.message) }, (labels) => set(id, { labels }), chatId, pieceId);
       if (!await store.isCurrentPage()) return false; // deleted while the reply was arriving
       if (!now.current.questions.some((q) => q.id === id)) return true; // its chat was deleted meanwhile
       // "The first ones again": they are on the phone, the server has kept nothing
@@ -155,6 +161,16 @@ function Vesta() {
       return true;
     } catch (e) {
       if (store.forgotten) return false;
+      if (e instanceof store.RemovedSource) {
+        now.current.mine.dismissDeleted(chatId, e.pieceId);
+        change(all => all.filter(q => e.pieceId ? q.pieceId !== e.pieceId : q.chatId !== chatId));
+        if (!e.pieceId && now.current.chatId === chatId) {
+          now.current.chatId = undefined;
+          setChatId(undefined);
+        }
+        setRemovedNote(e.message);
+        return true;
+      }
       const offline = e instanceof Offline;
       if (offline && request.shopOnly) {
         set(id, { state: "failed", message: "Store search needs a connection. Try again when you're back online." });
@@ -225,14 +241,15 @@ function Vesta() {
 
   /** To the chat. Only when it is not open already: every question was a step for the Back button. */
   const toChat = () => { if (location.pathname !== "/") go("/"); };
-  const ask = async ({ photoReviewed, ...request }: QuestionRequest) => {
+  const ask = async ({ photoReviewed, ...request }: QuestionRequest, pieceId?: string) => {
     if (!queueReady) return;
+    setRemovedNote("");
     toChat();
     const id = now.current.chatId ?? crypto.randomUUID();
     // Three taps before the screen has changed once are one question
     if (now.current.questions.some((q) => q.chatId === id && q.state === "asking")) return;
     now.current.chatId = id;
-    const question: Question = { id: crypto.randomUUID(), chatId: id, request, photoReviewed, state: "asking", at: Date.now(), tries: 0 };
+    const question: Question = { id: crypto.randomUUID(), chatId: id, pieceId, request, photoReviewed, state: "asking", at: Date.now(), tries: 0 };
     const queue = !request.shopOnly && now.current.questions.some((q) => q.chatId === id && q.state === "waiting");
     setChatId(id);
     // Something is waiting in this chat already: it goes first, so the answers come in the order of the questions
@@ -246,6 +263,7 @@ function Vesta() {
   };
 
   const open = (id?: string) => {
+    setRemovedNote("");
     pickedChat.current = true;
     past.current?.close();
     toChat();
@@ -303,6 +321,7 @@ function Vesta() {
           </header>
           <main>
             <OfflineNote />
+            {removedNote && <p role="alert" className="problem" style={{ margin: "0 var(--gutter)" }}>{removedNote}</p>}
             {queueFailed && <div role="alert" className="problem" style={{ margin: "0 var(--gutter)" }}>
               Vesta couldn’t read your pending messages. Sending is paused to protect them.{" "}
               <button className="button small" onClick={() => { setQueueFailed(false); setAttempt(n => n + 1); }}>Retry loading chats</button>

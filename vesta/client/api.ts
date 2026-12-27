@@ -1,7 +1,7 @@
 import { drawPhoto } from "./photoCanvas";
 import { localKey, visitorScope } from "./workspace";
 import type { ChatEvent, ChatRequest, Item, Turn } from "../shared/types";
-import { isCurrentPage, StorageError, whileUnnamed } from "./store";
+import { isCurrentPage, StorageError, whileUnnamed, withQuestion } from "./store";
 
 /** No connection, or one that never answers, as in a tunnel. Then the same thing can simply be sent again later. */
 export class Offline extends Error {
@@ -51,8 +51,12 @@ export async function wear(photo: string, items: Item[], allowBasics: boolean, s
 }
 
 /** Sends a message; `onLooking` runs as soon as Vesta knows what she is searching for. */
-export async function chat(request: Omit<ChatRequest, "chatId"> & { mine: object; retryWithoutAI?: boolean }, onLooking: (labels: string[]) => void): Promise<Turn> {
-  const res = await send("POST", "chat", request, "application/x-ndjson", undefined, 45_000);
+export async function chat(request: Omit<ChatRequest, "chatId"> & { mine: { closet: { id: string; name: string }[] }; retryWithoutAI?: boolean },
+  onLooking: (labels: string[]) => void, chatId: string, pieceId?: string): Promise<Turn> {
+  const res = await withQuestion(chatId, pieceId, pieces => {
+    const mine = { ...request.mine, closet: request.mine.closet.filter(piece => pieces.has(piece.id)) };
+    return dispatch("POST", "chat", { ...request, mine }, "application/x-ndjson", undefined, 45_000);
+  });
   return readTurn(res, onLooking);
 }
 

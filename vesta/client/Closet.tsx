@@ -46,7 +46,7 @@ function PieceControls({ piece, busy, ask }: { piece: Item; busy: boolean; ask: 
   </>;
 }
 
-export function Closet({ onAsk, busy }: { onAsk: (r: ChatRequest) => void; busy: boolean }) {
+export function Closet({ onAsk, busy }: { onAsk: (r: ChatRequest, pieceId: string) => void; busy: boolean }) {
   const mine = useMine();
   const [adding, setAdding] = useState(0);
   const [problem, setProblem] = useState("");
@@ -82,7 +82,8 @@ export function Closet({ onAsk, busy }: { onAsk: (r: ChatRequest) => void; busy:
   }, [mine.closet, online]);
   const ask = async (piece: Item) => {
     const file = mine.pieceFile(piece.id);
-    onAsk({ message: (GOES_WITH[navigator.language.slice(0, 2)] ?? GOES_WITH.en)(piece.name), photo: file && (await photoFrom(file)) });
+    if (!file) { setProblem("This piece was removed."); return; }
+    onAsk({ message: (GOES_WITH[navigator.language.slice(0, 2)] ?? GOES_WITH.en)(piece.name), photo: await photoFrom(file) }, piece.id);
   };
 
   return (

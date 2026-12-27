@@ -3,6 +3,21 @@
 Anisa's original is untouched: `AnisaAl/vesta-ai-copy`, and the `main` branch here. Everything below is on
 branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git log -- vesta`.
 
+## 2026-12-27 | Deletion across tabs
+
+| Area | Change |
+|---|---|
+| Past chats | A second tab could restore a deleted chat and send its pending photo. Check the original local chat before dispatch, exclude deleted chats from later writes and ignore replies that arrive after deletion. Only the random id marker survives until Forget clears the workspace. |
+| Closet | Remove pending questions linked to a deleted piece. Check the piece again just before sending, including after an offline wait. A stale tab reports the removal and leaves unrelated items available. |
+| Offline messages | Update only the changed questions, preserve the order of pending messages and consume expired or interrupted photo notices on the first restore. Test two tabs, late responses, reconnects, a fresh visit and a second reload with intercepted synthetic requests. |
+
+## 2026-12-27 | A shared design for shopping and styling
+
+| Area | Change |
+|---|---|
+| Storefront | Use the existing campaign as a single cover, keep the camera action in view and make the three search shortcuts recognizable with original drawings of boots, a linen shirt and a silk dress. Keep the same prices, search terms, garment menu and visitor checks. |
+| Stylist and wardrobe | Carry the cover portrait, ivory and wine palette, curved controls and product photography through Ask, photo review, item details, My fit, Saved and transfer. Highlight the active destination, give the composer a softer edge and preserve keyboard focus, short screens and large type. |
+
 ## 2026-12-27 | Navigation and chat
 
 | Area | Change |

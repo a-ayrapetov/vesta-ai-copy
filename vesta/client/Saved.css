@@ -13,7 +13,8 @@
 .saved-heading { margin-bottom: 1.1rem; }
 .saved-heading h1 { font: normal clamp(2.9rem, 13vw, 4.5rem)/1 var(--saved-serif); letter-spacing: -.055em; }
 .saved-heading span, .look-hint, .look-store, .look-piece-size { color: var(--quiet); }
-.saved-heading span, .look-hint { font-size: 1rem; }
+.saved-heading span { font-size: .95rem; color: var(--saved-wine); }
+.look-hint { font-size: 1rem; }
 .saved-page .button {
   min-height: 44px;
   max-width: 100%;
@@ -62,8 +63,8 @@
   padding: 10px 0;
   overflow-wrap: anywhere;
 }
-.look-photo { grid-row: 1 / 4; width: 100%; aspect-ratio: 1; display: grid; background: #f0ebe4; }
-.look-photo img { width: 100%; height: 100%; object-fit: contain; }
+.look-photo { grid-row: 1 / 4; width: 100%; aspect-ratio: 1; display: grid; background: #f1ebe5; border-radius: var(--product-radius); }
+.look-photo img { width: 100%; height: 100%; object-fit: contain; border-radius: inherit; }
 .look-photo .no-photo { padding: 2px; font-size: .8125rem; }
 .look-piece-name { font: normal 1.24rem/1.08 var(--saved-serif); letter-spacing: -.025em; }
 .look-pieces button:hover .look-piece-name { text-decoration: underline; text-underline-offset: .15em; }
@@ -90,12 +91,12 @@
   width: 0;
   min-width: 0;
   max-width: 100%;
-  padding: .5rem .7rem;
+  padding: .5rem 1rem;
   min-height: 44px;
   font-size: 1rem;
   background: var(--white);
-  border: 1px solid #917a70;
-  border-radius: 2px;
+  border: 1px solid #bc9e99;
+  border-radius: 999px;
 }
 .look-actions input::placeholder { color: var(--quiet); }
 .look-delete button { color: var(--quiet); text-decoration: underline; text-underline-offset: .2em; min-height: 44px; }
@@ -106,7 +107,8 @@
   z-index: 2;
   width: 100%;
   margin-top: 12px;
-  background: var(--paper, #faf8f4);
+  background: #fffdfb;
+  box-shadow: var(--lift);
 }
 .look-builder :is(input, button) { scroll-margin-block: 5rem; }
 .saved-pieces button { scroll-margin-block: 9rem; }
@@ -127,7 +129,7 @@
 .saved-pieces .card-open { margin-bottom: 12px; }
 .saved-pieces .card-open:focus-visible { outline-offset: 2px; }
 .saved-pieces .pick-piece { margin-top: auto; padding-inline: 4px; font-size: .925rem; gap: 4px; }
-.saved-pieces .pick-piece[aria-pressed=true] { background: #f5e9e8; color: var(--saved-wine); }
+.saved-pieces .pick-piece[aria-pressed=true] { background: var(--blush); color: var(--saved-wine); }
 /* Avoid pinning a second toolbar above keyboard users on short, enlarged screens. */
 .page:has(.saved-pieces :focus-visible) .look-review.button,
 .offline:has(~ .page .look-builder) { position: static; }
