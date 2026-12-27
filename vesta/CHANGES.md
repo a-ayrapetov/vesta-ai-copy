@@ -379,3 +379,9 @@ The laptop had the test kit only. Separate visitor spending limits, new storefro
 | Shopper problem | Change | Local evidence |
 |---|---|---|
 | A size switch changed the price with no size on the card. Save was below the fold. | Match the linked offer, keep unspecified sizes unclaimed and show the price per item. Give the seller and save actions separate touch targets. Repeat the offer in preview sign-in. | Chromium and WebKit at 320, 384, 430 and desktop with simulated variants. At 384 by 740 both actions fit for the short boots listing. Seller link, guest cancel and price filter checked offline. |
+
+## Make the outfit total and each piece readable in Saved, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| Similar photos hid which price belonged to which piece and the small remove control lay over the detail button. | Give each piece a name, listed size where singular, price and separate remove button. Announce the total and put try-on ahead of renaming. | Confirmed two-piece total, save, reload and keyboard entry. The price text initially broke exact comparisons. Moving its label to ARIA restored all four saved_looks runs including swaps, missing pieces and large type. |

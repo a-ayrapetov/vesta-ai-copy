@@ -81,7 +81,7 @@ export function Saved({ message }: { message?: string }) {
           </div>}
           <div className="look-title">
             <h2>{chosen.length ? "Your look" : "Build a look"}</h2>
-            {!!chosen.length && <strong className="look-total price">{price(chosen)}</strong>}
+            {!!chosen.length && <strong className="look-total price" aria-live="polite" aria-atomic="true" aria-label={`Outfit total ${price(chosen)}`}>{price(chosen)}</strong>}
           </div>
           {keys.length > chosen.length && <p className="problem">A piece is no longer in Saved. Add another or update the look without it.</p>}
           {chosen.length ? <>
@@ -89,17 +89,19 @@ export function Saved({ message }: { message?: string }) {
               {chosen.map(item => <li key={item.id}>
                 <button aria-label={`View ${item.name}`} onClick={() => open(item)}>
                   <img src={photoAt(item.image, 400)} alt="" />
+                  <span className="look-piece-name">{item.name}</span>
                   <strong>{price([item])}</strong>
+                  {item.sizes.length === 1 && <span className="look-piece-size">Listed size {item.sizes[0]}</span>}
                 </button>
                 <button className="look-take" aria-label={`Take out ${item.name}`} onClick={() => toggle(offer(item))}><Icon name="close" /></button>
               </li>)}
             </ul>
-            <p className="quiet small-print">Saved prices before tax and shipping. Tap a piece to check it in store.</p>
+            <p className="quiet small-print">Total before tax and shipping. Tap a piece to check stock and price.</p>
+            {!duplicate && !missingPhoto && <button type="button" className="button main small" onClick={() => wear(chosen)}><Icon name="photo" />Try on look</button>}
             <form className="look-actions" onSubmit={e => { e.preventDefault(); void write(false); }}>
               <input aria-label="Look name" placeholder="Name your look" maxLength={48} value={name}
                 onChange={e => { setName(e.target.value); setNotice(""); setRemoving(false); }} />
               <button className="button small" disabled={busy || !looks || !name.trim()}>{active ? "Update look" : "Save look"}</button>
-              {!duplicate && !missingPhoto && <button type="button" className="button main small" onClick={() => wear(chosen)}><Icon name="photo" />Try on look</button>}
             </form>
             {duplicate && <p className="quiet small-print">Choose one piece of each kind to try on this look.</p>}
             {missingPhoto && <p className="quiet small-print">One of these items is unavailable for try-on.</p>}
