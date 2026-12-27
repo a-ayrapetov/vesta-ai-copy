@@ -81,6 +81,8 @@ def exercise(browser, case="group"):
             reply = dict(step="done", ask=writes[-1][1]["message"], reply="Two pieces", rails=RAILS, you=True)
             return route.fulfill(content_type="application/x-ndjson", body=json.dumps(reply)+"\n")
         if path == "/api/tryon":
+            if case == "replacement":
+                return route.abort()
             return route.fulfill(path=DIST / "shop/campaign.webp")
         if path.startswith("/api/"):
             return route.fulfill(content_type="application/json", body="null" if path == "/api/fit" else "[]")
@@ -116,6 +118,54 @@ def exercise(browser, case="group"):
         page.locator(".welcome").wait_for()
         duo = fixture(page)
         assert not models
+        if case == "replacement":
+            page.locator(".composer textarea").fill("boots")
+            button("Send").tap()
+            button("See this look on me").tap()
+            solo = page.locator(".tryon input[type=file]").first
+            broken = dict(name="broken.jpg", mimeType="image/jpeg", buffer=b"not an image")
+            for n, group in enumerate((False, True), 1):
+                solo.set_input_files(fixture(page, 1))
+                button("Use my solo photo").tap()
+                retry = button("Try again")
+                retry.wait_for()
+                assert [path for path, _ in writes] == ["/api/chat"] + ["/api/tryon"] * n
+                if group:
+                    page.locator(".tryon .pick-person input").first.set_input_files(broken)
+                    page.locator(".people [role=alert]").wait_for()
+                    button("Back to photos").tap()
+                else:
+                    solo.set_input_files(broken)
+                    expect(page.locator(".tryon [role=alert]")).to_contain_text("JPEG or PNG")
+                    shot("replacement")
+                assert not retry.count(), "retry still points to the previous photo"
+                assert not page.locator(".tryon .keep").count(), "save still points to the previous photo"
+                assert len(writes) == 1 + n and not saved_photo() and not problems and not external
+            # Let the old request fail after the replacement has already failed to open.
+            page.evaluate("""() => {
+              const send = window.fetch;
+              window.fetch = (path, options) => {
+                if (path !== "/api/tryon") return send(path, options);
+                window.fetch = send;
+                return new Promise((_, reject) => {
+                  window.failLater = () => { reject(new TypeError("Offline")); return options.signal.aborted; };
+                  document.documentElement.dataset.pending = "yes";
+                });
+              };
+            }""")
+            button("Review last photo").tap()
+            button("Use my solo photo").tap()
+            page.locator("html[data-pending=yes]").wait_for()
+            solo.set_input_files(broken)
+            expect(page.locator(".tryon [role=alert]")).to_contain_text("JPEG or PNG")
+            assert page.evaluate("() => window.failLater()"), "the old request was not cancelled"
+            button("Review last photo").tap()
+            button("Cancel photo").tap()
+            expect(page.locator(".tryon [role=alert]")).to_contain_text("JPEG or PNG")
+            assert not retry.count() and not page.locator(".tryon .keep").count()
+            assert len(writes) == 3 and not saved_photo() and not problems and not external
+            print(name, "PASS failed replacements and late replies cannot retry or save the old photo", flush=True)
+            return
         if case == "legacy":
             # The previous app marked offline photos unsent without reviewing any of them.
             original = "data:image/png;base64," + b64encode(duo["buffer"]).decode()
@@ -443,7 +493,7 @@ if __name__ == "__main__":
         for engine in (api.chromium, api.webkit):
             browser = engine.launch()
             try:
-                for case in ("group", "ordinary", "saved", "drop", "stale", "garment", "garment_empty", "interrupted", "legacy", "approved"):
+                for case in ("group", "ordinary", "saved", "drop", "stale", "replacement", "garment", "garment_empty", "interrupted", "legacy", "approved"):
                     exercise(browser, case)
             finally:
                 browser.close()

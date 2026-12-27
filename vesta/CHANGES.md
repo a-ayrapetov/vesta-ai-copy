@@ -346,6 +346,12 @@ The original 517 tests passed locally. With the three new server cases, 520 pass
 Offline browser fixtures covered public shopping, saving, denied storage, two tabs, interrupted uploads and selected-person crops.
 The laptop had the test kit only. Separate visitor spending limits, new storefront fitting, storage, saved transfers, visitor mode, redesign and denim artwork from the unpublished candidate still need that source. No paid model calls.
 
+## Fitting room photo recovery, 2026-12-27 UTC
+
+| What went wrong | Change | Evidence |
+|---|---|---|
+| After a lost connection and an unreadable replacement, Try again sent the previous photo. The save checkbox also pointed to that photo. | Cancel unfinished attempts when a new file is chosen. Clear retry and save for the previous photo. Require a fresh review before reusing it. | The offline test reproduced the duplicate request with identical image bytes. It checks unreadable solo and group replacements, a late failure and another review without sending. |
+
 ## Open
 
 | What | Matters when |
