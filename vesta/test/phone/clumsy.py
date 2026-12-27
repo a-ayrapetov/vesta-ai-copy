@@ -9,7 +9,7 @@ T=tempfile.mkdtemp(); os.makedirs(T+'/bad'); os.makedirs(T+'/shots'); os.chdir(T
 for n,size in(('man_full.jpg',(900,1400)),('garment.jpg',(800,800)),('bad/dog.jpg',(700,500)),('bad/black.jpg',(1200,1600)),('bad/one_pixel.png',(1,1)),('bad/man.webp',(900,1400)),('bad/man.gif',(900,1400)),('bad/stretched.jpg',(2400,300)),('bad/huge.jpg',(12000,9000))): Image.new('RGB',size,(90,120,160)).save(n)
 open('bad/text.jpg','w').write('not a photo'); open('bad/empty.jpg','w').close(); open('bad/doc.pdf','w').write('%PDF-1.4')
 from playwright.sync_api import sync_playwright
-B=os.environ.get('B','http://localhost:8898'); g=lambda p: json.load(U.urlopen('http://localhost:8898'+p))
+B=os.environ.get('B','http://localhost:8898'); g=lambda p: json.load(U.urlopen(B+p))
 UA='Mozilla/5.0 (iPhone; CPU iPhone OS 26_1 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.1 Mobile/15E148 Safari/604.1' if os.environ.get('IPHONE') else 'Mozilla/5.0 (Linux; Android 16; SM-S916U) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Mobile Safari/537.36'
 bad=[]
 def t(name,c,extra=''):
@@ -215,7 +215,7 @@ def twotabs(p,c):
 def nostore(p,c):
     c2=b.new_context(viewport={'width':384,'height':740},is_mobile=True,has_touch=True,user_agent=UA); q=c2.new_page(); e=[]; q.on('pageerror',lambda x:e.append(str(x)[:200])); q.add_init_script("Object.defineProperty(window,'indexedDB',{get(){throw new Error('no')}});Object.defineProperty(window,'sessionStorage',{get(){throw new Error('no')}})"); q.goto(B); q.wait_for_selector('.welcome'); ask(q,'boots'); t('a browser that stores nothing still answers',turns(q)==1 and not e,e); c2.close()
 with sync_playwright() as pw:
-    IP=os.environ.get('IPHONE'); b=(pw.webkit if IP else pw.chromium).launch(**({'proxy':{'server':os.environ['HTTPS_PROXY'],'bypass':'localhost'}} if os.environ.get('HTTPS_PROXY') else {}))
+    IP=os.environ.get('IPHONE'); b=(pw.webkit if IP else pw.chromium).launch(**({'proxy':{'server':os.environ['HTTPS_PROXY'],'bypass':'localhost,127.0.0.1'}} if os.environ.get('HTTPS_PROXY') else {}))
     only=sys.argv[1:]
     for f in(upgrade,shared_queue,endless,left,closed,nothing,search,shopper_stress,double,triple,back,top,looks,fitsave,names,long,code,typed,switch,overtaken,errors,tunnel,tunnel_closed,files,sheet,tryon,closet,fit,small,history,swipe,many,twotabs,nostore):
         if not only or f.__name__ in only: part(f.__name__,f)

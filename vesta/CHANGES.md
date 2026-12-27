@@ -392,3 +392,4 @@ The laptop had the test kit only. Separate visitor spending limits, new storefro
 | Finding | Change | Evidence |
 |---|---|---|
 | On Back the shop opened with an unexplained empty search after page eviction. | Explain the reset and allow a fresh search. Keep private words out of history and do not send a request automatically. | Failed before in Chromium and WebKit. Rechecked a new query, Back, Forward and pending requests afterwards. |
+| The local fixture port was busy during a replay. | Bind an available loopback port per run and route browser and mock request counts through that same origin. Keep incomplete attempts in the ledger. | Reproduced the conflict. Replayed stress with both engines and required an explicit passing footer and stable revision. |

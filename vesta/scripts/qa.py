@@ -66,30 +66,33 @@ def phone(name, *args, **env):
 def recovery(quick=False):
     # Use the repository's mock API, bound only to this computer.
     src = Path('test/phone/fake.mjs').read_text().replace('../../dist',Path('dist').resolve().as_uri())
-    if '.listen(8898,' not in src:
+    listener = '.listen(8898,()=>console.log("up"));'
+    if src.count(listener) != 1:
         return 2
-    fixture = LAB/'loopback.mjs'
-    fixture.write_text(src.replace('.listen(8898,', '.listen(8898,"127.0.0.1",'),encoding='utf8')
-    with (LAB/'mock.log').open('wb') as out:
+    fixture = LAB/f'loopback-{os.getpid()}.mjs'
+    src = src.replace(listener, '.listen(0,"127.0.0.1",function(){ console.log(this.address().port) });')
+    fixture.write_text(src,encoding='utf8')
+    ready = LAB/f'mock-{time.time_ns()}.log'
+    with ready.open('wb') as out:
         app = subprocess.Popen(['node',str(fixture)],stdout=out,stderr=subprocess.STDOUT,
                                creationflags=subprocess.CREATE_NO_WINDOW)
         try:
             for _ in range(50):
                 if app.poll() is not None:
                     return 2
-                if (LAB/'mock.log').stat().st_size:
+                if ready.read_bytes().endswith(b'\n'):
                     break
                 time.sleep(.1)
-            if app.poll() is not None or b'up' not in (LAB/'mock.log').read_bytes():
+            port = ready.read_bytes().strip()
+            if app.poll() is not None or not port.isdigit() or not 1 <= int(port) <= 65535:
                 return 2
-            # Clumsy reads localhost directly. Restrict its browser to loopback.
-            os.environ['HTTPS_PROXY']='http://127.0.0.1:1'
-            results = [] if quick else [phone('saved_looks')]
+            base = 'http://127.0.0.1:' + port.decode('ascii')
+            results = [] if quick else [phone('saved_looks',B=base)]
             for engine, iphone in [('chromium',''),('webkit','1')]:
                 if time.time() >= deadline:
                     return 2
                 scenarios=['shopper_stress','double','triple','nothing','files'] if quick else []
-                results.append(phone('clumsy-'+engine, *scenarios, IPHONE=iphone, B='http://localhost:8898'))
+                results.append(phone('clumsy-'+engine, *scenarios, IPHONE=iphone, B=base))
             return 1 if 1 in results else max(results)
         finally:
             app.terminate()
@@ -156,6 +159,8 @@ for name in commands:
     except Exception as error:
         record(suite=name,exit=2,exception=type(error).__name__,**stamp)
         result = 2
+    if name in ('stress','recovery'):
+        record(suite=name,exit=result,**stamp)
     results.append(result)
     if name in ('build','controls') and result:
         break
