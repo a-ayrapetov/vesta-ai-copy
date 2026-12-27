@@ -352,6 +352,12 @@ The laptop had the test kit only. Separate visitor spending limits, new storefro
 |---|---|---|
 | A featured $129 medium coat hid the available $99 medium offer under a $100 filter. A cheaper sold-out offer was also present. | Keep the lowest eligible offer for each size, including its seller, image and URL. Keep the original featured card before filtering. When a filter selects a specific offer, show its size next to its price and include it in the Save description. | The catalog test failed at $129 before the change and now selects the first available $99 offer on a tie. Chromium and WebKit verified size 8 at $89, size 9 at $149, the seller links and the saved choice. Type checking, build and 521 tests passed. |
 
+## Follow-up budgets, 2026-12-27 UTC
+
+| Reproduced issue | Change | Regression coverage |
+|---|---|---|
+| The model could forget a range when asked for a different color. With the model offline, “more” after “boots between $40 and $50” and “in black” started four unrelated searches. | Short English follow-ups carry the latest item budget back to the store request. The rules also keep the last garment and replace its superseded color. A new subject, explicit correction or a cleared budget takes priority. The code skips outfit totals and new photo searches when applying earlier limits. | Four initial regressions and one currency follow-up failed before correction. Fifteen cases now pass, including a simulated store that ignores prices, a changed budget, color chains, a new garment and no-model recovery. The boot case makes one search and keeps the $45 pair. Type checks, build and 536 tests passed. |
+
 ## Open
 
 | What | Matters when |

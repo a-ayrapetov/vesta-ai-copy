@@ -2071,6 +2071,44 @@ test.each([["schoenste Schuhe, höchstens 80 Euro", 10_000], ["boots under $60",
   await (await browser()).say(words as string);
   expect(storeCalls[0].filters.price?.max).toBeLessThanOrEqual(most as number);
 });
+test.each([
+  ["in black", ["boots between $40 and $50"], { min: 4000, max: 5000 }],
+  ["more", ["boots under $50", "in black"], { max: 5000 }],
+  ["in navy", ["boots under $50", "up to $90"], { max: 9000 }],
+  ["more", ["boots under $50", "leather jackets"], undefined],
+  ["more", ["boots under $50", "no budget limit"], undefined],
+  ["in black", ["full outfit under $200"], undefined],
+  ["in black", ["tops under $60", "ignore the budget"], undefined],
+  ["more", ["shirts under $55", "blue pants under $70"], { max: 7000 }],
+  ["in black", ["coats under $50", "up to €80"], { max: 10000 }],
+  ["black leather jackets", ["boots under $50"], undefined],
+  ["in black under $90", ["boots under $50"], { max: 9000 }],
+  ["no budget limit", ["boots under $50"], undefined],
+] as const)("stylist: keep a forgotten item budget only for a continuation (case %#, %s)", async (words, questions, bounds) => {
+  const past = questions.map(ask => ({ ask, reply: "", shown: [] }));
+  const { browser, storeCalls, aiCalls } = await server({
+    ai: good({ plan: { max_price_usd: null, min_price_usd: null } }),
+    store: priced({ jacket: [25, 45, 75, 125] }),
+  });
+  const { data } = await (await browser()).say(words, { mine: { past, used: [], fit: null, closet: [] } });
+  expect(aiCalls.filter(isPlan)).toHaveLength(1);
+  expect(storeCalls[0].filters.price).toEqual(bounds);
+  expect(allItems(data).length).toBeGreaterThan(0);
+  for (const item of allItems(data)) {
+    expect(item.priceCents).toBeGreaterThanOrEqual(bounds && "min" in bounds ? bounds.min : 0);
+    expect(item.priceCents).toBeLessThanOrEqual(bounds?.max ?? Infinity);
+  }
+});
+
+test.each(["more", "in black", "more in black"])("rules: %s keeps the boots and price range without conflicting colors", async words => {
+  const past = ["red boots between $40 and $50", "in black"].map(ask => ({ ask, reply: "", shown: [] }));
+  const { browser, storeCalls, aiCalls } = await server({ store: priced({ boots: [25, 45, 75] }) });
+  const { data } = await (await browser()).say(words, { mine: { past, used: [], fit: null, closet: [] } });
+  expect(storeCalls.map(c => c.query)).toEqual(["black boots"]);
+  expect(allItems(data).map((item: any) => item.priceCents)).toEqual([4500]);
+  expect(aiCalls).toHaveLength(0);
+});
+
 test("children's things are only for who asks for them", async () => {
   const things = ["Baby Boys Blue Shoes 1C", "Kids Rain Boots", "Baby Blue Leather Jacket", "Men's Derby Shoes"];
   const names = async (words: string, over = {}) => { const { browser, aiCalls } = await server({ ai: good({ plan: over }), store: titled(...things) }); await (await browser()).say(words); return offered(aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0]).join(); };

@@ -13,7 +13,7 @@ import { ask, type Photo } from "./ai";
 import type { Env } from "./env";
 import { look, MAX_PHOTOS, mayRead } from "./eyes";
 import { deriveFitTags, fitGuidelines, hasFitSignal, scoreFit } from "./fit";
-import { answerByRules, NOTHING, outfitLimits } from "./rules";
+import { answerByRules, NOTHING, outfitLimits, previousItemRequest } from "./rules";
 import { searchShops, ShopError, type ShopQuery } from "./shop";
 import { extractColorTerms, garmentOf, isHate, isLuxury, NEAR_HATE } from "./words";
 
@@ -327,7 +327,11 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promi
   }
 
   // "höchstens 80 Euro": a $120 loafer got through when the planner forgot it
-  const bounds = priceBounds(r.message);
+  let bounds = priceBounds(r.message);
+  if (!r.photo && !plan.total_usd && !bounds.minPriceCents && !bounds.maxPriceCents) {
+    const prior = previousItemRequest(r.message, r.past.map(turn => turn.ask).reverse());
+    if (prior?.limit) bounds = priceBounds(prior.limit);
+  }
   const said = outfitLimits(r.message).each ?? bounds.maxPriceCents;
   const base: ShopQuery = {
     audience: plan.audience !== "any" ? plan.audience : r.audience ?? "any",
