@@ -372,20 +372,23 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promi
   if (refused(about)) return NO_PHOTO;
   const note = about === null ? "" : noted(about);
   if (results.every((x) => x.status === "rejected")) throw new ShopError("no search answered");
-  const seen = new Set(r.used);
   const forKids = plan.under_18 || FOR_KIDS.test([r.message, ...r.past.map((t) => t.ask), ...plan.searches.map((s) => s.query)].join(" "));
   const fits = (item: Item) => !(plan.under_18 && GROWN_UP.test(item.name)) && (forKids || !KIDS.test(item.name));
   const shows = new Map<string, string>();
-  const rails: Rail[] = [];
-  searches.forEach((s, i) => {
-    const result = results[i];
-    const items = result.status === "fulfilled" ? result.value.filter((item) => fits(item) && !seen.has(item.id) && seen.add(item.id)) : [];
-    items.forEach((item) => shows.set(item.id, s.looks));
-    // Three searches for a party dress are one choice of party dresses, taken from each in turn
-    const same = rails.find((rail) => rail.label.toLowerCase() === s.label.toLowerCase());
-    if (!same) return void rails.push({ label: s.label, items });
-    same.items = Array.from({ length: Math.max(same.items.length, items.length) }).flatMap((_, k) => [same.items[k], items[k]].filter(Boolean));
-  });
+  const collect = (results: Item[][], seen: Set<string>) => {
+    const rails: Rail[] = [];
+    searches.forEach((s, i) => {
+      const items = results[i].filter((item) => fits(item) && !seen.has(item.id) && seen.add(item.id));
+      items.forEach((item) => shows.set(item.id, s.looks));
+      // Three searches for a party dress are one choice of party dresses, taken from each in turn
+      const same = rails.find((rail) => rail.label.toLowerCase() === s.label.toLowerCase());
+      if (!same) return void rails.push({ label: s.label, items });
+      same.items = Array.from({ length: Math.max(same.items.length, items.length) }).flatMap((_, k) => [same.items[k], items[k]].filter(Boolean));
+    });
+    return rails;
+  };
+  const seen = new Set(r.used);
+  let rails = collect(results.map(result => result.status === "fulfilled" ? result.value : []), seen);
 
   // A fair share of the photos for every garment
   const shopper = plan.copy_look || plan.photo_shows === "model" || plan.photo_shows === "body" || plan.photo_shows === "garment" || similar || !about?.person ? undefined : photo;
@@ -448,8 +451,11 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promi
       return searchShops(free).catch(() => []);
     };
     const found = await Promise.all(searches.map((s) => nearestTo(s.query)));
-    const items = found.map((all, i) => all.filter((item) => fits(item) && !r.used.has(item.id)).map((item) => (shows.set(item.id, searches[i].looks), item)).sort((a, b) => (tooLow ? 1 : -1) * (a.priceCents! - b.priceCents!)));
-    rails.splice(0, rails.length, ...searches.map((s, i) => ({ label: s.label, items: items[i] })));
+    // Reconsider items from the first pass but respect past chats and duplicates across searches.
+    rails = collect(found, new Set(r.used));
+    for (const rail of rails) {
+      rail.items.sort((a, b) => (tooLow ? 1 : -1) * (a.priceCents! - b.priceCents!));
+    }
     await see(rails);
     nearest = tooLow ? "Nothing costs that little. The items here cost more than they asked for; they are the cheapest there are. Pick the cheapest that fit, and say in the reply from what price it starts." : "Nothing costs that much. The items here cost less than they asked for; they are the dearest there are. Pick the dearest that fit, and say so in the reply.";
   }

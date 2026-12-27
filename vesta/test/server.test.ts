@@ -1881,6 +1881,26 @@ test("fakes are left out: a famous name at a price it can't have", async () => {
   for (const real of ["Rolex Submariner 41mm", "Gucci Leather Belt", "Coach"]) expect(names).toContain(real);
   for (const fake of ["Black Dial", "RLX", "GG Buckle", "Replica"]) expect(names).not.toContain(fake);
 });
+test.each(["Boots", "BOOTS", "Another angle"])("budget alternatives: overlapping searches never repeat a card or photo check (%s)", async label => {
+  const searches = [
+    { label: "Boots", query: "ankle boots", looks: "ankle boots" },
+    { label, query: "zip boots", looks: "black zip boots" },
+  ];
+  const { browser, aiCalls } = await server({
+    ai: good({ plan: { searches, max_price_usd: 1 }, picks: [1, 2, 3, 4] }),
+    store: () => RECORDED.jackets,
+  });
+  const { data } = await (await browser()).say("boots under $1");
+  const cards = allItems(data);
+  expect(cards.length).toBeGreaterThan(0);
+  expect(new Set(cards.map((item: any) => item.id)).size).toBe(cards.length);
+  expect(data.rails).toHaveLength(1);
+  const picker = aiCalls.find(c => !isPlan(c) && !isEyes(c))!;
+  const names = offered(picker).map(line => line.replace(/^\d+[.] /, ""));
+  expect(new Set(names).size).toBe(names.length);
+  expect(data.reply).toMatch(/above your price limit/);
+});
+
 test("nothing at that price: the cheapest there are, and she says so", async () => {
   const { browser, storeCalls, aiCalls } = await server({ ai: good({ plan: { searches: [{ label: "Shoes", query: "shoes", looks: "shoes" }], max_price_usd: 1 } }), store: (c: any) => (c.filters?.price ? { ...RECORDED.jackets, result: { ...RECORDED.jackets.result, structuredContent: { products: [] } } } : byQuery(c)) });
   const { data } = await (await browser()).say("shoes under $1");
