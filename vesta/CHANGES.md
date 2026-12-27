@@ -385,3 +385,9 @@ The laptop had the test kit only. Separate visitor spending limits, new storefro
 | Shopper problem | Change | Local evidence |
 |---|---|---|
 | Similar photos hid which price belonged to which piece and the small remove control lay over the detail button. | Give each piece a name, listed size where singular, price and separate remove button. Announce the total and put try-on ahead of renaming. | Confirmed two-piece total, save, reload and keyboard entry. The price text initially broke exact comparisons. Moving its label to ARIA restored all four saved_looks runs including swaps, missing pieces and large type. |
+
+## Explain exactly which photo leaves the device before confirmation, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| The disclosure appeared after the buttons and used the same timing for different choices. | Describe the whole photo, cutout, chat attachment and on-device measurements above the associated buttons. Keep review, cancellation, visibility and submission guards. | Local group and solo review in both engines. Cancellation caused no transfer. Pixel markers, stale tabs, interrupted sends and explicit retries passed all 22 picker cases. |
