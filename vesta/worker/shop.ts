@@ -1,8 +1,7 @@
 /**
  * Live product search across Shopify stores: photos, prices, sizes, buy links.
  * Uses Shop MCP (https://shopify.dev/docs/agents/shop-mcp). No account and no key.
- * Without a login it returns ten items a page and two pages at most, and it is rate
- * limited; before a big launch, get a Catalog API key in Shopify's Dev Dashboard.
+ * Requests up to two pages. Shop can throttle both HTTP and successful MCP responses.
  */
 import { isFake, isHate } from "./words";
 import type { Item } from "../shared/types";
@@ -27,7 +26,9 @@ export interface ShopQuery {
 }
 
 /** The store search did not answer; the shopper is told instead of being shown filler. */
-export class ShopError extends Error {}
+export class ShopError extends Error {
+  constructor(message: string, readonly retryable = false) { super(message); }
+}
 
 const plain = (html: unknown) =>
   String(html ?? "").replace(/<[^>]*>/g, " ").replace(/&amp;/g, "&").replace(/&#39;|&rsquo;/g, "'").replace(/&quot;/g, '"').replace(/&nbsp;/g, " ").replace(/\s+/g, " ").trim();
@@ -42,15 +43,18 @@ function httpsUrl(value: unknown): string | null {
 }
 
 export function toItem(product: any, currency = "USD"): Item | null {
-  const variant = product?.variants?.[0];
-  const url = httpsUrl(variant?.url);
+  // Some valid offers omit inventory. Only a definite no rules an offer out.
+  if (!Array.isArray(product?.variants)) return null;
+  const variant = product.variants.find((v: any) =>
+    v && v.availability?.available !== false && v.price?.currency === currency &&
+    Number.isInteger(v.price.amount) && v.price.amount > 0 && httpsUrl(v.url));
+  if (!variant) return null;
   const images = [...(product?.media ?? []), ...(variant?.media ?? [])]
     .filter((m: any) => (m?.type ?? "image") === "image")
     .map((m: any) => httpsUrl(m?.url))
     .filter((u): u is string => Boolean(u));
-  const price = variant?.price;
-  // Listings in another currency are dropped, so every price on the page compares
-  if (!url || !images[0] || !Number.isInteger(price?.amount) || price.amount <= 0 || price.currency !== currency) return null;
+  if (!images[0]) return null;
+  const price = variant.price;
   const name = plain(product.title);
   if (!name || isHate(String(product.title)) || isFake(String(product.title), price.amount)) return null;
   const rating = product.rating ?? variant.rating;
@@ -61,7 +65,7 @@ export function toItem(product: any, currency = "USD"): Item | null {
     name: name.length > 110 ? `${name.slice(0, 107)}...` : name,
     image: images[0],
     images: Array.from(new Set(images)).slice(0, 5),
-    url,
+    url: httpsUrl(variant.url)!,
     store: plain(variant.seller?.name),
     priceCents: price.amount,
     currency: price.currency,
@@ -72,7 +76,13 @@ export function toItem(product: any, currency = "USD"): Item | null {
 }
 
 const cache = new Map<string, { at: number; items: Item[] }>();
-export const clearShopCache = () => cache.clear();
+const pending = new Map<string, { at: number; result: Promise<Item[]> }>();
+let retryAt = 0;
+export function clearShopCache() {
+  cache.clear();
+  pending.clear();
+  retryAt = 0;
+}
 
 export async function searchShops(asked: ShopQuery): Promise<Item[]> {
   // The store refuses a range that ends below its start; the highest price is the one that matters
@@ -81,9 +91,38 @@ export async function searchShops(asked: ShopQuery): Promise<Item[]> {
   const hit = key ? cache.get(key) : undefined;
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.items;
 
-  // One hiccup would cost an outfit a whole garment, so ask once more
-  const first = await fetchPage(q).catch(async () => {
-    await new Promise((done) => setTimeout(done, 300));
+  // Only share plain catalog results in this Worker instance. Never retain a shopper's image.
+  if (!key) return loadItems(q);
+  const active = pending.get(key);
+  if (active && Date.now() - active.at < TIMEOUT_MS) {
+    // If the originating request disconnects, its I/O may be canceled by Workers.
+    // Give each waiter its own timeout. Only plain item data crosses requests.
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([active.result, new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new ShopError("Store search timed out")), TIMEOUT_MS);
+      })]);
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+  const result = loadItems(q);
+  if (pending.size < 300 || active) pending.set(key, { at: Date.now(), result });
+  try {
+    const items = await result;
+    if (pending.get(key)?.result !== result) return items;
+    if (cache.size >= 300) cache.clear();
+    cache.set(key, { at: Date.now(), items });
+    return items;
+  } finally {
+    if (pending.get(key)?.result === result) pending.delete(key);
+  }
+}
+
+async function loadItems(q: ShopQuery): Promise<Item[]> {
+  const first = await fetchPage(q).catch(async (error) => {
+    if (!(error instanceof ShopError) || !error.retryable) throw error;
+    await new Promise((done) => setTimeout(done, 300 + Math.random() * 300));
     return fetchPage(q);
   });
   let products = first.products;
@@ -101,14 +140,25 @@ export async function searchShops(asked: ShopQuery): Promise<Item[]> {
     seen.add(item.name.toLowerCase());
     return true;
   });
-  if (key) {
-    if (cache.size >= 300) cache.clear();
-    cache.set(key, { at: Date.now(), items });
-  }
   return items;
 }
 
+function retryDelay(header: string | null): number {
+  if (!header) return 0;
+  if (/^\d+$/.test(header)) return Number.isSafeInteger(Number(header)) ? Number(header) * 1000 : 0;
+  const date = Date.parse(header);
+  return Number.isFinite(date) ? Math.max(0, date - Date.now()) : 0;
+}
+
+// https://shop.dev/docs/errors. Don't tie up the shopper's request during a long pause.
+// Later searches in this isolate can still use cached items while Shop recovers.
+function pauseCatalog(ms: number): never {
+  retryAt = Math.max(retryAt, Date.now() + (ms || 30_000));
+  throw new ShopError("Store search temporarily limited");
+}
+
 async function fetchPage(q: ShopQuery, cursor?: string): Promise<{ products: any[]; cursor?: string }> {
+  if (Date.now() < retryAt) throw new ShopError("Store search temporarily limited");
   const filters: Record<string, unknown> = {};
   if (q.audience === "masculine") filters.attributes = [{ name: "Target gender", values: ["Male", "Unisex"] }];
   if (q.audience === "feminine") filters.attributes = [{ name: "Target gender", values: ["Female", "Unisex"] }];
@@ -149,15 +199,39 @@ async function fetchPage(q: ShopQuery, cursor?: string): Promise<{ products: any
       }),
       signal: AbortSignal.timeout(TIMEOUT_MS),
     });
-    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const delay = retryDelay(res.headers.get("retry-after"));
+    if (!res.ok) {
+      if (res.status === 429 || delay) pauseCatalog(delay);
+      throw new ShopError(`HTTP ${res.status}`, res.status === 408 || res.status >= 500);
+    }
     const body: any = await res.json();
-    if (body.error) throw new Error(body.error.message);
+    const meta = body.result?._meta;
+    const detail = meta?.["com.shopify/error"];
+    const seconds = detail?.retry_after;
+    const wait = Number.isInteger(seconds) && seconds >= 1 && seconds <= 3600 ? seconds * 1000 : 0;
+    if (detail?.code === "rate_limited" || meta?.["com.shopify/upstream_status"] === 429 || wait ||
+        (delay && (body.error || body.result?.isError))) pauseCatalog(Math.max(wait, delay));
+    if (body.error || body.result?.isError) {
+      // Older Shop responses can report temporary failures only in text.
+      // Do not log arbitrary upstream messages, which may echo a shopper's query.
+      if (!detail?.code) {
+        const message = String(body.error?.message ?? body.result?.content?.[0]?.text ?? "");
+        if (/\brate[-_ ]limited\b|\bHTTP 429\b/i.test(message)) {
+          const after = Number(/retry after (\d+)\s*s/i.exec(message)?.[1]);
+          pauseCatalog(after >= 1 && after <= 3600 ? after * 1000 : 0);
+        }
+        if (/\b(?:busy|temporarily unavailable|upstream timeout)\b/i.test(message)) {
+          console.error("Shopify Catalog is busy");
+          throw new ShopError("Store search temporarily unavailable", true);
+        }
+      }
+      throw new ShopError("Catalog rejected search", detail?.code === "upstream_unavailable");
+    }
     const { products, pagination } = body.result?.structuredContent ?? {};
-    if (!Array.isArray(products)) throw new Error(String(body.result?.content?.[0]?.text ?? "unexpected reply").slice(0, 300));
+    if (!Array.isArray(products)) throw new ShopError("Unexpected catalog reply");
     return { products, cursor: pagination?.has_next_page ? pagination.cursor : undefined };
   } catch (error) {
-    const reason = error instanceof Error ? error.message : String(error);
-    console.error(`Store search failed: ${reason}`);
-    throw new ShopError(reason);
+    if (error instanceof ShopError) throw error;
+    throw new ShopError("Store search connection failed", true);
   }
 }
