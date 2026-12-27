@@ -1,10 +1,34 @@
 #!/usr/bin/env bash
-# Installs Vesta on the connected phone or emulator, opens it, and takes pictures into screens/
+# Install and test only on the workflow's disposable Android emulator.
 set -uo pipefail
+serial=$(adb -e get-serialno | tr -d '\r') || exit 1
+[[ $serial =~ ^emulator-[0-9]+$ ]] || exit 1
+export ANDROID_SERIAL="$serial"
+[[ $(adb shell getprop ro.kernel.qemu | tr -d '\r') == 1 ]] || exit 1
 mkdir -p screens
 shot() { adb exec-out screencap -p > "screens/$1.png"; echo "screen: $1"; }
-# What is on the screen, in words, once the wanted ones are there; a slow emulator gets a minute and a half
-words() { for _ in $(seq 18); do adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1; adb pull /sdcard/ui.xml "screens/$1" >/dev/null 2>&1; grep -q "$2" "screens/$1" && return; sleep 5; done; }
+# TalkBack exposes the web search box as an editable node. A title alone is not a usable shop.
+search_box() {
+  local node bounds='bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]"'
+  while IFS= read -r node; do
+    [[ $node == *'class="android.widget.EditText"'* && $node == *'enabled="true"'* && $node != *'password="true"'* ]] || continue
+    [[ $node =~ $2 && $node =~ $bounds ]] || continue
+    (( BASH_REMATCH[3] > BASH_REMATCH[1] && BASH_REMATCH[4] > BASH_REMATCH[2] )) || continue
+    x=$(( (BASH_REMATCH[1] + BASH_REMATCH[3]) / 2 ))
+    y=$(( (BASH_REMATCH[2] + BASH_REMATCH[4]) / 2 ))
+    return 0
+  done < <(grep -o '<node [^>]*>' "$1")
+  return 1
+}
+wait_box() {
+  for _ in $(seq "$3"); do
+    if adb shell uiautomator dump /sdcard/ui.xml >/dev/null 2>&1 &&
+       adb pull /sdcard/ui.xml "$1" >/dev/null 2>&1 && search_box "$1" "$2"; then return 0; fi
+    sleep 5
+  done
+  return 1
+}
+no_bar() { [[ -s $1 ]] && ! grep -qE 'id/(url_bar|title_url_container|toolbar)"' "$1"; }
 adb root >/dev/null 2>&1; sleep 3; adb wait-for-device
 # A fresh emulator is busy: its own home screen stops responding and says so on top of everything (2026-12-25)
 adb shell settings put global hide_error_dialogs 1
@@ -17,20 +41,33 @@ adb shell dumpsys package com.android.chrome | grep -m1 versionName
 adb install -r vesta/client/public/vesta.apk || exit 1
 sleep 20 # Android asks Google whether app and site belong together
 adb shell pm get-app-links co.ayrapetov.vesta | tee screens/links.txt
-adb shell am start -W -n co.ayrapetov.vesta/com.google.androidbrowserhelper.trusted.LauncherActivity
+adb shell am start -W -n co.ayrapetov.vesta/com.google.androidbrowserhelper.trusted.LauncherActivity || exit 1
 sleep 2; shot 1-start
-words ui.xml 'private test'; shot 2-open
+found=0
+wait_box screens/ui.xml 'Search stores|Black boots under' 18 && found=1
+shot 2-open
 adb shell dumpsys activity activities | grep -E "topResumedActivity|ResumedActivity" | head -3 | tee screens/activity.txt
 adb logcat -d | grep -iE "TWALauncher|OriginVerifier|digital_asset|DigitalAsset|co.ayrapetov.vesta" | tail -80 > screens/log.txt
 # Proof, not absence: Vesta's own words are on the screen, Chrome is showing them for the app, no address bar, no crash
 ok=1
 says() { if eval "$2"; then echo "PASS $1"; else echo "FAIL $1"; ok=0; fi; }
-says "Vesta's page is on the screen" "grep -q 'private test' screens/ui.xml"
-says "it fills the screen, no address bar" "grep -q 'private test' screens/ui.xml && ! grep -qE 'id/(url_bar|title_url_container|toolbar)\"' screens/ui.xml"
+says "Vesta's storefront and search box are on screen" "[[ \$found == 1 ]] && grep -qiE 'My stylist|Vesta home|Describe a piece' screens/ui.xml"
+says "it fills the screen, no address bar" "no_bar screens/ui.xml"
 says "shown by the app, not by a browser tab" "grep -qi 'customtab\|TrustedWeb' screens/activity.txt"
+# Tap the real bounds on this screen. Type without submitting or contacting a store.
+if [[ $ok == 1 ]]; then
+  says "search accepts text" 'adb shell input tap "$x" "$y" && sleep 1 && adb shell input text boots && wait_box screens/typed.xml "text=\"boots" 4'
+  shot 2-typed
+fi
 adb shell input keyevent KEYCODE_HOME; sleep 2
-adb shell input swipe 540 1900 540 500 300; sleep 3; shot 3-apps
-adb shell monkey -p co.ayrapetov.vesta -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1; sleep 10; shot 4-again
+size=$(adb shell wm size | tr -d '\r' | tail -1)
+if [[ $size =~ ([0-9]+)x([0-9]+) ]]; then
+  mid=$(( BASH_REMATCH[1] / 2 )); height=$(( BASH_REMATCH[2] ))
+  adb shell input swipe "$mid" "$((height * 4 / 5))" "$mid" "$((height / 4))" 300
+fi
+sleep 3; shot 3-apps
+adb shell monkey -p co.ayrapetov.vesta -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1 || exit 1
+sleep 10; shot 4-again
 adb shell dumpsys activity activities | grep -E "topResumedActivity" | head -1 | tee screens/activity2.txt
 says "opened a second time, still there" "grep -qi 'customtab\|TrustedWeb' screens/activity2.txt"
 adb logcat -d -b crash > screens/crash.txt
