@@ -237,6 +237,14 @@ it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 | Shoppers, 200 | Written by Duet, played against the live site | `npm run shoppers` |
 | Screens, about 120 checks | A clumsy user on a phone against a stand-in server, no AI, no cost. In Chrome's engine, and in Safari's with `IPHONE=1` | `npm run build`, `node test/phone/fake.mjs`, `python3 test/phone/clumsy.py` |
 
+## 2026-12-27 UTC
+
+| Problem | Change | Proof |
+|---|---|---|
+| Several shoppers could spend the same balance. A first chat in the tiny-budget fixture cost 900 millionths of a dollar against 800 allowed. | Reserve the maximum charge in one conditional database write before every model call, including retries. Release only verified savings on the original UTC day. Unknown charges stay reserved. The daily setting is unchanged. | Six concurrent requests with room for one now start one call. The 800 case answers by rules from the start. Fixtures also cover missing usage, errors, invalid limits and midnight. |
+| Supporting calls for a picture could use funds set aside for chat. A missing hand count or selfie comparison could allow an unchecked result. | Apply the picture ceiling throughout the request and withhold output if either check is missing. | The retry and the initial checks stop at their own ceiling. Both missing checks now return 503 in the test. |
+| A fresh Windows clone needed verification. | Checked the original 198 tests before changes and added 12 budget and picture cases. | Types, 210 tests, build and Worker dry run passed. Local phone fixtures ran 30 scenarios each in Chromium and WebKit, with 115 and 111 checks respectively. No paid AI or physical phone test. |
+
 ## Open
 
 | What | Matters when |

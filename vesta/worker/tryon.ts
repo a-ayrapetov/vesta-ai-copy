@@ -8,7 +8,7 @@
  */
 import * as z from "zod";
 import { ask, type Photo } from "./ai";
-import { addSpend, spentToday } from "./data";
+import { reserveAI, spentToday } from "./data";
 import { HttpError, type Env } from "./env";
 import { compare, inspect, loadPhoto, isGrown } from "./eyes";
 import { cover, open, save, sideBySide, within, type Box, type Picture } from "./pictures";
@@ -91,8 +91,11 @@ export function arrange(person: Picture, head: Box, garments: { name: string; pi
   };
 }
 
-export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garments: Garment[]): Promise<Response> {
-  if (!env.AI || (await spentToday(env.DB)) >= (Number(env.AI_DOLLARS_PER_DAY) || 0) * SHARE_OF_LIMIT) {
+export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, garments: Garment[]): Promise<Response> {
+  // All the checks and retries for this picture share the same ceiling. Leave the chat's settings alone.
+  const limit = (Number(site.AI_DOLLARS_PER_DAY) || 0) * SHARE_OF_LIMIT;
+  const env: Env = { ...site, AI_DOLLARS_PER_DAY: String(limit) };
+  if (!env.AI || (await spentToday(env.DB)) >= limit) {
     // The day of the counter ends at midnight UTC, which is early evening in New York
     const hours = Math.ceil(24 - (Date.now() / 3_600_000) % 24);
     throw new HttpError(503, `Pictures of you are used up for today. They're back in ${hours === 1 ? "an hour" : `${hours} hours`}. Here's your look, laid out meanwhile.`);
@@ -157,7 +160,9 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
     form.append("height", String(side(person.height)));
     const packed = new Response(form);
     // Counted before it runs: a picture that fails or comes too late may still be on the bill
-    await addSpend(env.DB, dollars);
+    if (!(await reserveAI(env.DB, limit, Math.ceil(dollars * 1e6)))) {
+      throw new HttpError(503, "Pictures of you are used up for today. Here's your look, laid out meanwhile.");
+    }
     const result: any = await Promise.race([
       env.AI!.run(id as any, { multipart: { body: packed.body, contentType: packed.headers.get("content-type") } } as any),
       new Promise((_, no) => setTimeout(() => no(new Error("too slow")), TIMEOUT_MS)),
@@ -184,7 +189,7 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
         countHands(env, { contentType, base64: image }),
       ]);
       console.log(JSON.stringify({ tryon: tries, by: model.id.slice(-2), ...seen, hands, ms: Date.now() - started }));
-      if (!seen) {
+      if (!seen || hands === null) {
         why = "Trying on isn't working right now. Try again in a minute.";
         break;
       }
@@ -193,7 +198,7 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
         why = "I couldn't make a good picture with these pieces. Try other ones.";
         continue;
       }
-      if ((hands ?? 0) > 2) {
+      if (hands > 2) {
         why = "The picture came out wrong this time. Try again, or use another photo.";
         prompt += " Important: the person has exactly two arms and two hands, in the same place as in image 0. The last try added a third.";
         continue;
@@ -206,6 +211,10 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
       // A selfie that came back as a whole person: the face is right, the body is somebody else's. The head gives it away, it got
       // smaller. Asking the eyes was too close to call: a good picture scored 0.43 (2026-12-25)
       const after = body.hips ? null : await readPerson(env, { contentType: photo.contentType, base64: image }, { ...person, width: side(person.width), height: side(person.height) });
+      if (!body.hips && !after?.head) {
+        why = "Trying on isn't working right now. Try again in a minute.";
+        break;
+      }
       if (after?.head && (after.head.bottom - after.head.top) / side(person.height) < 0.7 * ((head.bottom - head.top) / person.height)) {
         why = "I couldn't get a picture that really looks like you this time. Try again, or use a photo from the knees up.";
         prompt += " Important: the last try moved the camera back and made up parts of the body that image 0 does not show. Frame it exactly like image 0.";
@@ -227,6 +236,10 @@ export async function tryOn(env: Env, photo: Photo & { bytes: Uint8Array }, garm
       if (seen.slim <= 0.35) break;
       prompt += " Important: keep the full width of the waist, belly, hips, arms and thighs of image 0. The clothes are cut in exactly that size; a slimmer body is wrong.";
     } catch (error) {
+      if (error instanceof HttpError) {
+        why = error.message;
+        break;
+      }
       const message = (error instanceof Error ? error.message : String(error)).slice(0, 300);
       console.error(`${model.id} failed after ${Date.now() - started} ms: ${message}`);
       // Their filter now and then flags a harmless picture (3030). Every try comes out different, so trying again is fair

@@ -69,6 +69,14 @@ Everyday AI for other small jobs (reading, sorting, looking things up) can use t
 
 R2 needs a card on file; the first 10 GB are free.
 
+### How the spending guard works as of 2026-12-27 UTC
+
+The table above estimates typical use. The free allocation is shared across the account. Question count varies with the models, other Workers and picture use.
+
+The AI counter holds an upper bound before a call starts. One D1 statement accepts or refuses the hold for all concurrent visitors. Text calls allow the model context of 1,048,576 input tokens plus the requested completion cap. Vision allows 65,536 tokens. Successful metered calls release unused money. A timeout or invalid usage report leaves the full hold in place. Image charges keep the conservative fixed allowance per attempt for the current input and output sizes. This can switch chat to rules early. The guard applies to this app at the configured model prices. It cannot set an account-wide invoice limit.
+
+Before changing a model, check [Cloudflare pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/), the model context and completion cap, [clef-2 limits](https://developers.cloudflare.com/workers-ai/models/clef-2/) and the image sizes used in the app. Run the budget tests before release.
+
 ## 3. GitHub
 
 | Thing | Value |

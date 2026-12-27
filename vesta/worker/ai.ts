@@ -3,7 +3,7 @@
  * Cloudflare account, with a daily limit in dollars. Gives null when the money for
  * today is spent or no model answers, and the caller goes on without AI, for free.
  */
-import { addSpend, spentToday } from "./data";
+import { reserveAI } from "./data";
 import type { Env } from "./env";
 
 export interface Photo { contentType: string; base64: string }
@@ -36,14 +36,15 @@ export async function ask<T>(env: Env, q: Question<T>): Promise<T | null> {
   for (const id of (env.AI_MODELS || "").split(",").map((m) => m.trim()).filter(Boolean)) {
     const model = MODELS[id];
     if (!model || (q.photo && !model.sees)) continue;
-    if ((await spentToday(env.DB)) >= limit) {
-      console.log(`AI limit of $${limit} for today is reached; answering without AI`);
-      return null;
-    }
+    // All four models accept up to 1,048,576 tokens including photos. Tokenization is only known afterwards.
+    const maximum = Math.ceil(1_048_576 * model.in + q.maxTokens * model.out);
     const started = Date.now();
     try {
-      const { raw, dollars } = await run(env, id, model, q);
-      await addSpend(env.DB, dollars);
+      const settle = await reserveAI(env.DB, limit, maximum);
+      if (!settle) continue;
+      const { raw, cost } = await run(env, id, model, q);
+      if (cost !== null) await settle(cost);
+      const dollars = (cost ?? maximum) / 1e6;
       const answer = raw === null ? null : q.parse(raw);
       console.log(JSON.stringify({ ai: id, ms: Date.now() - started, dollars, ok: answer !== null }));
       if (answer !== null) return answer;
@@ -55,7 +56,7 @@ export async function ask<T>(env: Env, q: Question<T>): Promise<T | null> {
   return null;
 }
 
-async function run<T>(env: Env, id: string, model: (typeof MODELS)[string], q: Question<T>): Promise<{ raw: unknown; dollars: number }> {
+async function run<T>(env: Env, id: string, model: (typeof MODELS)[string], q: Question<T>): Promise<{ raw: unknown; cost: number | null }> {
   const system = `${q.system}\n\nAnswer with one JSON object that matches this JSON Schema, and nothing else:\n${JSON.stringify(q.schema)}`;
   const input = {
     messages: [
@@ -67,7 +68,7 @@ async function run<T>(env: Env, id: string, model: (typeof MODELS)[string], q: Q
           : q.text,
       },
     ],
-    max_tokens: q.maxTokens,
+    max_completion_tokens: q.maxTokens,
     response_format: { type: "json_object" },
     ...model.options,
   };
@@ -76,12 +77,10 @@ async function run<T>(env: Env, id: string, model: (typeof MODELS)[string], q: Q
     new Promise((_, no) => setTimeout(() => no(new Error("too slow")), TIMEOUT_MS)),
   ]);
   const content = result?.choices?.[0]?.message?.content ?? result?.response ?? "";
-  const usage = result?.usage ?? {};
-  // Without a usage report, count generously: 3 characters a token, 1,500 tokens a photo
-  const tokensIn = usage.prompt_tokens ?? Math.ceil((system.length + q.text.length) / 3) + (q.photo ? 1500 : 0);
-  const tokensOut = usage.completion_tokens ?? q.maxTokens;
-  const dollars = (tokensIn * model.in + tokensOut * model.out) / 1e6;
-  return { raw: typeof content === "object" ? content : readJson(String(content)), dollars };
+  const { prompt_tokens: inputCount, completion_tokens: outputCount } = result?.usage ?? {};
+  const cost = Number.isSafeInteger(inputCount) && inputCount >= 0 && Number.isSafeInteger(outputCount) && outputCount >= 0
+    ? Math.ceil(inputCount * model.in + outputCount * model.out) : null;
+  return { raw: typeof content === "object" ? content : readJson(String(content)), cost };
 }
 
 /** The JSON object in a reply, also when the model wrapped it in words or a code fence. */

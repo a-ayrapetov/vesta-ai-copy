@@ -4,11 +4,11 @@
  * for up to 32 photos in one call of about a third of a second.
  * https://developers.cloudflare.com/workers-ai/models/clef-2/
  */
-import { addSpend, spentToday } from "./data";
+import { reserveAI, spentToday } from "./data";
 import type { Env } from "./env";
 
 const MODEL = "@cf/cloudflare/clef-2";
-const DOLLARS_PER_TOKEN = 0.24 / 1e6;
+const MICRODOLLARS_PER_TOKEN = 0.24;
 export const MAX_PHOTOS = 32;
 const PHOTO_WIDTH = 256; // smaller photos are scaled up by the model, larger ones only cost more
 const PHOTO_BYTES = 3_000_000;
@@ -49,12 +49,16 @@ async function judge(env: Env, state: string, images: Picture[], questions: Reco
   const started = Date.now();
   try {
     // Past the day's limit nobody looks; every caller treats that as "could not look"
-    if (!env.AI || (await spentToday(env.DB)) >= (Number(env.AI_DOLLARS_PER_DAY) || 0)) return null;
+    if (!env.AI) return null;
+    // clef-2 counts both the images and questions inside its 65,536-token input window.
+    const settle = await reserveAI(env.DB, Number(env.AI_DOLLARS_PER_DAY), Math.ceil(65_536 * MICRODOLLARS_PER_TOKEN));
+    if (!settle) return null;
     const result: any = await Promise.race([
       env.AI!.run(MODEL as any, { model: "clef-2", state, images, questions: Object.fromEntries(Object.entries(questions).map(([id, instructions]) => [id, { type: "noul", instructions }])) } as any),
       new Promise((_, no) => setTimeout(() => no(new Error("too slow")), LOOK_MS)),
     ]);
-    await addSpend(env.DB, (result?.usage?.input_tokens ?? images.length * 200) * DOLLARS_PER_TOKEN);
+    const tokens = result?.usage?.input_tokens;
+    if (Number.isSafeInteger(tokens) && tokens >= 0) await settle(Math.ceil(tokens * MICRODOLLARS_PER_TOKEN));
     console.log(JSON.stringify({ ai: MODEL, photos: images.length, ms: Date.now() - started }));
     const answers = Object.entries<any>(result?.answers ?? {}).filter(([, a]) => typeof a?.noul === "number");
     return Object.fromEntries(answers.map(([id, a]) => [id, a.noul]));

@@ -100,8 +100,27 @@ export async function spentToday(db: D1Database): Promise<number> {
   const row = await db.prepare("SELECT n FROM counters WHERE day = ? AND name = 'ai_microdollars'").bind(today()).first<{ n: number }>();
   return (row?.n ?? 0) / 1e6;
 }
-export const addSpend = (db: D1Database, dollars: number) =>
-  db.prepare("INSERT INTO counters (day, name, n) VALUES (?1, 'ai_microdollars', ?2) ON CONFLICT (day, name) DO UPDATE SET n = n + ?2").bind(today(), Math.ceil(dollars * 1e6)).run();
+
+/** Reserve before contacting AI. A single conditional write prevents two shoppers spending the same money.
+ * A timeout or unknown usage leaves the full amount charged against the original UTC day. */
+export async function reserveAI(db: D1Database, limitDollars: number, maximum: number) {
+  const limit = Math.floor(limitDollars * 1e6);
+  if (!Number.isSafeInteger(limit) || !Number.isSafeInteger(maximum) || maximum <= 0 || maximum > limit) return null;
+  const day = today();
+  const held = await db.prepare(
+    "INSERT INTO counters (day, name, n) VALUES (?1, 'ai_microdollars', ?2) " +
+    "ON CONFLICT (day, name) DO UPDATE SET n = n + ?2 WHERE n <= ?3 - ?2"
+  ).bind(day, maximum, limit).run();
+  if (held.meta.changes !== 1) return null;
+
+  let settled = false;
+  return async (used: number) => {
+    if (settled || !Number.isSafeInteger(used) || used < 0 || used >= maximum) return;
+    settled = true;
+    await db.prepare("UPDATE counters SET n = n - ?1 WHERE day = ?2 AND name = 'ai_microdollars'")
+      .bind(maximum - used, day).run();
+  };
+}
 
 /** Adds one to today's count under this name and gives back the new count. */
 export async function countToday(db: D1Database, name: string): Promise<number> {

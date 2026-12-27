@@ -15,6 +15,14 @@ Owner: Arkadiy Ayrapetov. No coding background. He directs, the AI does the work
 
 If the head of `vesta-cloud` is not the commit you were told, another session wrote in between: read its commits first.
 
+## Update for 2026-12-27 UTC
+
+The table above and the laptop paths below describe the original handoff. On another machine use the local app instructions. Start from the current vesta-cloud branch. Confirm the deployed version from the Worker deployment history and the build time from /api/health. The original 198 tests passed before changes. This version has 210 passing tests, a clean type check, a production build and a successful deployment preview. Phone fixtures passed in Chromium and WebKit. Real model behavior and physical phones were not retested.
+
+Every text, vision and image call now reserves money first. The D1 counter includes active holds and uncertain costs, so it can be higher than usage on the provider bill. Chat falls back to rules when it cannot reserve a call. With the current full-context allowance that can happen roughly $0.316 before the daily limit. All try-on calls share the 80% ceiling. An incomplete hand or selfie check prevents showing an unchecked picture. No new migration or credentials are required.
+
+For an existing installation keep the local site key out of the deployment directory. Confirm the exact database and bucket, both remote secret names, migration status and rollback version before releasing. Verify that the authenticated cookie opens the protected homepage after release. A successful public health response alone proves no access rights.
+
 ## 1. What this is
 
 Vesta is a fashion app by Anisa, Arkadiy's friend. She built a first version (Express, Postgres, Docker, Python, an Anthropic key, 12 demo products). At her request Arkadiy had it rebuilt. Her original is `AnisaAl/vesta-ai-copy`, branch `main`: untouched, stays untouched.

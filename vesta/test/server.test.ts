@@ -1,5 +1,8 @@
 import { Client } from "@modelcontextprotocol/client";
 import { encode as encodePng } from "fast-png";
+import { ask } from "../worker/ai";
+import { reserveAI } from "../worker/data";
+import { mayRead } from "../worker/eyes";
 import { open } from "../worker/pictures";
 import { afterAll, afterEach, expect, test, vi } from "vitest";
 import { isEyes, isPlan, isTryOn, KEY, offered, PHOTO, TINY, plan, RECORDED, says, sees, server, SITE, stopServer, type AiCall } from "./helpers";
@@ -141,6 +144,122 @@ test("the answer comes without the eyes when photos or the model fail", async ()
 
 // ---------- money ----------
 
+const day = () => new Date().toISOString().slice(0, 10);
+const seedSpend = (db: D1Database, amount: number) =>
+  db.prepare("INSERT INTO counters (day, name, n) VALUES (?, 'ai_microdollars', ?)").bind(day(), amount).run();
+const balance = async (db: D1Database, date = day()) =>
+  (await db.prepare("SELECT n FROM counters WHERE day = ? AND name = 'ai_microdollars'").bind(date).first<{ n: number }>())?.n ?? 0;
+const tinyQuestion = { system: "Reply in JSON", text: "Boots", schema: {}, parse: () => true, maxTokens: 100 };
+
+test("budget guard: a tiny allowance cannot pay for even a first plan", async () => {
+  const { browser, aiCalls, env } = await server({ ai: good(), env: { AI_DOLLARS_PER_DAY: "0.0008" } });
+  const { data } = await (await browser()).say("a black leather jacket");
+  expect(await balance(env.DB)).toBeLessThanOrEqual(800);
+  expect(aiCalls).toHaveLength(0);
+  expect(data.by).toBe("rules");
+  expect(allItems(data).length).toBeGreaterThan(0);
+});
+
+test("budget guard: the last microdollar cannot start a text or vision call", async () => {
+  const { env, aiCalls } = await server({ ai: good() });
+  await seedSpend(env.DB, 4_999_999);
+  const results = await Promise.all([ask(env, tinyQuestion), mayRead(env, { content_type: "image/jpeg", base64: PHOTO.split(",")[1] })]);
+  expect(aiCalls).toHaveLength(0);
+  expect(results).toEqual([null, null]);
+  expect(await balance(env.DB)).toBe(4_999_999);
+});
+
+test("budget guard: simultaneous shoppers cannot spend the same remaining money", async () => {
+  const { env, aiCalls } = await server({ ai: async () => {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    return says({}, { prompt_tokens: 1_000_000, completion_tokens: 100 });
+  } });
+  await seedSpend(env.DB, 4_680_000);
+  const results = await Promise.all(Array.from({ length: 6 }, () => ask(env, tinyQuestion)));
+  expect(aiCalls).toHaveLength(1);
+  expect(results.filter(Boolean)).toHaveLength(1);
+  expect(await balance(env.DB)).toBe(4_980_120);
+});
+
+test.each(["error", "missing usage", "negative usage"])("budget guard: retain the reservation on %s", async (fault) => {
+  const { env, aiCalls } = await server({ ai: () => {
+    if (fault === "error") throw new Error("uncertain charge");
+    return { response: {}, usage: fault === "missing usage" ? undefined : { prompt_tokens: -1, completion_tokens: 0 } };
+  } });
+  await seedSpend(env.DB, 4_680_000);
+  await ask(env, tinyQuestion);
+  expect(await ask(env, tinyQuestion)).toBeNull();
+  expect(aiCalls).toHaveLength(1);
+  const n = await balance(env.DB);
+  expect(n).toBeGreaterThan(4_990_000);
+  expect(n).toBeLessThanOrEqual(5_000_000);
+});
+
+test("budget guard: a refund after midnight is applied once to the original UTC day", async () => {
+  const { env } = await server();
+  const before = day();
+  const settle = await reserveAI(env.DB, 5, 800);
+  expect(await balance(env.DB)).toBe(800);
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(Date.now() + 86_400_000);
+    await seedSpend(env.DB, 2_000);
+    await settle!(300);
+    await settle!(300);
+    expect(await balance(env.DB, before)).toBe(300);
+    expect(await balance(env.DB)).toBe(2_000);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+test("budget guard: invalid settings deny spending even on an empty day", async () => {
+  const { env, aiCalls } = await server({ ai: good() });
+  for (const value of ["Infinity", "NaN", "0", "-1", ""]) {
+    expect(await ask({ ...env, AI_DOLLARS_PER_DAY: value }, tinyQuestion)).toBeNull();
+  }
+  expect(aiCalls).toHaveLength(0);
+  expect(await balance(env.DB)).toBe(0);
+});
+
+test("budget guard: even the first picture checks respect the share kept for chat", async () => {
+  const { env, browser, aiCalls } = await server({ ai: dresser() });
+  await seedSpend(env.DB, 3_999_999);
+  const result = await (await browser()).send("POST", "/api/tryon", wear());
+  expect(result.status).toBe(503);
+  expect(aiCalls).toHaveLength(0);
+  expect(await balance(env.DB)).toBe(3_999_999);
+});
+
+test.each(["hands", "selfie"])("budget guard: no picture without its final %s check", async (missing) => {
+  let made = false;
+  const { browser } = await server({ ai: (call) => {
+    if (isTryOn(call)) made = true;
+    if (made && !isTryOn(call) && !isEyes(call)) {
+      const counting = /every hand/i.test(call.input.messages[0].content);
+      if (counting === (missing === "hands")) return says({});
+      if (counting) return says({ hands: [] });
+    }
+    return dresser({ hips: 0 })(call);
+  } });
+  const result = await (await browser()).send("POST", "/api/tryon", wear());
+  expect(made).toBe(true);
+  expect(result.status).toBe(503);
+});
+
+test("budget guard: the expensive picture retry needs its own money", async () => {
+  // Simulate other shoppers using the balance while the first picture is being made.
+  const { env, browser, aiCalls } = await server({ ai: async (call): Promise<unknown> => {
+    if (!isTryOn(call)) return dresser()(call);
+    await env.DB.prepare("UPDATE counters SET n = 3990000 WHERE name = 'ai_microdollars'").run();
+    throw new Error("3030");
+  } });
+  const result = await (await browser()).send("POST", "/api/tryon", wear());
+  expect(aiCalls.filter(isTryOn).map((call) => call.model.slice(-2))).toEqual(["4b"]);
+  expect(result.status).toBe(503);
+  expect(await balance(env.DB)).toBeLessThanOrEqual(4_000_000);
+});
+
 test("the cost of every AI call is counted: plan, eyes and pick", async () => {
   const { browser, env, aiCalls } = await server({ ai: good() });
   await (await browser()).say("a black leather jacket");
@@ -151,7 +270,9 @@ test("the cost of every AI call is counted: plan, eyes and pick", async () => {
 });
 
 test("at the daily limit the AI stops and the chat goes on for free", async () => {
-  const { browser, aiCalls } = await server({ ai: good(), env: { AI_DOLLARS_PER_DAY: "0.0008" } });
+  // Enough for one full plan reservation and the actual call, too little for a second plan.
+  // The original $0.0008 case is checked separately above, including the first request.
+  const { browser, aiCalls } = await server({ ai: good(), env: { AI_DOLLARS_PER_DAY: "0.3162" } });
   const anna = await browser();
   expect((await anna.say("a black leather jacket")).data.by).toBe("ai");
   const calls = aiCalls.length;
@@ -245,6 +366,7 @@ const garment = (name: string) => ({ name, image: JACKET });
 const dresser = (over: Record<string, number> = {}, head: object | null = { left: 40, top: 5, right: 60, bottom: 25 }) => (call: AiCall) =>
   isTryOn(call) ? { image: PHOTO.split(",")[1] }
   : isEyes(call) ? { answers: Object.fromEntries(Object.keys(call.input.questions).map((id) => [id, { type: "noul", noul: over[id] ?? (/^(bare|shoes|hat)/.test(id) || ["minor", "undressed", "slim"].includes(id) ? 0.02 : 0.97) }])), usage: { input_tokens: 1000 } }
+  : /every hand/i.test(call.input.messages[0].content) ? says({ hands: ["left", "right"] })
   : says({ head, hips: over.hips !== 0, feet: over.feet !== 0 });
 const wear = (over: object = {}) => ({ photo: PHOTO, garments: [garment("Brown jacket")], ...over });
 const sentForm = (call: AiCall) => new Response(call.input.multipart.body, { headers: { "content-type": call.input.multipart.contentType } }).formData();
