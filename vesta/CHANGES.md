@@ -333,6 +333,19 @@ The first Android 15 run opened the app twice without crashing. Chrome exposed a
 | Cancelling a photo while it loaded still drew the image or started a scan. | Close the bitmap and skip pending work. Keep the shared scanner ready for another photo. | A paused decode failed before the change. Both phone engines now cancel without drawing the photo, loading the model or uploading anything. Reopening works. |
 | Showing the photo made another full-size canvas. Selecting a person read every pixel of the original image. | Display the existing canvas and read only the rectangle around the chosen outline. Keep masking and rechecking the result. | The 800 by 400 test image previously required 320,000 source pixels per selection. The new reads used 94,864 to 95,256. All eight comparison screenshots were identical. |
 
+## Laptop review of 7d9371e, 2026-12-27 UTC
+
+| Problem | Change | Evidence |
+|---|---|---|
+| Provider exceptions echoed a synthetic private message in the logs. | Keep model name and duration. Omit raw provider errors, unexpected request details and stream errors. | A simulated error appeared in all four model logs before the change. The regression now passes and fitting still returns a generic 503. |
+| A single strong match left 15% mismatches available to the picker. | Apply the existing 20% floor when one or two strong choices exist. Keep the stricter filters for larger selections. | A simulated jacket search now retains 95% and 25% matches and drops 15%. |
+| Repeated model names could reserve money for the same failed answer twice. | Trim and deduplicate the configured list in order per question. | Four simulated attempts became two. Daily allowance and model selection are unchanged. |
+| Check whether a one-letter validation error blocks a restored valid search. | Added a Back and resubmit check. The existing code passed. | Chromium at 384 and 1280 pixels and WebKit at 384 pixels passed. |
+
+The original 517 tests passed locally. With the three new server cases, 520 passed. Type checks and build passed.
+Offline browser fixtures covered public shopping, saving, denied storage, two tabs, interrupted uploads and selected-person crops.
+The laptop had the test kit only. Separate visitor spending limits, new storefront fitting, storage, saved transfers, visitor mode, redesign and denim artwork from the unpublished candidate still need that source. No paid model calls.
+
 ## Open
 
 | What | Matters when |

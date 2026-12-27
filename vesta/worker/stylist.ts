@@ -404,7 +404,13 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promi
       rail.items = rail.items.filter((item) => !worn.has(item.id) && !hateful.has(item.id));
       const right = rail.items.filter((item) => (match.get(item.id) ?? 0) >= 0.5);
       // Clearly something else: out, as long as something right is left
-      if (right.length >= 1) rail.items = rail.items.filter((item) => (match.get(item.id) ?? (right.length >= 3 ? 0 : 1)) >= (right.length >= 4 ? 0.5 : right.length >= 3 ? 0.4 : 0.1));
+      if (right.length) {
+        const minimum = right.length >= 4 ? 0.5 : right.length >= 3 ? 0.4 : 0.2;
+        rail.items = rail.items.filter((item) => {
+          const score = match.get(item.id);
+          return score === undefined ? right.length < 3 : score >= minimum;
+        });
+      }
     }
   };
   await see(rails);

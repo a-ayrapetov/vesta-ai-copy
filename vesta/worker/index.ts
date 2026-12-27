@@ -159,8 +159,8 @@ async function chat(request: Request, env: Env, owner: string, ctx: ExecutionCon
   ctx.waitUntil(
     run((labels) => void send({ step: "looking", labels }))
       .then((done) => send({ step: "done", ...done }))
-      .catch((error) => {
-        console.error(`chat failed: ${error instanceof Error ? error.message : error}`);
+      .catch(() => {
+        console.error("Chat stream failed");
         return send({ step: "error", message: "Something broke on my side. Send that again." });
       })
       .finally(() => writer.close().catch(() => {})),
@@ -404,7 +404,7 @@ export default {
     } catch (error) {
       if (error instanceof HttpError) return finish(Response.json({ message: error.message }, { status: error.status }));
       if (error instanceof ShopError) return finish(Response.json({ message: "The stores are not answering right now. Try again in a minute." }, { status: 503 }));
-      console.error(`${request.method} ${url.pathname}: ${error instanceof Error ? error.stack : error}`);
+      console.error(`${request.method} request failed`);
       return finish(Response.json({ message: "Something broke on my side. Try again." }, { status: 500 }));
     }
   },

@@ -565,6 +565,17 @@ test("what the photo shows beats what the title says", async () => {
   expect(allItems(data)).toHaveLength(3);
 });
 
+test("one strong jacket match excludes a 15 percent mismatch even when the picker selects both", async () => {
+  const { browser, aiCalls } = await server({
+    ai: good({ eyes: (_q, n) => n === 1 ? 0.15 : n === 2 ? 0.95 : 0.25, picks: [1, 2] }),
+  });
+  await (await browser()).say("a black leather jacket");
+  const pick = aiCalls.find((c) => !isEyes(c) && !isPlan(c))!;
+  expect(offered(pick).join(" ")).toContain("95% match");
+  expect(offered(pick).join(" ")).toContain("25% match");
+  expect(offered(pick).join(" ")).not.toContain("15% match");
+});
+
 test("when nothing looks right, the stylist hears it instead of getting an empty page", async () => {
   const { browser, aiCalls } = await server({ ai: good({ eyes: () => 0.02 }) });
   await (await browser()).say("a black leather jacket");
@@ -611,6 +622,32 @@ test("automatic chat retry: never send another picture without a deliberate tap"
   expect(aiCalls).toHaveLength(0);
   expect(storeCalls).toHaveLength(0);
 });
+test("budget guard: repeated model names never pay twice for the same failed answer", async () => {
+  const { env, aiCalls } = await server({ ai: () => { throw new Error("model unavailable"); } });
+  const [first, second] = env.AI_MODELS!.split(",");
+  env.AI_MODELS = `${first}, ${first} ,${second},${second}`;
+  expect(await ask(env, tinyQuestion)).toBeNull();
+  expect(aiCalls.map(call => call.model)).toEqual([first, second]);
+});
+
+test("provider errors keep private input out of stylist, photo and fitting logs", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const fail = () => { throw new Error("5007: synthetic-private-input"); };
+  try {
+    const { env } = await server({ ai: fail });
+    expect(await ask(env, tinyQuestion)).toBeNull();
+    expect(await mayRead(env, { content_type: "image/jpeg", base64: PHOTO.split(",")[1] })).toBeNull();
+    const script = dresser();
+    const { browser } = await server({ ai: (call) => isTryOn(call) ? fail() : script(call) });
+    const answer = await (await browser()).send("POST", "/api/tryon", wear());
+    expect(answer.status).toBe(503);
+    expect(log.mock.calls.length).toBeGreaterThanOrEqual(3);
+    expect(log.mock.calls.flat().join(" ")).not.toContain("synthetic-private-input");
+  } finally {
+    log.mockRestore();
+  }
+});
+
 test("budget guard: a tiny allowance cannot pay for even a first plan", async () => {
   const { browser, aiCalls, env } = await server({ ai: good(), env: { AI_DOLLARS_PER_DAY: "0.0008" } });
   const { data } = await (await browser()).say("a black leather jacket");

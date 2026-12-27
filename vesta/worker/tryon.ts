@@ -287,7 +287,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         break;
       }
       const message = (error instanceof Error ? error.message : String(error)).slice(0, 300);
-      console.error(`${model.id} failed after ${Date.now() - started} ms: ${message}`);
+      console.error(`${model.id} failed after ${Date.now() - started} ms`);
       // Their filter now and then flags a harmless picture (3030). Every try comes out different, so trying again is fair
       if (!/\b3030\b/.test(message)) {
         why = "Trying on isn't working right now. Try again in a minute.";
