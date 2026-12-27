@@ -77,6 +77,28 @@ function itemPrices(text: string) {
   return each || total ? { maxPriceCents: each ?? total } : priceBounds(text, 1);
 }
 
+// Follow short refinements back to one product request. A new subject or a cleared
+// budget ends the chain. Never turn a whole outfit's total into a per-piece limit.
+export function previousItemRequest(message: string, earlier: string[]) {
+  const refinement = (ask: string) => {
+    const words = withoutPrices(ask);
+    if (!/[a-z]/i.test(words) || /[^\x00-\x7f]/.test(words)) return false;
+    if (/\b(?:outfit|look|any price|no (?:price |budget )?limit|no budget|ignore|without|forget)\b/i.test(words)) return false;
+    return topicWords(words).every(word => extractColorTerms(word).length > 0);
+  };
+  if (!refinement(message)) return;
+  let color = extractColorTerms(message);
+  let limit: string | undefined;
+  for (const ask of earlier) {
+    if (!color.length) color = extractColorTerms(ask);
+    const bounds = priceBounds(ask);
+    if (!limit && (bounds.minPriceCents || bounds.maxPriceCents)) limit = ask;
+    if (refinement(ask)) continue;
+    if (!topicWords(ask).length || outfitLimits(ask).total) return;
+    return { subject: ask, color, limit };
+  }
+}
+
 interface Occasion { test: RegExp; name: string; style: string; advice: string }
 const OCCASIONS: Occasion[] = [
   { test: /\b(?:funeral|memorial)\b/i, name: "a funeral", style: "black formal", advice: "Dark, plain and covered. No logos, no bright colors." },
@@ -258,21 +280,19 @@ export async function answerByRules(r: Pick<Request, "message" | "photo" | "past
   let named = spelled.named;
   let topic = topicWords(spelled.text);
   const rejected = REJECTS.test(message);
-  const colorsOnly = topic.every((w) => extractColorTerms(w).length > 0); // true for an empty topic too
-  if ((rejected || MORE.test(message) || colorsOnly) && colorsOnly) {
-    // "more", "men's", "in black", "under $50": keep talking about the last thing asked for
-    const last = earlier.find((t) => topicWords(t).length > 0);
-    if (last) {
-      const before = readNamedProduct(last, detectAnchorCategory(last) !== "unknown");
-      named ??= before.named;
-      const found = (w: string) => shownNames.some((name) => name.includes(w.match(MODEL)?.[1] ?? w));
-      // A model number that found nothing the first time is not searched again
-      topic = [...topic, ...topicWords(before.text).filter((w) => !topic.includes(w) && !(before.named && MODEL.test(w) && shownNames.length > 0 && !found(w)))];
-      if (s.prices.minPriceCents === undefined && s.prices.maxPriceCents === undefined) s.prices = itemPrices(last);
-    }
+  const previous = previousItemRequest(message, earlier);
+  if (previous) {
+    const before = readNamedProduct(previous.subject, detectAnchorCategory(previous.subject) !== "unknown");
+    named ??= before.named;
+    const found = (w: string) => shownNames.some((name) => name.includes(w.match(MODEL)?.[1] ?? w));
+    // Keep the most recent color, dropping a superseded one from the original query.
+    topic = [...previous.color, ...topicWords(before.text).filter((w) =>
+      !(previous.color.length && extractColorTerms(w).length) &&
+      !(before.named && MODEL.test(w) && shownNames.length > 0 && !found(w)))];
+    if (previous.limit && s.prices.minPriceCents === undefined && s.prices.maxPriceCents === undefined) s.prices = itemPrices(previous.limit);
   }
   // "boots" right after "heavy metal": the style still counts
-  if (!named && topic.length > 0 && topic.every((w) => detectAnchorCategory(w) !== "unknown" || extractColorTerms(w).length > 0) && earlier[0]) {
+  if (!named && topic.length > 0 && topic.every((w) => detectAnchorCategory(w) !== "unknown" || extractColorTerms(w).length > 0) && !previous && earlier[0]) {
     const style = readNamedProduct(earlier[0], false);
     if (!style.named && detectAnchorCategory(earlier[0]) === "unknown") topic = [...topicWords(style.text).filter((w) => !topic.includes(w)), ...topic];
   }

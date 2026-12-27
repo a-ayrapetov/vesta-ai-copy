@@ -33,16 +33,44 @@ async function detect(source: HTMLCanvasElement, signal?: AbortSignal) {
   return { people, width: grid.width, height: grid.height };
 }
 
+async function photoCanvas(file: File, signal?: AbortSignal) {
+  function draw(image: ImageBitmap | HTMLImageElement, width: number, height: number) {
+    if (signal?.aborted) throw signal.reason;
+    const scale = Math.min(1, 2048 / Math.max(width, height));
+    const source = canvas(Math.round(width * scale), Math.round(height * scale));
+    source.getContext("2d")!.drawImage(image, 0, 0, source.width, source.height);
+    return source;
+  }
+
+  let bitmap: ImageBitmap;
+  try { bitmap = await createImageBitmap(file); }
+  catch (error) {
+    // Some phone JPEGs open in the browser's image decoder but not as bitmaps.
+    // Keep the temporary URL local and use the image's orientation-aware dimensions.
+    if (signal?.aborted) throw signal.reason;
+    if (file.type !== "image/jpeg" && file.type !== "image/png") throw error;
+    const image = new Image();
+    const url = URL.createObjectURL(file);
+    const cancel = () => image.removeAttribute("src");
+    try {
+      signal?.addEventListener("abort", cancel, { once: true });
+      image.src = url;
+      await image.decode();
+      return draw(image, image.naturalWidth, image.naturalHeight);
+    } catch {
+      throw signal?.aborted ? signal.reason : error;
+    } finally {
+      signal?.removeEventListener("abort", cancel);
+      URL.revokeObjectURL(url);
+    }
+  }
+  try { return draw(bitmap, bitmap.width, bitmap.height); }
+  finally { bitmap.close(); }
+}
+
 export async function groupPhoto(file: File, signal?: AbortSignal) {
   if (signal?.aborted) throw signal.reason;
-  const bitmap = await createImageBitmap(file);
-  let source: HTMLCanvasElement;
-  try {
-    if (signal?.aborted) throw signal.reason;
-    const scale = Math.min(1, 2048 / Math.max(bitmap.width, bitmap.height));
-    source = canvas(Math.round(bitmap.width * scale), Math.round(bitmap.height * scale));
-    source.getContext("2d")!.drawImage(bitmap, 0, 0, source.width, source.height);
-  } finally { bitmap.close(); }
+  const source = await photoCanvas(file, signal);
   return { source, signal, ...await detect(source, signal) };
 }
 

@@ -96,8 +96,8 @@ async function judge(env: Env, state: string, images: Picture[], questions: Reco
       answers[id] = score;
     }
     return answers;
-  } catch (error) {
-    console.error(`${MODEL} failed after ${Date.now() - started} ms: ${error instanceof Error ? error.message.slice(0, 300) : "unknown"}`);
+  } catch {
+    console.error(`${MODEL} failed after ${Date.now() - started} ms`);
     return null;
   }
 }

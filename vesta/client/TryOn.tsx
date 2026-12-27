@@ -100,8 +100,22 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     setAttempt(n => n + 1);
   };
 
+  // A replacement may fail to decode or be cancelled. Retire the old request
+  // before opening the picker so retry and save cannot target a hidden photo.
+  const retirePhoto = () => {
+    if (!photo) return;
+    setLast(me);
+    setPhoto(undefined);
+    setPicture(undefined);
+    setMade(undefined);
+    setProblem("");
+    setRetry(false);
+  };
+  const startChoice = () => { if (!picture) retirePhoto(); };
+
   const choose = async (file?: File, confirmed = false) => {
     if (!file) return;
+    startChoice();
     const current = ++version.current;
     setReading(true);
     try {
@@ -111,7 +125,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
       else setSolo({ original: file, preview });
     } catch (e) {
       if (version.current !== current) return;
-      setPicture(undefined);
+      retirePhoto();
       setProblem((e as Error).message);
     } finally {
       if (version.current === current) setReading(false);
@@ -170,7 +184,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
           : <a className="button main" href={picture} download={made.name}>Save the picture</a>)}
         {retry && <button type="button" className="button" disabled={reading} onClick={() => setAttempt(n => n + 1)}>Try again</button>}
         <PhotoButton className={photo ? "button" : "button main"} disabled={reading} onFiles={([file]) => void choose(file)}>{photo ? "Use another solo photo" : "Choose a photo of just you"}</PhotoButton>
-        <PersonButton mode="tryon" disabled={reading} onPick={file => void choose(file, true)} />
+        <PersonButton mode="tryon" disabled={reading} onStart={startChoice} onPick={file => void choose(file, true)} />
         {solo && <PersonPicker mode="tryon" file={solo.original} close={() => setSolo(undefined)}
           onPick={file => void choose(file, true)} onSolo={() => usePhoto(solo.preview)} />}
         {onBack && <button className="button" onClick={onBack}>Back to the item</button>}

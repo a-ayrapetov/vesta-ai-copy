@@ -44,7 +44,7 @@ function httpsUrl(value: unknown): string | null {
   }
 }
 
-type SizeOffer = Pick<Item, "url" | "priceCents" | "store" | "image"> & { size: string };
+type SizeOffer = Pick<Item, "url" | "store" | "image"> & { size: string; priceCents: number };
 export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "minPriceCents" | "maxPriceCents" | "sizeOffers"> = {}): (Item & { sizeOffers?: SizeOffer[] }) | null {
   if (!Array.isArray(product?.variants)) return null;
   const size = (options: any) => Array.isArray(options) ? options.find(o => /size/i.test(o?.name ?? "")) : undefined;
@@ -78,7 +78,10 @@ export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "
     if (!eligible) continue;
     variant ??= v;
     // Product option labels alone do not tell us a size's price, image or buy link.
-    if (bounds.sizeOffers && label && label.length <= 60 && bySize.size < 20 && !bySize.has(label)) {
+    if (bounds.sizeOffers && label && label.length <= 60) {
+      // A later seller can meet the shopper's ceiling even when the featured offer cannot.
+      const previous = bySize.get(label);
+      if (previous ? previous.priceCents <= amount : bySize.size >= 20) continue;
       const image = pictures(v.media)[0] ?? gallery[0];
       if (image && !isFake(String(product.title), amount)) bySize.set(label, {
         size: label, url: httpsUrl(v.url)!, priceCents: amount, store: plain(v.seller?.name), image,

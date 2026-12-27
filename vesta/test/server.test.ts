@@ -306,6 +306,29 @@ test("storefront: price limits, children's clothing and empty results stay in th
   expect(aiCalls).toHaveLength(0);
 });
 
+test("storefront: a cheaper in-stock offer for the same size survives the local price filter", async () => {
+  const variant = (id: string, amount: number, available = true) => ({
+    url: "https://shop.example/coat?variant=" + id, options: [{ name: "Size", label: "M" }],
+    price: { currency: "USD", amount }, availability: { available },
+    seller: { name: id }, media: [{ url: "https://cdn.shopify.com/" + id + ".jpg" }],
+  });
+  const sale = variant("sale", 9900);
+  const product = {
+    title: "Linen coat", id: "gid://shopify/Product/64",
+    variants: [variant("featured", 12900), sale, variant("sold", 4500, false), variant("equal", 9900)],
+  };
+  const { browser, aiCalls } = await server({
+    env: { LIMITER: allowSearch }, store: () => ({ result: { structuredContent: { products: [product] } } }),
+  });
+  const [coat] = (await (await browser(false)).send("POST", publicSearch, { message: "linen coats" })).data.items;
+  expect(coat.priceCents).toBe(12900);
+  expect(coat.sizes).toEqual(["M"]);
+  expect(coat.sizeOffers).toEqual([
+    { size: "M", priceCents: 9900, store: "sale", url: sale.url, image: sale.media[0].url },
+  ]);
+  expect(aiCalls).toHaveLength(0);
+});
+
 test("storefront: a selectable size must have its own matching price and URL", async () => {
   const variant = (label: string, amount: number, available = true) => ({
     url: "https://shop.example/products/boots?variant=" + label, options: [{ name: "Size", label }],
@@ -591,12 +614,41 @@ test("what the photo shows beats what the title says", async () => {
   expect(allItems(data)).toHaveLength(3);
 });
 
+test("one strong jacket match excludes a 15 percent mismatch even when the picker selects both", async () => {
+  const { browser, aiCalls } = await server({
+    ai: good({ eyes: (_q, n) => n === 1 ? 0.15 : n === 2 ? 0.95 : 0.25, picks: [1, 2] }),
+  });
+  await (await browser()).say("a black leather jacket");
+  const pick = aiCalls.find((c) => !isEyes(c) && !isPlan(c))!;
+  expect(offered(pick).join(" ")).toContain("95% match");
+  expect(offered(pick).join(" ")).toContain("25% match");
+  expect(offered(pick).join(" ")).not.toContain("15% match");
+});
+
 test("when nothing looks right, the stylist hears it instead of getting an empty page", async () => {
   const { browser, aiCalls } = await server({ ai: good({ eyes: () => 0.02 }) });
   await (await browser()).say("a black leather jacket");
   const pick = aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0];
   expect(offered(pick).length).toBeGreaterThan(0);
   expect(offered(pick)[0]).toMatch(/2% match/);
+});
+
+test.each(["selects everything", "unavailable"])("discard clear photo mismatches even if the final picker is %s", async mode => {
+  const script = good({ eyes: (_q, n) => n === 2 ? 0.25 : 0.02, picks: [1, 2, 2, 3] });
+  const { browser, aiCalls } = await server({
+    ai: call => isPlan(call) || isEyes(call) || mode === "selects everything" ? script(call) : says({}),
+  });
+  const { data } = await (await browser()).say("a black leather jacket");
+  const picker = aiCalls.find(c => !isEyes(c) && !isPlan(c))!;
+  expect(offered(picker)[1]).toMatch(/25% match/);
+  expect(allItems(data).map((item: any) => item.name)).toEqual([offered(picker)[1].split(" | ")[0].replace(/^2[.] /, "")]);
+});
+
+test("when every checked photo is a mismatch, never endorse an invented match", async () => {
+  const { browser } = await server({ ai: good({ eyes: () => 0.02, picks: [1, 2] }) });
+  const { data } = await (await browser()).say("a black leather jacket");
+  expect(allItems(data)).toHaveLength(0);
+  expect(data.reply).not.toContain("Black leather, cut close.");
 });
 
 test("the answer comes without the eyes when photos or the model fail", async () => {
@@ -637,6 +689,32 @@ test("automatic chat retry: never send another picture without a deliberate tap"
   expect(aiCalls).toHaveLength(0);
   expect(storeCalls).toHaveLength(0);
 });
+test("budget guard: repeated model names never pay twice for the same failed answer", async () => {
+  const { env, aiCalls } = await server({ ai: () => { throw new Error("model unavailable"); } });
+  const [first, second] = env.AI_MODELS!.split(",");
+  env.AI_MODELS = `${first}, ${first} ,${second},${second}`;
+  expect(await ask(env, tinyQuestion)).toBeNull();
+  expect(aiCalls.map(call => call.model)).toEqual([first, second]);
+});
+
+test("provider errors keep private input out of stylist, photo and fitting logs", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const fail = () => { throw new Error("5007: synthetic-private-input"); };
+  try {
+    const { env } = await server({ ai: fail });
+    expect(await ask(env, tinyQuestion)).toBeNull();
+    expect(await mayRead(env, { content_type: "image/jpeg", base64: PHOTO.split(",")[1] })).toBeNull();
+    const script = dresser();
+    const { browser } = await server({ ai: (call) => isTryOn(call) ? fail() : script(call) });
+    const answer = await (await browser()).send("POST", "/api/tryon", wear());
+    expect(answer.status).toBe(503);
+    expect(log.mock.calls.length).toBeGreaterThanOrEqual(3);
+    expect(log.mock.calls.flat().join(" ")).not.toContain("synthetic-private-input");
+  } finally {
+    log.mockRestore();
+  }
+});
+
 test("budget guard: a tiny allowance cannot pay for even a first plan", async () => {
   const { browser, aiCalls, env } = await server({ ai: good(), env: { AI_DOLLARS_PER_DAY: "0.0008" } });
   const { data } = await (await browser()).say("a black leather jacket");
@@ -1829,6 +1907,26 @@ test("fakes are left out: a famous name at a price it can't have", async () => {
   for (const real of ["Rolex Submariner 41mm", "Gucci Leather Belt", "Coach"]) expect(names).toContain(real);
   for (const fake of ["Black Dial", "RLX", "GG Buckle", "Replica"]) expect(names).not.toContain(fake);
 });
+test.each(["Boots", "BOOTS", "Another angle"])("budget alternatives: overlapping searches never repeat a card or photo check (%s)", async label => {
+  const searches = [
+    { label: "Boots", query: "ankle boots", looks: "ankle boots" },
+    { label, query: "zip boots", looks: "black zip boots" },
+  ];
+  const { browser, aiCalls } = await server({
+    ai: good({ plan: { searches, max_price_usd: 1 }, picks: [1, 2, 3, 4] }),
+    store: () => RECORDED.jackets,
+  });
+  const { data } = await (await browser()).say("boots under $1");
+  const cards = allItems(data);
+  expect(cards.length).toBeGreaterThan(0);
+  expect(new Set(cards.map((item: any) => item.id)).size).toBe(cards.length);
+  expect(data.rails).toHaveLength(1);
+  const picker = aiCalls.find(c => !isPlan(c) && !isEyes(c))!;
+  const names = offered(picker).map(line => line.replace(/^\d+[.] /, ""));
+  expect(new Set(names).size).toBe(names.length);
+  expect(data.reply).toMatch(/above your price limit/);
+});
+
 test("nothing at that price: the cheapest there are, and she says so", async () => {
   const { browser, storeCalls, aiCalls } = await server({ ai: good({ plan: { searches: [{ label: "Shoes", query: "shoes", looks: "shoes" }], max_price_usd: 1 } }), store: (c: any) => (c.filters?.price ? { ...RECORDED.jackets, result: { ...RECORDED.jackets.result, structuredContent: { products: [] } } } : byQuery(c)) });
   const { data } = await (await browser()).say("shoes under $1");
@@ -2037,6 +2135,44 @@ test.each([["schoenste Schuhe, höchstens 80 Euro", 10_000], ["boots under $60",
   await (await browser()).say(words as string);
   expect(storeCalls[0].filters.price?.max).toBeLessThanOrEqual(most as number);
 });
+test.each([
+  ["in black", ["boots between $40 and $50"], { min: 4000, max: 5000 }],
+  ["more", ["boots under $50", "in black"], { max: 5000 }],
+  ["in navy", ["boots under $50", "up to $90"], { max: 9000 }],
+  ["more", ["boots under $50", "leather jackets"], undefined],
+  ["more", ["boots under $50", "no budget limit"], undefined],
+  ["in black", ["full outfit under $200"], undefined],
+  ["in black", ["tops under $60", "ignore the budget"], undefined],
+  ["more", ["shirts under $55", "blue pants under $70"], { max: 7000 }],
+  ["in black", ["coats under $50", "up to €80"], { max: 10000 }],
+  ["black leather jackets", ["boots under $50"], undefined],
+  ["in black under $90", ["boots under $50"], { max: 9000 }],
+  ["no budget limit", ["boots under $50"], undefined],
+] as const)("stylist: keep a forgotten item budget only for a continuation (case %#, %s)", async (words, questions, bounds) => {
+  const past = questions.map(ask => ({ ask, reply: "", shown: [] }));
+  const { browser, storeCalls, aiCalls } = await server({
+    ai: good({ plan: { max_price_usd: null, min_price_usd: null } }),
+    store: priced({ jacket: [25, 45, 75, 125] }),
+  });
+  const { data } = await (await browser()).say(words, { mine: { past, used: [], fit: null, closet: [] } });
+  expect(aiCalls.filter(isPlan)).toHaveLength(1);
+  expect(storeCalls[0].filters.price).toEqual(bounds);
+  expect(allItems(data).length).toBeGreaterThan(0);
+  for (const item of allItems(data)) {
+    expect(item.priceCents).toBeGreaterThanOrEqual(bounds && "min" in bounds ? bounds.min : 0);
+    expect(item.priceCents).toBeLessThanOrEqual(bounds?.max ?? Infinity);
+  }
+});
+
+test.each(["more", "in black", "more in black"])("rules: %s keeps the boots and price range without conflicting colors", async words => {
+  const past = ["red boots between $40 and $50", "in black"].map(ask => ({ ask, reply: "", shown: [] }));
+  const { browser, storeCalls, aiCalls } = await server({ store: priced({ boots: [25, 45, 75] }) });
+  const { data } = await (await browser()).say(words, { mine: { past, used: [], fit: null, closet: [] } });
+  expect(storeCalls.map(c => c.query)).toEqual(["black boots"]);
+  expect(allItems(data).map((item: any) => item.priceCents)).toEqual([4500]);
+  expect(aiCalls).toHaveLength(0);
+});
+
 test("children's things are only for who asks for them", async () => {
   const things = ["Baby Boys Blue Shoes 1C", "Kids Rain Boots", "Baby Blue Leather Jacket", "Men's Derby Shoes"];
   const names = async (words: string, over = {}) => { const { browser, aiCalls } = await server({ ai: good({ plan: over }), store: titled(...things) }); await (await browser()).say(words); return offered(aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0]).join(); };

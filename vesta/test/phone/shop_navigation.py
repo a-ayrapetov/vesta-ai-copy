@@ -90,6 +90,17 @@ async def exercise(browser, width, scenario):
             await page.go_forward()
             await expect(page.locator("article h3")).to_have_text("Linen shirt")
             assert requests == ["Black boots under $200", "linen"]
+        elif scenario == "restore valid query":
+            await search("linen")
+            await expect(page.locator("article h3")).to_have_text("Linen shirt")
+            await search("x")
+            assert not await page.locator("#query").evaluate("q => q.validity.valid")
+            await back()
+            await expect(page.locator("#query")).to_have_value("Black boots under $200")
+            assert await page.locator("#query").evaluate("q => q.validity.valid")
+            await page.locator("#query").press("Enter")
+            await expect(page.locator("article")).to_have_count(2)
+            assert len(requests) == 3
         elif scenario == "pending search":
             await search("slow")
             late = await asyncio.wait_for(waiting.get(), 2)
@@ -129,7 +140,7 @@ async def main():
         for engine, width in [(p.chromium, 384), (p.webkit, 384), (p.chromium, 1280)]:
             browser = await engine.launch()
             try:
-                for scenario in ("history", "pending search", "switch choice", "leave choice"):
+                for scenario in ("history", "restore valid query", "pending search", "switch choice", "leave choice"):
                     try:
                         await exercise(browser, width, scenario)
                         print("PASS", engine.name, width, scenario)

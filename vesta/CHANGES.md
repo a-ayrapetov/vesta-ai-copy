@@ -333,6 +333,60 @@ The first Android 15 run opened the app twice without crashing. Chrome exposed a
 | Cancelling a photo while it loaded still drew the image or started a scan. | Close the bitmap and skip pending work. Keep the shared scanner ready for another photo. | A paused decode failed before the change. Both phone engines now cancel without drawing the photo, loading the model or uploading anything. Reopening works. |
 | Showing the photo made another full-size canvas. Selecting a person read every pixel of the original image. | Display the existing canvas and read only the rectangle around the chosen outline. Keep masking and rechecking the result. | The 800 by 400 test image previously required 320,000 source pixels per selection. The new reads used 94,864 to 95,256. All eight comparison screenshots were identical. |
 
+## Laptop review of 7d9371e, 2026-12-27 UTC
+
+| Problem | Change | Evidence |
+|---|---|---|
+| Provider exceptions echoed a synthetic private message in the logs. | Keep model name and duration. Omit raw provider errors, unexpected request details and stream errors. | A simulated error appeared in all four model logs before the change. The regression now passes and fitting still returns a generic 503. |
+| A single strong match left 15% mismatches available to the picker. | Apply the existing 20% floor when one or two strong choices exist. Keep the stricter filters for larger selections. | A simulated jacket search now retains 95% and 25% matches and drops 15%. |
+| Repeated model names could reserve money for the same failed answer twice. | Trim and deduplicate the configured list in order per question. | Four simulated attempts became two. Daily allowance and model selection are unchanged. |
+| Check whether a one-letter validation error blocks a restored valid search. | Added a Back and resubmit check. The existing code passed. | Chromium at 384 and 1280 pixels and WebKit at 384 pixels passed. |
+
+The original 517 tests passed locally. With the three new server cases, 520 passed. Type checks and build passed.
+Offline browser fixtures covered public shopping, saving, denied storage, two tabs, interrupted uploads and selected-person crops.
+The laptop had the test kit only. Separate visitor spending limits, new storefront fitting, storage, saved transfers, visitor mode, redesign and denim artwork from the unpublished candidate still need that source. No paid model calls.
+
+## Prices for the same size, 2026-12-27 UTC
+
+| Reproduced issue | Change | Regression coverage |
+|---|---|---|
+| A featured $129 medium coat hid the available $99 medium offer under a $100 filter. A cheaper sold-out offer was also present. | Keep the lowest eligible offer for each size, including its seller, image and URL. Keep the original featured card before filtering. When a filter selects a specific offer, show its size next to its price and include it in the Save description. | The catalog test failed at $129 before the change and now selects the first available $99 offer on a tie. Chromium and WebKit verified size 8 at $89, size 9 at $149, the seller links and the saved choice. Type checking, build and 521 tests passed. |
+
+## Follow-up budgets, 2026-12-27 UTC
+
+| Reproduced issue | Change | Regression coverage |
+|---|---|---|
+| The model could forget a range when asked for a different color. With the model offline, “more” after “boots between $40 and $50” and “in black” started four unrelated searches. | Short English follow-ups carry the latest item budget back to the store request. The rules also keep the last garment and replace its superseded color. A new subject, explicit correction or a cleared budget takes priority. The code skips outfit totals and new photo searches when applying earlier limits. | Four initial regressions and one currency follow-up failed before correction. Fifteen cases now pass, including a simulated store that ignores prices, a changed budget, color chains, a new garment and no-model recovery. The boot case makes one search and keeps the $45 pair. Type checks, build and 536 tests passed. |
+## Fitting room photo recovery, 2026-12-27 UTC
+
+| What went wrong | Change | Evidence |
+|---|---|---|
+| After a lost connection and an unreadable replacement, Try again sent the previous photo. The save checkbox also pointed to that photo. | Cancel unfinished attempts when a new file is chosen. Clear retry and save for the previous photo. Require a fresh review before reusing it. | The offline test reproduced the duplicate request with identical image bytes. It checks unreadable solo and group replacements, a late failure and another review without sending. |
+
+## Group photo decoding, 2026-12-27 UTC
+
+| What went wrong | Change | Evidence |
+|---|---|---|
+| The bitmap decoder rejected a JPEG that the same browser could display. | For a JPEG or PNG, try the browser's image decoder locally if the bitmap fails. Release the temporary URL, stop on cancellation and run the usual person checks. | The new regression failed before the fix. Chromium and WebKit recovered the rotated public fixture with both people and color markers in place. Neither sent a request outside the offline test. |
+
+## Final photo match review, 2026-12-27 UTC
+
+| Issue | Fix | Evidence |
+|---|---|---|
+| With no strong match, the picker could return products scored at 2%. A missing picker exposed eight. | Enforce the existing 20% minimum on both paths after numbering. Keep unknown scores eligible and retain borderline choices. If every proposed item fails, replace the unsupported endorsement with a no-match response. | Three offline scenarios failed on the previous code. A 25% candidate survived with the correct identity, 2% misses were removed and unscored results still worked. No additional model calls. |
+
+## Price alternatives and repeated store listings, 2026-12-27 UTC
+
+| Issue | Change | Evidence |
+|---|---|---|
+| When a budget search had no matches, overlapping searches could show one product twice and include its photo twice in the model input. | Reuse the initial product grouping for price alternatives. Deduplicate by product ID before photo scoring, retain previously shown exclusions and respect the original garment filters. Sort the combined rail by price. | Identical, case-varied and different labels all failed before the change. With two nine-item fixture responses the picker sees nine unique products, and the shopper sees a single set and its price warning. No paid calls. |
+
+## Product titles in fitting, 2026-12-27 UTC
+
+| Failure | Fix | Test |
+|---|---|---|
+| Long names lost the garment noun before the framing and placement decisions. A cropped selfie could reach generation for shorts, skorts or joggers. | Retain the full sanitized title for classification. Keep both ends in the 70-character prompt caption. Recognize denim short, skorts, joggers, sweatshirts, shirt dresses and high tops without treating "short sleeve" as shorts. | Eleven failing scenarios reproduced with synthetic images. Both simulated attempts check placement and use the same reference. Five cropped cases stop before rendering. The earlier prompt punctuation check caught an overly short leading fragment. After preserving 50 opening characters, all 41 targeted checks passed. |
+
 ## Open
 
 | What | Matters when |
@@ -354,3 +408,10 @@ The first Android 15 run opened the app twice without crashing. Chrome exposed a
 | Requests a minute for DeepSeek. The documented limit is 20 on the standard plan, 50 with prepaid AI Gateway credits; the backups cover the rest | More than about ten people chatting in the same minute |
 | Privacy policy, terms and Impressum. Drafts are in Duet's launch pack, for a lawyer | Before a public launch |
 | It earns nothing yet: Shopify pays only through Promoted Placements, by invitation | When there are users |
+
+### Laptop-only command line and customer tests
+
+| Finding | Change | Evidence |
+|---|---|---|
+| The Paper kit stopped at the first failed case and the visitor quota fixture needs a newer tree. | Keep the original kit in private storage. Record head, source digest, exit and log for each real suite. Run the installed budget tests even if visitor coverage is unavailable. | The first 24 selections matched the handoff. Both controls, the blank and the UTC refund passed. Controls alone cannot verify a real identity. |
+| A customer can tap search many times on a narrow phone. | Reuse a single chat at three phone widths, try twelve taps each time, then blank follow-ups. | Require one plain search request, one answer and no page overflow each time. |

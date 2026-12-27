@@ -1,9 +1,43 @@
+import { readFileSync } from "node:fs";
 import { afterEach, expect, test, vi } from "vitest";
 
 const create = vi.hoisted(() => vi.fn());
 vi.mock("@mediapipe/tasks-vision", () => ({ PoseLandmarker: { createFromOptions: create } }));
 
 afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); create.mockReset(); });
+
+test("a rejected bitmap gets one local decode, with cleanup on success, error and cancellation", async () => {
+  const { groupPhoto } = await import("../client/groupPhoto");
+  const file = new File([new Uint8Array(readFileSync("client/public/icon-192.png"))], "icon.png", { type: "image/png" });
+  const original = new Error("Bitmap decode failed");
+  vi.stubGlobal("createImageBitmap", vi.fn().mockRejectedValue(original));
+  const drawImage = vi.fn(), decode = vi.fn().mockResolvedValue(undefined);
+  const createObjectURL = vi.fn(() => "blob:local"), revokeObjectURL = vi.fn();
+  vi.stubGlobal("URL", { createObjectURL, revokeObjectURL });
+  vi.stubGlobal("Image", class {
+    naturalWidth = 192; naturalHeight = 192; decode = decode;
+    removeAttribute() {}
+  });
+  vi.stubGlobal("document", { createElement: () => ({ getContext: () => ({ drawImage }) }) });
+  const detect = vi.fn(() => ({ landmarks: [], close() {} }));
+  create.mockResolvedValue({ detect });
+  const { source } = await groupPhoto(file);
+  expect([source.width, source.height]).toEqual([192, 192]);
+  expect(drawImage).toHaveBeenCalledWith(expect.objectContaining({ src: "blob:local" }), 0, 0, 192, 192);
+  expect(createObjectURL).toHaveBeenCalledWith(file);
+  expect(revokeObjectURL).toHaveBeenCalledWith("blob:local");
+
+  decode.mockRejectedValueOnce(new Error("Image decode failed"));
+  await expect(groupPhoto(file)).rejects.toBe(original);
+  const stop = new AbortController();
+  decode.mockImplementationOnce(async () => { stop.abort(); });
+  await expect(groupPhoto(file, stop.signal)).rejects.toMatchObject({ name: "AbortError" });
+  await expect(groupPhoto(new File(["<svg/>"], "test.svg", { type: "image/svg+xml" }))).rejects.toBe(original);
+  expect(createObjectURL).toHaveBeenCalledTimes(3);
+  expect(revokeObjectURL).toHaveBeenCalledTimes(3);
+  expect(detect).toHaveBeenCalledOnce();
+  expect(drawImage).toHaveBeenCalledTimes(2);
+});
 
 test("closing while a photo decodes releases it without starting the pose engine", async () => {
   const { groupPhoto } = await import("../client/groupPhoto");

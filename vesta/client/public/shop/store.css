@@ -93,6 +93,7 @@ article div { width: 100%; aspect-ratio: 4 / 5; background: #f1ede8; display: gr
 article img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
 article small { display: block; margin: 13px 0 4px; text-transform: uppercase; letter-spacing: .09em; font-size: 12px; color: var(--muted); }
 h3 { font-size: 17px; font-weight: 500; line-height: 1.28; margin-bottom: 8px; }
+.offer-size { font-size: 14px; color: var(--muted); margin-right: 14px; }
 article strong, .go { font-size: 14px; display: inline-block; margin-right: 14px; }
 .go { color: var(--wine); text-decoration: underline; text-underline-offset: .22em; }
 #home { display: flex; margin: 30px auto 0; }
