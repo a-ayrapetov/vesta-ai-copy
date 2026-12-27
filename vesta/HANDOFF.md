@@ -15,6 +15,16 @@ Owner: Arkadiy Ayrapetov. No coding background. He directs, the AI does the work
 
 If the head of `vesta-cloud` is not the commit you were told, another session wrote in between: read its commits first.
 
+## Laptop integration after the original snapshot
+
+The current local code is based on vesta-cloud at `7d9371e`. The shop, workspace, transfer and visitor patches came from the developer’s handoff. The reference branch and the deployed Worker have separate histories. The original table records the earlier snapshot. Check the live public shop and member gate separately before any approved release.
+
+- Start with the clean shop link and a fresh browser. Check the price and seller link for the selected size through product review, Saved, a reload and the fitting room. Seller photos must belong to that offer. If they all fail, only the store link should work.
+- Run the local browser checks in [README.md](README.md). For visitor mode, also review the normal and restricted cases in [CLOUDFLARE.md](CLOUDFLARE.md). Use a separate browser context for each role. Never use a real customer record as a test fixture.
+- The current app keeps member and visitor records separately. The group picker checks the selected cutout locally. If numbers crowd together, they move below the picture. Verify the reviewed person manually before submitting. Deleting a workspace in another tab must stop pending imports, exports, stored retries and late replies.
+- The fitting room asks permission before adding a plain layer. Existing clients that omit `allowBasics` can receive the old behavior with a notice. Keep all verification thresholds and existing spending limits. Simulated try-on checks cover prompt placement, decisions and retry behavior. A real model comparison requires separate spending approval.
+- The shop uses the bundled `campaign.webp`. The recovered source did not include the separate denim photo. Check the proposed artwork separately against the authorized handoff before changing the campaign.
+
 ## Photo processing on busy devices, 2026-12-27 UTC
 
 Each open picker has a separate cancellation signal. Close a decoded bitmap even when the user leaves before the image loads. Check again after the shared model loads, before starting detection. A cancelled request must never reset the engine for the next one. A [MediaPipe detection](https://ai.google.dev/edge/api/mediapipe/js/tasks-vision.poselandmarker) already running is synchronous and can still finish. The picker reuses its source canvas. Read only the [pixel rectangle](https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/getImageData) around the selected outline, round outward and keep the original mask, sample positions and final single-person check.
@@ -354,10 +364,11 @@ cp build/outputs/apk/release/vesta-release.apk ../client/public/vesta.apk
 Key alias `vesta`, valid until 2126. The key is only on the laptop (and should go into 1Password). With another key the app cannot update over the installed one. Do not ask him to upload the key anywhere unless a new apk is really needed.
 Coming: Google requires registered developers for apps installed outside its store, worldwide in 2027. Before then: register, or publish in the Play Store.
 
-## 16. iPhone
+## 16. iPhone and Mac
 
-Apple does not allow installing an app from a file without its developer program ($99 a year). The way that works today: open the link in Safari, Share, Add to Home Screen. It then opens full screen with its own icon and keeps the sign-in.
-Checked only in Safari's engine (Playwright WebKit), not on a real iPhone. Known unknowns: HEIC photos, the share sheet for saving a picture, storage limits. In Safari private windows blobs cannot be stored, so closet photos are stored as bytes.
+Use the Safari web app described in [README.md](README.md#iphone-and-mac). The two entry pages share the root launch URL and the same 180 px touch icon. Opening the icon relies on the existing session rules. Keep passwords, shopping data and measurements out of launch URLs. Safari storage and installed-app storage are separate. For existing outfits use the reviewable copy in My fit.
+
+The laptop checks use local WebKit with simulated standalone signals. They cover guidance, focus and access controls. Installation, camera decoding, sharing and persistence on a physical Apple device remain unverified. A signed iOS app would require a separate [Xcode distribution build](https://developer.apple.com/documentation/xcode/distributing-your-app-for-beta-testing-and-releases/).
 
 ## 17. What was tested, and the numbers to beat
 

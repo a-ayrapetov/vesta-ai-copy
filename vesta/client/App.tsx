@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState } from "react";
+import { localKey, visitorScope } from "./workspace";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, Route, Switch, useLocation } from "wouter";
 import type { Turn } from "../shared/types";
 import { shopChoice } from "../shared/offer";
@@ -8,7 +9,7 @@ import { Ask, type QuestionRequest, type Sent, type ShownTurn } from "./Ask";
 import { Closet } from "./Closet";
 import { Fit } from "./Fit";
 import { Icon } from "./icons";
-import { SheetHost } from "./Rail";
+import { SheetHost, useWear } from "./Rail";
 import { Saved } from "./Saved";
 import { luggage, MineProvider, useMine } from "./Mine";
 import { OfflineNote } from "./online";
@@ -22,7 +23,7 @@ const PAGES = [
 ] as const;
 
 /** The open chat, kept for this tab: a phone throws a page away while its owner is in the camera or in a store. */
-const KEPT = "vesta-chat";
+const KEPT = localKey("vesta-chat");
 const kept = () => { try { return sessionStorage.getItem(KEPT) ?? undefined; } catch { return undefined; } };
 const keep = (id?: string) => { try { id ? sessionStorage.setItem(KEPT, id) : sessionStorage.removeItem(KEPT); } catch { /* private mode: then it is not kept */ } };
 
@@ -31,36 +32,57 @@ interface Question extends Sent { chatId: string; at: number; tries: number; uns
 const OUTBOX = "outbox", TRIES = 5, STALE_MS = 12 * 3600_000;
 const WAITING = "No connection. I'll send this by itself as soon as you're back.";
 
-export const App = () => <MineProvider><Vesta /></MineProvider>;
+export const App = () => <MineProvider><SheetHost><Vesta /></SheetHost></MineProvider>;
 
 function Vesta() {
   const mine = useMine();
   const { chats } = mine;
   const [path, go] = useLocation();
+  const wear = useWear();
   const [shopNote, setShopNote] = useState("");
-  useEffect(() => {
+  const [savingOffer, setSavingOffer] = useState(false);
+  // Discard handoffs from other workspaces before the ready screen is painted.
+  useLayoutEffect(() => {
     if (!mine.ready) return;
-    let incoming;
+    let incoming, fitting;
     try {
-      incoming = sessionStorage.getItem("vesta-selection");
-      if (!incoming) return;
-      sessionStorage.removeItem("vesta-selection");
+      const prefix = visitorScope ? "vesta-guest-" : "vesta-";
+      fitting = sessionStorage.getItem(prefix + "fitting");
+      incoming = sessionStorage.getItem(prefix + "selection");
+      for (const key of ["vesta-selection", "vesta-fitting", "vesta-guest-selection", "vesta-guest-fitting"]) {
+        sessionStorage.removeItem(key);
+      }
+      if (!incoming && !fitting) return;
     } catch { return; }
     if (location.pathname !== "/saved" && location.pathname !== "/") return;
-    const item = shopChoice(incoming);
-    const existing = item && mine.saved.find(s => s.id === item.id);
+    // Older tabs only understand saves. A fitting has its own key and never writes to Saved.
+    if (fitting) {
+      const piece = shopChoice(fitting, Date.now(), "try", visitorScope);
+      if (piece) { wear([piece]); return; }
+    }
+    const item = !fitting && incoming ? shopChoice(incoming, Date.now(), "save", visitorScope) : null;
     if (!item) setShopNote("This selection expired or was incomplete. Choose it again in Shop.");
-    else if (existing) setShopNote(existing.url === item.url
-      ? item.name + " is already saved."
-      : "You saved a different offer for this piece. Remove the old one first to switch offers.");
     else {
-      mine.toggleSaved(item);
-      setShopNote(item.name + (mine.temporary ? " added for this tab only." : " added to Saved."));
+      setSavingOffer(true);
+      setShopNote("Saving " + item.name + "…");
+      void mine.addFromShop(item).then(result => {
+        setSavingOffer(false);
+        if (location.pathname !== "/saved") return;
+        const messages = {
+          added: item.name + (mine.temporary ? " added for this tab only." : " added to Saved."),
+          existing: item.name + " is already saved.",
+          different: "You saved a different offer for this piece. Remove the old one first to switch offers.",
+        };
+        setShopNote(result ? messages[result] : "");
+      });
     }
     if (location.pathname !== "/saved") go("/saved", { replace: true });
   }, [mine.ready]);
   useEffect(() => { if (path !== "/saved") setShopNote(""); }, [path]);
-  const [chatId, setChatId] = useState(kept);
+  const [chatId, setChatId] = useState(() => location.hash === "#photo" ? undefined : kept());
+  useEffect(() => {
+    if (location.hash === "#photo") history.replaceState(history.state, "", location.pathname);
+  }, []);
   const [opening, setOpening] = useState(Boolean(chatId));
   const [questions, setQuestions] = useState<Question[]>([]);
   /** Photos sent with a question: on this screen until the page closes, never in the kept chat. */
@@ -73,6 +95,7 @@ function Vesta() {
 
   useEffect(() => keep(chatId), [chatId]);
   const change = (next: (old: Question[]) => Question[]) => {
+    if (store.forgotten) return;
     const list = (now.current.questions = next(now.current.questions));
     setQuestions(list);
     // A phone closes apps as it likes. What waits is kept with its photo until it is sent; what is being answered without
@@ -87,6 +110,7 @@ function Vesta() {
 
   /** Sends one question; false when there is no connection. Its answer goes into its own chat, whatever is open by then. */
   const send = async ({ id, chatId, request, tries, unsent }: Question): Promise<boolean> => {
+    if (store.forgotten) return false;
     // A question written offline still gets its first full attempt when the connection returns.
     if (!request.shopOnly && !navigator.onLine) {
       set(id, { state: "waiting", message: WAITING, tries, unsent: tries === 0 });
@@ -95,6 +119,10 @@ function Vesta() {
     set(id, { state: "asking", labels: undefined, message: undefined, tries, unsent: false, interruptedPhoto: false });
     const before = now.current.mine.turnsOf(chatId);
     try {
+      if (unsent && request.photo && !await store.canCheckDeletion) {
+        set(id, { state: "failed", message: "This browser can't check for deletions in other tabs. Confirm before sending this photo." });
+        return true;
+      }
       if (unsent && !await store.claimQueued(id, STALE_MS)) {
         set(id, { state: "failed", message: "Already sent. Check the other tab for the reply." });
         return true;
@@ -102,6 +130,7 @@ function Vesta() {
       const done = request.shopOnly
         ? await searchStores(request.message)
         : await chat({ ...request, retryWithoutAI: tries > 0, mine: luggage(before, now.current.mine, request.message) }, (labels) => set(id, { labels }));
+      if (!await store.isCurrentPage()) return false; // deleted while the reply was arriving
       if (!now.current.questions.some((q) => q.id === id)) return true; // its chat was deleted meanwhile
       // "The first ones again": they are on the phone, the server has kept nothing
       const { again, ...turn } = done;
@@ -113,6 +142,7 @@ function Vesta() {
       change((all) => all.filter((q) => q.id !== id));
       return true;
     } catch (e) {
+      if (store.forgotten) return false;
       const offline = e instanceof Offline;
       if (offline && request.shopOnly) {
         set(id, { state: "failed", message: "Store search needs a connection. Try again when you're back online." });
@@ -139,6 +169,7 @@ function Vesta() {
   useEffect(() => {
     if (!mine.ready) return;
     void store.get<Question[]>("notes", OUTBOX).catch(() => undefined).then((old = []) => {
+      if (store.forgotten) return;
       if (old.length) change((all) => [...old.map((q): Question => {
         // Offline status only describes dispatch. Older apps never asked who was in the photo.
         if (q.request.photo && q.photoReviewed !== true) {
@@ -228,14 +259,14 @@ function Vesta() {
   );
 
   return (
-      <SheetHost>
+      <>
         <div className="app">
           <header className="side">
-            <Link href="/" className="wordmark" onClick={() => open()}>Vesta</Link>
-            <a className="shop-link" href="/shop">Shop</a>
+            <Link tabIndex={0} href="/" className="wordmark" onClick={() => open()}>Vesta</Link>
+            <a tabIndex={0} className="shop-link" href="/shop">Shop</a>
             <nav aria-label="Main">
               {PAGES.map(({ path: to, label, icon }) => (
-                <Link key={to} href={to} aria-current={path === to ? "page" : undefined}><Icon name={icon} />{label}</Link>
+                <Link tabIndex={0} key={to} href={to} aria-current={path === to ? "page" : undefined}><Icon name={icon} />{label}</Link>
               ))}
             </nav>
             <div className="side-past">
@@ -256,7 +287,7 @@ function Vesta() {
             <Switch>
               <Route path="/fit"><Fit /></Route>
               <Route path="/closet"><Closet onAsk={ask} busy={busy} /></Route>
-              <Route path="/saved"><Saved message={shopNote} /></Route>
+              <Route path="/saved"><Saved message={shopNote} savingOffer={savingOffer} /></Route>
               <Route><Ask turns={turns} questions={here} opening={opening} busy={busy} onAsk={ask} onAgain={again} /></Route>
             </Switch>
           </main>
@@ -268,6 +299,6 @@ function Vesta() {
             {pastChats}
           </div>
         </dialog>
-      </SheetHost>
+      </>
   );
 }

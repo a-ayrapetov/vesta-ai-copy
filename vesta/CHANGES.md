@@ -317,6 +317,8 @@ The first Android 15 run opened the app twice without crashing. Chrome exposed a
 |---|---|---|
 | A size next to a dollar amount could look like a price range. A single product followed by “total” could lose its limit. All four reported searches admitted a boot one cent over budget. | Keep size numbers out of prices joined by “and” unless the shopper says “between”. Apply a single-product cap while preserving shared outfit budgets. | A simulated store ignored the price filter. Each search kept the size 8 boot at $50 and rejected the one at $50.01, without AI. |
 | The word “whole” in “for the whole day” and color names joined by “and” could lose a ceiling. A coat plus black boots could lose the shared scope of a total. | Check what the description actually groups together. Keep common color and size modifiers with a single item. | Nine failures in 282 offline boundary cases before the change, zero after it. Uncommon garment names remain a limitation. |
+| Asking for size 9 “up to $100” or “$100 or less” showed the $89 size 8. Color choices could also lose a size, and comma-separated sizes picked the first one. | Check for an actual second size after setting price words aside. Keep regional labels, alternatives and ranges open. | Both $100 searches return no offer. A $150 cap returns the $149 size 9 with its seller, photo and link. All 30 storefront size cases and a separate 24-query replay passed with simulated offers. |
+| Lowering the price filter after typing “boots size 9” silently switched the card and seller to size 8. | Use the size identified by store search as the initial filter and the Reset value. Back remembers the shopper’s choice, including All sizes, within the page. Reserve room for the requested size in long listings and match letter case consistently for stock and pricing. | Reproduced the wrong $89 card at $100. Seven local checks covered typed sizes, alternatives, long lists and unavailable stock. Chromium and WebKit at 320, 384 and 430 px showed no match at $100, opened the $89 link only after size 8 was chosen, and restored the $149 size 9 through Reset, Saved reload and fitting. Both sellers were intercepted locally. |
 
 ## Upgrade and two-tab review, 2026-12-27 UTC
 
@@ -333,14 +335,143 @@ The first Android 15 run opened the app twice without crashing. Chrome exposed a
 | Cancelling a photo while it loaded still drew the image or started a scan. | Close the bitmap and skip pending work. Keep the shared scanner ready for another photo. | A paused decode failed before the change. Both phone engines now cancel without drawing the photo, loading the model or uploading anything. Reopening works. |
 | Showing the photo made another full-size canvas. Selecting a person read every pixel of the original image. | Display the existing canvas and read only the rectangle around the chosen outline. Keep masking and rechecking the result. | The 800 by 400 test image previously required 320,000 source pixels per selection. The new reads used 94,864 to 95,256. All eight comparison screenshots were identical. |
 
+## Laptop review of 7d9371e, 2026-12-27 UTC
+
+| Problem | Change | Evidence |
+|---|---|---|
+| Provider exceptions echoed a synthetic private message in the logs. | Keep model name and duration. Omit raw provider errors, unexpected request details and stream errors. | A simulated error appeared in all four model logs before the change. The regression now passes and fitting still returns a generic 503. |
+| A single strong match left 15% mismatches available to the picker. | Apply the existing 20% floor when one or two strong choices exist. Keep the stricter filters for larger selections. | A simulated jacket search now retains 95% and 25% matches and drops 15%. |
+| Repeated model names could reserve money for the same failed answer twice. | Trim and deduplicate the configured list in order per question. | Four simulated attempts became two. Daily allowance and model selection are unchanged. |
+| Check whether a one-letter validation error blocks a restored valid search. | Added a Back and resubmit check. The existing code passed. | Chromium at 384 and 1280 pixels and WebKit at 384 pixels passed. |
+
+The original 517 tests passed locally. With the three new server cases, 520 passed. Type checks and build passed.
+Offline browser fixtures covered public shopping, saving, denied storage, two tabs, interrupted uploads and selected-person crops.
+The laptop had the test kit only. Separate visitor spending limits, new storefront fitting, storage, saved transfers, visitor mode, redesign and denim artwork from the unpublished candidate still need that source. No paid model calls.
+
+## Prices for the same size, 2026-12-27 UTC
+
+| Reproduced issue | Change | Regression coverage |
+|---|---|---|
+| A featured $129 medium coat hid the available $99 medium offer under a $100 filter. A cheaper sold-out offer was also present. | Keep the lowest eligible offer for each size, including its seller, image and URL. Keep the original featured card before filtering. When a filter selects a specific offer, show its size next to its price and include it in the Save description. | The catalog test failed at $129 before the change and now selects the first available $99 offer on a tie. Chromium and WebKit verified size 8 at $89, size 9 at $149, the seller links and the saved choice. Type checking, build and 521 tests passed. |
+
+## Follow-up budgets, 2026-12-27 UTC
+
+| Reproduced issue | Change | Regression coverage |
+|---|---|---|
+| The model could forget a range when asked for a different color. With the model offline, “more” after “boots between $40 and $50” and “in black” started four unrelated searches. | Short English follow-ups carry the latest item budget back to the store request. The rules also keep the last garment and replace its superseded color. A new subject, explicit correction or a cleared budget takes priority. The code skips outfit totals and new photo searches when applying earlier limits. | Four initial regressions and one currency follow-up failed before correction. Fifteen cases now pass, including a simulated store that ignores prices, a changed budget, color chains, a new garment and no-model recovery. The boot case makes one search and keeps the $45 pair. Type checks, build and 536 tests passed. |
+## Fitting room photo recovery, 2026-12-27 UTC
+
+| What went wrong | Change | Evidence |
+|---|---|---|
+| After a lost connection and an unreadable replacement, Try again sent the previous photo. The save checkbox also pointed to that photo. | Cancel unfinished attempts when a new file is chosen. Clear retry and save for the previous photo. Require a fresh review before reusing it. | The offline test reproduced the duplicate request with identical image bytes. It checks unreadable solo and group replacements, a late failure and another review without sending. |
+
+## Group photo decoding, 2026-12-27 UTC
+
+| What went wrong | Change | Evidence |
+|---|---|---|
+| The bitmap decoder rejected a JPEG that the same browser could display. | For a JPEG or PNG, try the browser's image decoder locally if the bitmap fails. Release the temporary URL, stop on cancellation and run the usual person checks. | The new regression failed before the fix. Chromium and WebKit recovered the rotated public fixture with both people and color markers in place. Neither sent a request outside the offline test. |
+| A phone could reject an HEIC file before trying its local image viewer. | If the bitmap decoder fails, check the first 64 bytes for an HEIC still-image brand in the file type box. Use the existing local image decoder and release the temporary URL on success, failure or cancellation. | Three simulated HEIC headers failed before the change and passed afterward. Eleven misleading or malformed samples were rejected. These tests used a simulated decoder. Real iPhone decoding remains unverified and requires browser support. |
+
+## Final photo match review, 2026-12-27 UTC
+
+| Issue | Fix | Evidence |
+|---|---|---|
+| With no strong match, the picker could return products scored at 2%. A missing picker exposed eight. | Enforce the existing 20% minimum on both paths after numbering. Keep unknown scores eligible and retain borderline choices. If every proposed item fails, replace the unsupported endorsement with a no-match response. | Three offline scenarios failed on the previous code. A 25% candidate survived with the correct identity, 2% misses were removed and unscored results still worked. No additional model calls. |
+
+## Price alternatives and repeated store listings, 2026-12-27 UTC
+
+| Issue | Change | Evidence |
+|---|---|---|
+| When a budget search had no matches, overlapping searches could show one product twice and include its photo twice in the model input. | Reuse the initial product grouping for price alternatives. Deduplicate by product ID before photo scoring, retain previously shown exclusions and respect the original garment filters. Sort the combined rail by price. | Identical, case-varied and different labels all failed before the change. With two nine-item fixture responses the picker sees nine unique products, and the shopper sees a single set and its price warning. No paid calls. |
+
+## Product titles in fitting, 2026-12-27 UTC
+
+| Failure | Fix | Test |
+|---|---|---|
+| Long names lost the garment noun before the framing and placement decisions. A cropped selfie could reach generation for shorts, skorts or joggers. | Retain the full sanitized title for classification. Keep both ends in the 70-character prompt caption. Recognize denim short, skorts, joggers, sweatshirts, shirt dresses and high tops without treating "short sleeve" as shorts. | Eleven failing scenarios reproduced with synthetic images. Both simulated attempts check placement and use the same reference. Five cropped cases stop before rendering. The earlier prompt punctuation check caught an overly short leading fragment. After preserving 50 opening characters, all 41 targeted checks passed. |
+
+
+## Workspace and offline review, 2026-12-27 UTC
+
+| Problem | Change | Local check |
+|---|---|---|
+| A visitor could see a member's saved fixture when navigation took over three seconds or went offline. A worker update could receive a sign-in page after cookie expiry. | Use a fresh server decision for each workspace page. Offline navigation displays a neutral reconnect page. Retire the old root entry and update an existing registration before opening a visitor workspace. Browser update requests receive only the fixed script. Mark member API reads and documents private and no-store. | Failed on the recovered shell with a synthetic marker at 4.5 s and offline. Both replays now keep it hidden. A real Chromium worker install, public entry, update, delayed navigation, offline visit and reconnect passed on loopback. The route tests previously returned 401 for updates and a one-day cache lifetime for a closet image. Ten focused worker tests pass. |
+| A combined offer control showed price and seller but the older test expected just name and size. | Check both buttons' full accessible descriptions with seller, exact variant size and price. | Both phone engines verified the linked variant before fitting and saving. |
+| The fitting code, visitor controls and selected-item transfers arrived in stages. | Review all recovered source patches above the original revision, without private files. Visitor mode is off by default. | The earliest recovery failed a visitor route check and the fitting item summary. Corrected source passed 531 tests. Integrated laptop source passed 577 before the cache fix. Backup tests passed on Chromium and WebKit. |
+
+## Catalog to workspace, 2026-12-27 UTC
+
+| Issue | Result | Reproduction |
+|---|---|---|
+| Another tab may switch the visitor between choosing a product and loading the destination. | The synthetic handoff rejected both cross-workspace choices and kept private saves separate. A rejected fitting returns to Saved with an expiration message. | Chromium and WebKit at 320, 384 and 430 px, price and seller link checked. Six entry sequences each, all requests intercepted. |
+| Fitting placement was decided from truncated captions. | The full sanitized title drives placement and product verification. The first and last fragments reach both generation attempts. | All 15 new placement checks and the earlier title sanitation case passed. A caption-only fixture caught a regression when shortening both ends. |
+
+## Deleting offline photos across tabs, 2026-12-27 UTC
+
+| What went wrong | Change | Evidence |
+|---|---|---|
+| Chromium and WebKit each sent one reviewed photo on reconnect and restored one chat after the other tab had deleted everything. | Clear the shelves and advance the deletion marker together. Reset other tabs, check pending uploads and late writes, and hide the deleting tab's history while it waits. Require confirmation for an offline photo if the browser blocks shared storage. | Both offline browsers sent zero requests containing the photo after deletion. Checks cover a missed notice, a late reply, a late import, interrupted deletion, temporary storage and isolated tabs. |
+
+Integration with visitor revision `d817f75` requires `localKey("vesta-reset")` for the
+database marker, both browser storage keys, storage events and BroadcastChannel.
+Keep the scoped database, chat and draft keys, visitor request header and member-only
+legacy deletion. Shop uses separate `vesta-` and `vesta-guest-` prefixes for selection
+and fitting. The visitor ID is in the payload. Preserve `shopChoice` checks for scope
+and action and clear only transfers matching the active workspace. Test that deleting
+one workspace leaves another workspace's pending questions and selections intact.
+
+## Clearing a single workspace, 2026-12-27 UTC
+
+| Problem | Change | Check |
+|---|---|---|
+| Redirection and session reset needed to respect visitor storage. | Each visitor and the member have their own reset markers and notification channel. Retire pending catalog choices only for that workspace. Only members request legacy deletion. | Synthetic chat and fitting records in separate contexts exercise visitor handoff and tab deletion. |
+
+## Cross-tab transfers and late fitting results, 2026-12-27 UTC
+
+| Failure | Change | Evidence |
+|---|---|---|
+| A tab that missed the deletion notice could restore previously erased records from an open import or still expose a file with measurements. | Check the workspace reset marker in the same transaction as the imported data. Recreate and compare the export at the final tap. Expose a temporary download only after verification. | A stale import restored synthetic Saved and fit data before the fix. A preview exposed a downloadable URL even before a tap. Both phone engines verified clean exports, opt-in, deletion, changed data, cancellation and repeat import. |
+| A fitting started before another tab deleted everything could still be displayed and saved after deletion. | Recheck the workspace after reading the response body and before creating any display or download URL. | Synthetic late previews appeared in Chromium guest and WebKit member before the change. Afterward both engines and both roles rejected the late response, with no second request. |
+
+## Visitor entry deadline and pending saves, 2026-12-27 UTC
+
+| Failure | Fix | Local replay |
+|---|---|---|
+| An update taking ten seconds left the My stylist button disabled beyond the eight-second deadline. It then recovered silently. | Race the existing cancellation against worker preparation, keep the stale-request check and present a retry error. No visitor entry from a late result. | Before: the opener stayed disabled at 8.7 s. Both phone engines now show a notice with the opener ready. Zero calls before retry, one visit after an explicit tap. |
+| A success message during a slow save preceded the actual database write. | Wait for commit before announcing a new shop offer as saved. | Real local writes delayed by 2.5 seconds. Before: both delayed cases lost the item on immediate reload. After: the four immediate and delayed cases each retained a card and one record. |
+| After a switch to a member account, a guest selection could remain in tab storage when Saved first showed an empty list. | Clear pending selections before the ready screen paints. Keep the same workspace and offer checks. | The new check failed in WebKit before the fix. All 12 WebKit replays then found the key gone at the first empty view. Chromium and WebKit passed the visitor flow at 320, 384 and 430 pixels. |
+
+## Morning storefront preview, 2026-12-27
+
+| What | Change | Evidence |
+|---|---|---|
+| The campaign led only to jackets. | Open Shop the look for separate searches for a brown bomber, cream tank or pleated trousers. Show the photo first on phones and keep My stylist in the header. | The cover test first found only one query. Edge at 320, 384, 820 and 1440 px opened all three searches and the guest stylist dialog. The preview uses /shop with the existing access rules. |
+
+## Storefront product photos, 2026-12-27
+
+| What | Change | Evidence |
+|---|---|---|
+| People had to leave search to inspect the fabric or cut. Three repeated actions competed with each photo. | Open the seller’s photo in a native dialog and show alternate views when supplied. Keep the size, price and seller tied to the displayed offer. Put mobile filters in one row and show Reset only when relevant. | The viewer test failed before the change. Edge checked keyboard return, alternate photos, seller links and filters at 320, 384 and 1440 pixels. A separate 820 px check also covered missing images. |
+
 ## Open
 
 | What | Matters when |
 |---|---|
+| A name like The Paloma gave no hint about the part to replace. The fitting could change unrelated clothing or invent missing legs. | On an unrecognized title, ask the existing photo inspection about the piece for sale. Follow a clear one-sided match through framing, editing, retry and product review. Ignore ambiguous scores or sets. | Six of seven new checks reproduced failures. All seven passed with placeholder images and simulated scores, including refusal before rendering an item below the crop. Type check and 636 tests passed. Live recognition remains unmeasured. |
+| A short reply like “in blue” could drop the requested shoe size or apply the old price to a smaller pair. | Use the nearest size instruction within a continued single-product search. Reset on explicit alternatives, cleared size, new garment, outfit or photo. | Five of twelve cases failed before this change. All twelve now pass, including a new color and lower budget together, range, replacement, new subject and removed size. |
+| A size 9 request could open the size 8 link, show its lower price and give the stylist that wrong price | Read a single explicit size. Choose an eligible priced offer with the same seller, photo and URL for search, styling and offline rules. Respect ranges and regional labels without guessing conversions. Keep unpriced size lists visible to the stylist. | Seven initial worker failures and one rule-based failure. The recorded shop plus built app selected the $149 size 9 instead of $89 size 8 and $49 sold-out size 10. Both browser engines at three widths carried the choice through the gallery, Saved reload and fitting. 656 tests and type check passed on the integrated tree. |
+| The product review required closing the preview to find its fitting and Save buttons. | Place both actions under the zoomed photo and use the same selected size, offer and workspace checks as the product card. | A new viewer assertion failed before the change. Shopping, keyboard dismissal, member gate and guest actions worked in Chromium and WebKit, including six local HTTPS runs with the built app and real Worker code. No store checkout or photos sent. |
+| Group selection treated a cut-off torso or small image as a broken file. | Explain when to crop on the device, choose a larger original or leave space between people. The review still refuses unclear previews. | A new red check became green. Chromium and WebKit both showed the larger-copy message for a 36 px control without offering a submit button. |
+| Phone import could reject a genuine JPEG in the fitting room even though this browser could open it in the group picker | Use one local decoder for the fitting room, group, chat, Closet and measurements. If bitmap decoding fails, recognize JPEG or PNG bytes even from an untyped file. Release the temporary address or bitmap on every path. | All four new unit cases failed first, then passed. Real Chromium and WebKit accepted the unnamed campaign picture, waited for confirmation, cancelled without uploading and rejected a fake. Local controls blocked zero outside requests. Type check, build and 640 tests passed. |
+| A new visitor whose browser rejected the cookie landed on a password page | Confirm the first visitor session before leaving the offer. Explain that cookies are needed for Save and Try. Keep Shop available and refrain from storing a pending selection. | Reproduced on the built app with a local Worker and rejected cookie. Retried on the same offer. Chromium and WebKit passed at 320, 384 and 430 pixels. |
+| A shopper asked for more after setting a shared outfit budget, and a plan that forgot the limit offered $135 for a $100 look | Keep the most recent outfit total through simple color and more requests. Apply a separate item cap even when the model proposes higher individual prices. Keep the occasion for free styling. Stop on a new subject, number, photo or cleared price. | Four continuation checks failed before the fix. A second test caught a $100 model cap in place of the buyer's $65 per piece. All 12 new cases and the 628-test suite pass locally with recorded products and simulated AI. |
+| Photo previews could add clothing without asking | Let the shopper opt in during review for that photo. Show the requested basics with the result. With the box off, explain the missing coverage before drawing. Confirmed in Chromium and WebKit with the bundled portrait, simulated models and no external requests. Older clients without the option retain their previous behavior. |
+| Restarting offline | Reopen onto a neutral screen in Chromium, then verify the queued question resumes only once when reconnected. In Playwright WebKit, close and reopen the tab with its storage. Both phone checks use the loopback simulator. |
+| Public privacy notice | Shoppers can open /privacy from Shop or the photo review screen before submitting an image. It explains AI processing, store search, local records, shared browsers and clearing a workspace. |
 | Current offers and long-lived offline copies | Before a commercial launch, check the catalog identity and terms, distinguish saved prices from live offers, and limit retention of catalog images and product data. |
 | Signed-in try-on on a physical Samsung | Verify a consenting adult's opaque swim top stays unchanged when replacing shorts. The emulator tested the shop only. |
 | Google asks for registered developers for packages outside its store: worldwide in 2027 | Before 2027: register, or put it in the Play Store |
-| iPhone: Apple lets nobody install an app from a file. Safari, Share, Add to Home Screen makes it an app. Tried in Safari's engine, not on a real iPhone | When Anisa opens it |
+| Safari web app on iPhone and Mac | WebKit checks are automated. Physical Home Screen and Dock installation, photo decoding and system sharing still need device evidence. |
 | "What suits me?" can still bring one piece close to what they have on | Now and then |
 | "See this look on me" after "What goes with it?" in the closet shows the new pieces only, not their own piece | Always; closet photos are not sent to the picture model yet |
 | HEIC photos (off by default on Samsung) are refused by Chrome with "Use a JPEG or PNG" | If he switched them on in the camera |
@@ -354,3 +485,207 @@ The first Android 15 run opened the app twice without crashing. Chrome exposed a
 | Requests a minute for DeepSeek. The documented limit is 20 on the standard plan, 50 with prepaid AI Gateway credits; the backups cover the rest | More than about ten people chatting in the same minute |
 | Privacy policy, terms and Impressum. Drafts are in Duet's launch pack, for a lawyer | Before a public launch |
 | It earns nothing yet: Shopify pays only through Promoted Placements, by invitation | When there are users |
+
+### Laptop-only command line and customer tests
+
+| Finding | Change | Evidence |
+|---|---|---|
+| The Paper kit stopped at the first failed case and the visitor quota fixture needs a newer tree. | Keep the original kit in private storage. Record head, source digest, exit and log for each real suite. Run the installed budget tests even if visitor coverage is unavailable. | The first 24 selections matched the handoff. Both controls, the blank and the UTC refund passed. Controls alone cannot verify a real identity. |
+| A customer can tap search many times on a narrow phone. | Reuse a single chat at three phone widths, try twelve taps each time, then blank follow-ups. | Require one plain search request, one answer and no page overflow each time. |
+
+### Returning from Saved after the browser discards the shop
+
+| Finding | Change | Evidence |
+|---|---|---|
+| On Back the shop opened with an unexplained empty search after page eviction. | Explain the reset and allow a fresh search. Keep private words out of history and do not send a request automatically. | Failed before in Chromium and WebKit. Rechecked a new query, Back, Forward and pending requests afterwards. |
+
+## Show the linked size and price together and separate store and save actions, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| A size switch changed the price with no size on the card. Save was below the fold. | Match the linked offer, keep unspecified sizes unclaimed and show the price per item. Give the seller and save actions separate touch targets. Repeat the offer in preview sign-in. | Chromium and WebKit at 320, 384, 430 and desktop with simulated variants. At 384 by 740 both actions fit for the short boots listing. Seller link, guest cancel and price filter checked offline. |
+
+## Make the outfit total and each piece readable in Saved, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| Similar photos hid which price belonged to which piece and the small remove control lay over the detail button. | Give each piece a name, listed size where singular, price and separate remove button. Announce the total and put try-on ahead of renaming. | Confirmed two-piece total, save, reload and keyboard entry. The price text initially broke exact comparisons. Moving its label to ARIA restored all four saved_looks runs including swaps, missing pieces and large type. |
+
+## Explain exactly which photo leaves the device before confirmation, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| The disclosure appeared after the buttons and used the same timing for different choices. | Describe the whole photo, cutout, chat attachment and on-device measurements above the associated buttons. Keep review, cancellation, visibility and submission guards. | Local group and solo review in both engines. Cancellation caused no transfer. Pixel markers, stale tabs, interrupted sends and explicit retries passed all 22 picker cases. |
+
+## Restore keyboard focus after preview sign-in and wrap enlarged controls, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| Escape dropped Chromium focus and large text overlapped the categories on narrow WebKit. | Restore the active opener before showing the native dialog. Wrap categories and allow the filter grid to stack. | Held an access request and switched variants without reopening. Keyboard Escape returned to Save. Both engines passed 28 checks each at four widths including 200 percent text and a 320px viewport. |
+
+## Leave a neutral tap gap between seller and Save, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| Four pixels above Save opened the seller page. | Keep all eight pixels outside the seller link while each visible action stays at least 44 pixels high. | Element hit tests at four widths in Chromium and WebKit. The same check opened a link before the fix. |
+
+## Keep size, seller and keyboard focus visible through item review, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| Saved hid sizes, clipped long names and covered a focused tag with the offline message at double text. | Show listed sizes on saved cards and beside the detail price, wrap names and let the notice scroll in the builder. Keep estimate text out of the price string. | Both engines at four widths. Thumbnail center minus four pixels opens details, remove is separate, exaggerated names wrap and enlarged controls receive visible focus. |
+
+## Announce the outfit price without masking storage feedback, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| A second status role made the temporary-storage warning ambiguous in the browser check. | Keep the total in a polite atomic live region with a visually hidden label. Leave the dedicated storage notice as the unique status. | Reproduced before the fix. The eight blocked, aborted, incomplete and normal storage runs pass with no QA assertion changes. |
+
+## Keep missed taps between shop actions inactive, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| A tap between the seller, fitting and save controls could trigger an action | Show one primary fitting button, an underlined shop link, and a separate save control. Cancel synthetic clicks only in the two gaps | Shop files match 5e1820b, tested with 48 gap taps plus direct taps in Chromium and WebKit across 320, 384, 430 and 1280. |
+
+## Keep guest access clear after Back and failed connections, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| Back exposed invitation copy and a failed guest entry showed a password prompt | Restore the original invitation node, show progress and report network failure at the guest action. Preserve member sign-in | Offline guest replay at four widths in both engines and the sign-in, variant and Back suites passed. |
+
+## Keep fitting details together on review and error, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| The fitting room dropped the size and showed only photos and prices after an error | Keep the item, price, seller and single listed size together. Wrap long seller links and remove the duplicate error gallery | Size 9 and the $99 fixture followed the selected seller link from search through fitting and Saved in Chromium and WebKit. |
+
+## Prevent a missed tap from opening the neighboring offer, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| The center gutter triggered the wrong item at 320 pixels | Check the contact point once on the results grid for both gutters and gaps between actions | Reproduced three wrong destinations in Chromium. All 30 gap taps inert in Chromium and WebKit at 320, 384 and 430. Tab order preserved. |
+| In the viewer, a missed tap could change photos, start a fitting or save an item. Closing could lose focus, and reopening quickly mixed two products’ photos. | Check where the finger landed inside the viewer. Focus the product photo before opening and clear old thumbnails at each opening. | The phone test reproduced a wrong photo, lost focus and stale thumbnails. Chromium and WebKit at 320 × 480 and 384 × 740 passed 16 gap taps, intentional taps, rapid reopening, Escape, touch close and scroll checks with offline color swatches. |
+
+## Bring both actions into reach for a single match, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| The only result occupied half the phone while Save sat near the bottom | Place its offer alongside the image with full-width fitting and save actions below | Both engines passed 320, 384 and 430 with long titles and sellers at 100% and 200%. Build, types and 580 tests passed. |
+
+## Keep failed shop actions and recovery messages in view, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| Try and Save errors appeared below the bottom of a short phone | Bring the inline alert just into view for a visible action. Leave the page alone when the shopper has moved on | All 16 checks passed on 320 and 384 by 480 in Chromium and WebKit including eight previously clipped messages. |
+
+## Wait for a completed shop save before announcing success, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| A shopper could reload immediately after confirmation and lose the piece | Show Saving until the existing write completes. Publish the card and success together. Preserve temporary-tab and write-error feedback | Local Chromium and WebKit with 0 and 2500 ms delays. All four reloads kept one record and one card. Aborted writes showed an error without success in both engines. |
+
+## Keep the first offer when two tabs save the same piece, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| Two tabs could both confirm different sizes of a piece while only one offer survived | Check and save in one guarded transaction. Show the saved offer in both tabs. In the second tab, confirm a match or explain how to switch offers. Use the same rule in temporary storage | Chromium and WebKit reproduced two confirmations for size 8 at $89 and size 9 at $149. After the fix, only one save succeeded. Both engines also passed repeat saves, removal and switching, temporary storage and aborted writes. |
+
+## Keep the linked size and working offer photo through fitting and saving, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| When the size S photo failed, the shop showed the size L photo under S and passed a broken photo and both sizes to the fitting room | Exclude other variants’ lead photos. Keep the remaining angles and pass the first working photo with the selected size or the unique size for that link and price. When no photo works, keep the seller link and disable fitting and saving | Both engines reproduced the mismatch. Chromium and WebKit passed 26 local checks with solid colors, including an alternate view, no usable photo, a size switch, shared pictures, ambiguous sizes and both visitor and member access. |
+
+## Recognize swim sets and trunks during try-on, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| Some complete swim sets counted as a top alone. Those sets and some trunks could reach a preview even when the photo ended above the waist | Require visible hips for these products. Ask for both parts of a named set to match. Keep separate products independently checked and preserve the original top when changing trunks | 13 of 26 checks failed before the change. All 26 passed with grey placeholders and simulated scores, including separate swim pieces without extra layers, ordinary clothes and ambiguous titles. No photo thresholds changed. |
+
+## Describe a missing product photo without suggesting a tap, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| A disabled image said View photo in store | Say Photo unavailable and leave the seller link as the way to see the listing | Both engines passed missing photo, correct seller, disabled actions, valid alternate image and fitting handoff. Updated the one QA-approved copy assertion. |
+
+## Separate overlapping person numbers on a phone, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| A second number covered the first in a group photo. Tapping the center of the first button hit the second. | Measure the displayed image and numbered buttons on resize. When targets overlap, move the numbers below the photo in the same order. Keep outfit taps, the mask, review, and confirmation intact. | Reproduced with two color-marked copies of the shop cover under text zoom. Chromium and WebKit reviewed both colors separately, restored the pins on resize and cancelled without sending. In 72 local picker checks on 36 prepared files, three used separate numbers. No writes or external requests. Recognition of the intended person still requires human review. |
+
+## Keep a single offer and both actions within reach, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| A single product used half the phone and the stretched seller link accepted taps in empty space | Put the price, size and seller beside the photo, reserve the full row for each action and limit the seller target to the offer details | 104 checks passed across Chromium and WebKit at 320, 384, 430 and 1280 including 32 missed taps, doubled text, a missing picture, Escape focus, a real intercepted seller tap and the unchanged multi-result grid. |
+
+## Limit short seller taps to the visible offer, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| Tapping beside a short seller could open the store, even for a long product title | Limit pointer activation to the offer rows and size the seller to its text with a 44px minimum height. Keep a single keyboard link | Both reported points stayed inert in both engines. All 48 side taps missed safely, 72 direct price, title and seller taps opened the right offer, 40 keyboard checks passed. Build, types and 690 tests passed. |
+
+## Keep blank space beside enlarged seller labels inactive, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| With 200% text the arrow could wrap onto an otherwise empty line that opened the seller | Balance the seller name and use a separate pointer area for each line while retaining one keyboard link | All eight original failures reproduced before. Afterward 48 blank taps stayed inert, 24 direct taps and 16 focused Enter presses reached the correct offer. Build, types and 690 tests passed. |
+
+## Keep keyboard shoppers on the selected offer, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| Tab skipped the seller link in WebKit even though activating an already focused link worked | Include Skip to search and both seller links in the ordinary Tab order without changing the order of controls. Exercise Tab and Shift+Tab in the viewer test. | A new server check and native WebKit focus check failed first. Both browsers passed the two phone layouts and keyboard-only checks at widths 384 and 1280. Enter opened the exact intercepted variant. Keyboard checks, build and 692 tests passed. |
+
+## Reach privacy, navigation and seller links by keyboard, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| Tab skipped the storefront footer, app navigation and dialog links in WebKit. On both phone engines the message box or bottom tabs covered the focused home privacy link | Put visible links in the normal Tab order, including the return links on the privacy and sign-in pages. Leave scrolling room below the home links for a multiline draft and the tabs | Six of twelve navigation checks failed before the change. Chromium and WebKit passed Tab, Shift+Tab, Enter and visibility checks on the shop, home, Saved, item details, fitting and photo confirmation. The phone test uses a solid color and intercepted destinations. |
+
+## Update the laptop test handoff, 2026-12-27
+
+| Earlier directions | Change | Check |
+|---|---|---|
+| The shopping instructions still described invitation-only fitting, and the data notes omitted backups and workspace limits. | Describe the visitor default, the current device transfer controls, separate storage, photo confirmation and offline acceptance checks. | Compared the UI labels, session checks and counters with their implementations. Local Worker and browser tests covered two rejected price ceilings and a valid variant, reload, cookie refusal and workspace separation. |
+
+## Prepare a whitespace-clean laptop review diff, 2026-12-27
+
+Removed one terminal blank line from each of the recovered workspace and shell update checks. Both checks are part of the isolated acceptance run.
+
+## Update the laptop review, 2026-12-27
+
+| Review issue | Change | Evidence |
+|---|---|---|
+| The overview still described an older suite and a shared-password-only app. | Explain the size filter, preview and Saved flow, visitor default and offline limits. Point to the current test command. | Compared the review with the local Shop, person picker, backup controls and Worker settings. No package was sent. |
+
+## Keep group photo choices stable on touch and resize, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| Tapping between two numbers picked a person. Resizing the photo could drop keyboard focus. | Check the actual touch point in the row before the browser can activate a nearby number. Restore the focused number when the buttons move between the photo and the row. Leave focus on Cancel if the shopper moved there. | Four gap taps opened previews before the change and none did afterward. Chromium and WebKit at 320 and 384 pixels kept focus on the same number. Direct taps and Enter selected the expected color in the two-person fixture. Cancel closed the picker. No uploads. |
+
+## Show the boots budget before shoppers tap, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| The Black boots shortcut silently limited results to $200 | Show Black boots under $200 and use the search placeholder for a size example. Match the two QA-approved accessible name expectations | Both engines verified that the shown label and intercepted request match, in guest and invitation modes. Shop to Saved passed in both. |
+
+## Put search first on phones and keep the campaign menu clear, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| The campaign pushed search and photo entry off short screens and the expanded menu could overlap at double text size | Keep search and photo entry above the campaign, and let the picture area grow with its open menu | 156 local checks passed across 320, 384, 430 and desktop in Chromium and WebKit, including both access modes, Back, explicit photo entry and double text size. |
+
+## Show each store offer after an outfit preview, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| Successful multi-piece previews hid the outfit and its store links | Keep each piece below the preview with its listed sizes, price and a keyboard-accessible seller link. Leave out unusable links and keep the photo and order context in Vesta | 80 two-piece checks and 24 four-piece checks passed with local replies. No send before confirmation, no photo resend or referrer on store visits, correct variant URLs and no overflow at doubled text size. |
+
+## Open Vesta from an iPhone or Mac icon, 2026-12-27
+
+| Shopper problem | Change | Local evidence |
+|---|---|---|
+| Someone starting in Shop missed the app icon and standalone launch settings. The installation steps in the stylist could hide behind the composer. | Share the existing root manifest and touch icon across both pages. Allow same-site manifests in the Shop policy, keep other restrictions, and show Safari guidance only outside the app on Apple devices. Explain separate storage and how to move outfits. | The missing metadata and blocked manifest failed before the fix. WebKit passed seven browser and simulated app configurations, including 320 by 480 with a wrapped offline notice. The navigation and storefront fixtures now serve the real public metadata. Type checking, build, 695 application tests, 30 navigation and six storefront checks passed on this isolated change. Hardware installation is unverified. |

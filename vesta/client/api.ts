@@ -1,4 +1,7 @@
+import { drawPhoto } from "./photoCanvas";
+import { visitorScope } from "./workspace";
 import type { ChatEvent, ChatRequest, Item, Turn } from "../shared/types";
+import { isCurrentPage, StorageError } from "./store";
 
 /** No connection, or one that never answers, as in a tunnel. Then the same thing can simply be sent again later. */
 export class Offline extends Error {
@@ -7,10 +10,11 @@ export class Offline extends Error {
 const PATIENCE_MS = 75_000;
 
 async function send(method: string, path: string, body?: unknown, accept = "application/json", stop?: AbortSignal, patience = PATIENCE_MS): Promise<Response> {
+  if (method === "POST" && !await isCurrentPage()) throw new StorageError("Your data was deleted.");
   let res: Response;
   const signal = AbortSignal.any ? AbortSignal.any([AbortSignal.timeout(patience), ...(stop ? [stop] : [])]) : stop;
   try {
-    res = await fetch(`/api/${path}`, { method, headers: { accept, ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, signal });
+    res = await fetch(`/api/${path}`, { method, headers: { accept, ...(visitorScope ? { "x-vesta-visitor": visitorScope } : {}), ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, signal });
   } catch {
     throw new Offline();
   }
@@ -23,10 +27,12 @@ async function send(method: string, path: string, body?: unknown, accept = "appl
 export const api = async <T,>(method: string, path: string, body?: unknown): Promise<T> => (await send(method, path, body)).json().catch(() => { throw new Offline(); }) as Promise<T>;
 
 /** The shopper's photo, dressed in these pieces. The caller frees the address when done. */
-export async function wear(photo: string, items: Item[], signal?: AbortSignal): Promise<{ address: string; picture: Blob; note: string }> {
-  const res = await send("POST", "tryon", { photo, garments: items.map((i) => ({ name: i.name, image: i.image })) }, "image/*", signal);
+export async function wear(photo: string, items: Item[], allowBasics: boolean, signal?: AbortSignal): Promise<{ address: string; picture: Blob; note: string }> {
+  const res = await send("POST", "tryon", { photo, allowBasics, garments: items.map((i) => ({ name: i.name, image: i.image })) }, "image/*", signal);
   const blob = await res.blob().catch(() => { throw new Offline(); });
   if (!blob.type.startsWith("image/")) throw new Offline();
+  // A response can arrive after another tab cleared this workspace.
+  if (!await isCurrentPage()) throw new StorageError("Your data was deleted.");
   return { address: URL.createObjectURL(blob), picture: blob, note: res.headers.get("x-vesta-note") ?? "" };
 }
 
@@ -65,21 +71,22 @@ async function readTurn(res: Response, onLooking?: (labels: string[]) => void): 
 
 /** A phone photo is several megabytes; this keeps what matters and the right way up. */
 export async function shrink(file: File, max = 1200): Promise<string> {
-  let bitmap: ImageBitmap;
+  let canvas: HTMLCanvasElement;
   try {
-    bitmap = await createImageBitmap(file);
+    canvas = await drawPhoto(file, (image, width, height) => {
+      const scale = Math.min(1, max / Math.max(width, height));
+      const out = document.createElement("canvas");
+      out.width = Math.max(1, Math.round(width * scale));
+      out.height = Math.max(1, Math.round(height * scale));
+      const pen = out.getContext("2d")!;
+      pen.fillStyle = "#fff"; // a cut-out PNG would turn black as JPEG
+      pen.fillRect(0, 0, out.width, out.height);
+      pen.drawImage(image, 0, 0, out.width, out.height);
+      return out;
+    });
   } catch {
     throw new Error("This browser can't open that photo. Use a JPEG or PNG.");
   }
-  const scale = Math.min(1, max / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  const pen = canvas.getContext("2d")!;
-  pen.fillStyle = "#fff"; // a cut-out PNG would turn black as JPEG
-  pen.fillRect(0, 0, canvas.width, canvas.height);
-  pen.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
   return canvas.toDataURL("image/jpeg", 0.85);
 }
 
@@ -103,7 +110,8 @@ export const photoAt = (address: string, width: number): string => {
 
 export const IPHONE = /iPhone|iPad|iPod/.test(navigator.userAgent) || (/Macintosh/.test(navigator.userAgent) && navigator.maxTouchPoints > 1);
 /** Opened from its own icon, not in a browser. */
-export const IN_APP = matchMedia("(display-mode: standalone)").matches;
+export const IN_APP = matchMedia("(display-mode: standalone)").matches ||
+  (navigator as Navigator & { standalone?: boolean }).standalone === true;
 
 /** The font draws Cyrillic the Bulgarian way unless told the text is Russian. */
 export const lang = (text: string) => (/[а-яё]/i.test(text) ? "ru" : undefined);

@@ -45,7 +45,8 @@ export async function ask<T>(env: Env, q: Question<T>): Promise<T | null> {
   if (!env.AI) return null;
   const limit = Number(env.AI_DOLLARS_PER_DAY) || 0;
   const deadline = Date.now() + TIMEOUT_MS;
-  for (const id of (env.AI_MODELS || "").split(",").map((m) => m.trim()).filter(Boolean)) {
+  const models = new Set((env.AI_MODELS || "").split(",").map((name) => name.trim()).filter(Boolean));
+  for (const id of models) {
     const model = MODELS[id];
     if (!model || (q.photo && !model.sees)) continue;
     // All four models accept up to 1,048,576 tokens including photos. Tokenization is only known afterwards.
@@ -53,7 +54,7 @@ export async function ask<T>(env: Env, q: Question<T>): Promise<T | null> {
     const started = Date.now();
     if (started >= deadline) return null;
     try {
-      const settle = await reserveAI(env.DB, limit, maximum);
+      const settle = await reserveAI(env.DB, limit, maximum, env.visitLimits);
       if (!settle) continue;
       const { raw, cost } = await run(env, id, model, q, deadline - started);
       let held = maximum;
@@ -73,8 +74,8 @@ export async function ask<T>(env: Env, q: Question<T>): Promise<T | null> {
     } catch (error) {
       // A local timeout does not cancel the provider's work. Leave its hold and use the rules.
       if (error instanceof ModelTimeout || outOfQuota(error)) return null;
-      // The message only: the question can hold the shopper's photo
-      console.error(`${id} failed after ${Date.now() - started} ms: ${error instanceof Error ? error.message.slice(0, 300) : "unknown"}`);
+      // A provider error can echo a question or photo. Log only the model and timing.
+      console.error(`${id} failed after ${Date.now() - started} ms`);
     }
   }
   return null;

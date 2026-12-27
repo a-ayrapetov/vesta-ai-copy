@@ -3,6 +3,7 @@
  * and its engine are files served by this app, and only the numbers the shopper
  * saves reach the server.
  */
+import { drawPhoto } from './photoCanvas';
 import type { ProfileAudience } from '../shared/bodyProfile';
 import { measureFromPhoto, PhotoMeasureError, type PhotoMeasurements } from '../shared/photoMeasure';
 
@@ -50,15 +51,16 @@ export async function readPoses<T>(canvas: HTMLCanvasElement, read: (result: imp
 }
 
 export async function measureBodyPhoto(file: File, heightCm: number, audience: ProfileAudience): Promise<PhotoMeasurements> {
-  const bitmap = await createImageBitmap(file); // applies the phone's rotation
-  const scale = Math.min(1, 1280 / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement('canvas');
-  // Sizes must be multiples of 4: the model's engine aborts on other widths (seen
-  // with 638 and 817 px, tasks-vision 1.5.0). 8 leaves a margin; the stretch is under 1%.
-  canvas.width = Math.max(8, Math.floor((bitmap.width * scale) / 8) * 8);
-  canvas.height = Math.max(8, Math.floor((bitmap.height * scale) / 8) * 8);
-  canvas.getContext('2d')!.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
+  const canvas = await drawPhoto(file, (image, width, height) => {
+    const scale = Math.min(1, 1280 / Math.max(width, height));
+    const canvas = document.createElement('canvas');
+    // Sizes must be multiples of 4: the model's engine aborts on other widths (seen
+    // with 638 and 817 px, tasks-vision 1.5.0). 8 leaves a margin; the stretch is under 1%.
+    canvas.width = Math.max(8, Math.floor((width * scale) / 8) * 8);
+    canvas.height = Math.max(8, Math.floor((height * scale) / 8) * 8);
+    canvas.getContext('2d')!.drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas;
+  });
 
   return readPoses(canvas, result => {
     if (result.landmarks.length === 0) throw new PhotoMeasureError('I could not find a person in this photo.');

@@ -1,3 +1,4 @@
+import { drawPhoto } from "./photoCanvas";
 import { readPoses } from "./bodyPhoto";
 import { closerView, isolate, orderedPeople, personAt, type Person } from "./subjects";
 
@@ -33,16 +34,21 @@ async function detect(source: HTMLCanvasElement, signal?: AbortSignal) {
   return { people, width: grid.width, height: grid.height };
 }
 
+async function photoCanvas(file: File, signal?: AbortSignal) {
+  function draw(image: ImageBitmap | HTMLImageElement, width: number, height: number) {
+    if (signal?.aborted) throw signal.reason;
+    const scale = Math.min(1, 2048 / Math.max(width, height));
+    const source = canvas(Math.round(width * scale), Math.round(height * scale));
+    source.getContext("2d")!.drawImage(image, 0, 0, source.width, source.height);
+    return source;
+  }
+
+  return drawPhoto(file, draw, signal);
+}
+
 export async function groupPhoto(file: File, signal?: AbortSignal) {
   if (signal?.aborted) throw signal.reason;
-  const bitmap = await createImageBitmap(file);
-  let source: HTMLCanvasElement;
-  try {
-    if (signal?.aborted) throw signal.reason;
-    const scale = Math.min(1, 2048 / Math.max(bitmap.width, bitmap.height));
-    source = canvas(Math.round(bitmap.width * scale), Math.round(bitmap.height * scale));
-    source.getContext("2d")!.drawImage(bitmap, 0, 0, source.width, source.height);
-  } finally { bitmap.close(); }
+  const source = await photoCanvas(file, signal);
   return { source, signal, ...await detect(source, signal) };
 }
 

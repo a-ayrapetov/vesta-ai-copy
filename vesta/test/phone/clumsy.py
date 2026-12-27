@@ -95,9 +95,43 @@ def tunnel(p,c):
     ask(p,'before the tunnel'); c.set_offline(True); p.wait_for_timeout(200); n=len(sent()); ask(p,'blue hat'); p.wait_for_selector('.turn .problem'); ask(p,'green hat'); p.wait_for_selector('.turn .problem'); p.wait_for_timeout(300); p.screenshot(path='shots/S_tunnel.png')
     shown=p.inner_text('.ask'); t('two questions in the tunnel: both still on the screen','blue hat' in shown and 'green hat' in shown); c.set_offline(False); p.wait_for_timeout(4500); s=[x for x in sent()[n:]]; t('both go out afterwards',any('blue hat' in x for x in s) and any('green hat' in x for x in s),len(s)); t('all three answered',turns(p)==3,turns(p))
 def tunnel_closed(p,c):
-    # Safari's test engine can't reload while switched off, so there the server goes away instead
-    net=(lambda on: g('/_down?'+('0' if on else '1'))) if os.environ.get('IPHONE') else (lambda on: c.set_offline(not on))
-    p.wait_for_timeout(1500); net(False); ask(p,'yellow hat'); p.wait_for_selector('.turn .problem'); p.wait_for_timeout(300); p.reload(); p.wait_for_timeout(1500); t('app closed in the tunnel: the question is still there','yellow hat' in p.inner_text('.app')); net(True); p.wait_for_timeout(9500); t('and is answered later','Reply' in p.inner_text('.ask'))
+    # Only Chromium installs the service worker in these automated browsers.
+    webkit = os.environ.get("IPHONE")
+    if not webkit:
+        p.wait_for_function("navigator.serviceWorker.controller !== null")
+    else:
+        p.wait_for_timeout(1500)
+    before = len(sent())
+    try:
+        if webkit:
+            g('/_down?1')
+        else:
+            c.set_offline(True)
+        ask(p,'yellow hat')
+        p.wait_for_selector('.turn .problem')
+        p.wait_for_timeout(300)
+        if webkit:
+            # Keep this context's storage but close the old document.
+            p.close()
+            p=c.new_page()
+            p.set_default_timeout(9000)
+        else:
+            p.reload()
+            p.get_by_role("link",name="Try again").wait_for()
+            t("offline restart hides the previous workspace",
+              'yellow hat' not in p.inner_text("body") and not p.locator(".app").count())
+    finally:
+        if webkit:
+            g('/_down?0')
+        else:
+            c.set_offline(False)
+    if webkit:
+        p.goto(B)
+    else:
+        p.get_by_role("link",name="Try again").click()
+    p.wait_for_selector('.turn .reply:not([role=status])',timeout=15000)
+    t("verified reconnect restores the queued question",'yellow hat' in p.inner_text('.app'))
+    t("only one reply after reconnect",turns(p)==1 and sum("yellow hat" in x for x in sent()[before:])==1)
 def files(p,c):
     inp='.composer input >> nth=0'
     for f in('text.jpg','empty.jpg','doc.pdf'):

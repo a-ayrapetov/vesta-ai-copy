@@ -7,7 +7,20 @@ Built from Anisa's Vesta AI. In one page: [REVIEW.md](REVIEW.md). Every change a
 
 ## Shopping
 
-The clean homepage opens a free text search across US stores. A signed-in visitor can use **Shop** to get there. Search, filter and open a seller without joining. **My stylist** opens the private preview. Use the same browser for your own saved items.
+Open **Shop** to search by garment, price or size. The seller handles checkout. A product photo opens the available views. Check the size, price and store before you choose **Try it on** or **Save to outfit**. For example, if size 9 costs $149 and size 8 costs $89, a search for “boots size 9 up to $100” should exclude that offer.
+
+With visitor mode closed, saving, fitting and the stylist require a member sign-in. With visitor mode open, those actions can start a workspace in this browser. Allow cookies and storage to return to it. Signing in as a member opens a separate workspace. **Shop** stays available at `/shop`.
+
+To move Saved, open **My fit** and expand **Move to another phone**. Choose whether to include fit settings, select **Prepare a copy**, review it and choose **Download copy**. On the other phone, use **Choose a backup**, review the additions and select **Add and open Saved**. The file contains store links and outfit data. Chats, personal photos and Closet stay behind. Anyone with the file can read it.
+
+## iPhone and Mac
+
+Vesta can open from its own icon. Use the same HTTPS site as the web app. The Shop and stylist pages share one app identity. Installation adds no privileges.
+
+- **iPhone**. In Safari, open **Share** from the toolbar or page menu. Choose **Add to Home Screen**, turn on **Open as Web App** if offered, then tap **Add**. [Apple’s iPhone instructions](https://support.apple.com/guide/iphone/iphea86e5236/ios)
+- **Mac**. In Safari on macOS Sonoma 14 or later, choose **File** → **Add to Dock**, then **Add**. [Apple’s Mac instructions](https://support.apple.com/en-us/104996)
+
+Open the new icon before saving outfits. Safari and the installed app have separate local storage. Existing outfits can be moved with **My fit** → **Move to another phone**. [WebKit on separate storage](https://webkit.org/blog/14787/webkit-features-in-safari-17-2/#web-apps)
 
 ## Run it
 
@@ -18,13 +31,14 @@ The clean homepage opens a free text search across US stores. A signed-in visito
 | Make this copy your own site | `npm run own`, then the next line |
 | Put it online, or update it | `npx wrangler login` once, then `npm run deploy` |
 | Check the code | `npm run check` and `npm test` |
+| Check iPhone and Mac installation guidance offline in WebKit | After building, run `python test/phone/apple_web.py` with Playwright and WebKit installed |
 | Check public shopping in Chromium and WebKit with local fixtures | `python test/phone/storefront.py` |
 | Play a clumsy user on the screens, no cost | `npm run build`, `node test/phone/fake.mjs`, `python3 test/phone/clumsy.py` (`IPHONE=1` for Safari's engine) |
 | Play 200 shoppers against the live site | `npm run shoppers` (about $1 of AI; `-- --ids=` or `-- --only=` for a few) |
 
-See [CLOUDFLARE.md](CLOUDFLARE.md) before deploying. Keep existing site credentials and links private. A release must open shopping to guests and refuse them entry to the private app and MCP.
+See [CLOUDFLARE.md](CLOUDFLARE.md) before deploying. Keep existing site credentials and links private. Check public shopping and member-only access separately. Test the visitor setting intended for release in a clean browser before publishing.
 
-## How the private stylist makes an answer
+## How the stylist makes an answer
 
 1. **Plan.** DeepSeek V4.1 reads the message, the chat so far, the photo and the closet, and writes store searches.
 2. **Search.** Shopify's store search returns live items with prices and links. Anything over budget is dropped here.
@@ -50,10 +64,25 @@ Address: `https://<your site>/mcp`, with the header `Authorization: Bearer <the 
 Tools: `vesta_search_clothes`, `vesta_style_me`, `vesta_clothes_for_body`. They only find clothes; nothing is bought.
 How to add it to ChatGPT, Codex, Claude or Cursor, how the Cloudflare side is set up and how to copy it: `CLOUDFLARE.md`.
 
+## Starting a session
+
+A new navigation must check which workspace this browser may open. Without an internet connection it shows a reconnect page. Local records remain on the device. A previously installed app must connect and update before entering visitor mode through Shop. The update removes old shell caches, leaving saved data in place.
+
 ## What is kept about a visitor
 
-On the server: nothing. Chats, saved items, closet photos and fit numbers are on their phone, in the browser's own storage;
-"Delete everything" at the bottom of My fit empties it. A question takes along what it needs (the last answers, the fit numbers, the names
-of closet pieces) and that is dropped once it is answered. A photo is looked at once, for one answer or one picture, and not kept.
-A question with a photo that waits for a connection stays on the phone until it is sent.
-Kept on the server: how much the day's AI has cost, and for the picture limit a signed code of the internet address, for 60 days.
+The current browser keeps chats, Saved, Closet and fit settings for each workspace. Other people using the same browser session may see those records. Clearing site data can remove access. For details before submitting a photo, open **Photos and privacy** at `/privacy`.
+
+In a group picture, tap the person’s outfit or number. If numbers are close enough to overlap, they move below the photo from left to right. Check the preview before continuing. Cancel if someone else is visible. Try-on lets you choose whether to allow a white T-shirt or blue jeans for coverage.
+
+**Delete everything Vesta knows about me** in My fit clears the current workspace. Other tabs check the deletion marker before submitting queued photos, restoring old replies or importing a backup. Close isolated tabs if the browser blocks both shared storage and tab messages. Remove any downloaded copies separately.
+
+The Worker processes the details sent for a question or fitting. It keeps access cookies in the browser and usage counters in D1. The cleanup job removes counters older than 60 days. Earlier installations can have server records that the member app reads during migration. See [Cloudflare setup](CLOUDFLARE.md) for visitor limits.
+
+## Offline browser checks
+
+After building, run `python test/phone/people.py` for local selection and review,
+`python test/phone/viewer_touch.py` for the product viewer,
+`python test/phone/forget_tabs.py` for multi-tab erasure,
+`python test/phone/visitor_workspace.py` for member and visitor changes, and
+`python test/phone/worker_update.py` for the installed shell upgrade.
+These use disposable local records and intercepted network requests.

@@ -126,6 +126,7 @@ export function extractColorTerms(text: string): string[] {
     "purple",
     "brown",
     "beige",
+    "tan",
     "gray",
     "grey",
     "orange",

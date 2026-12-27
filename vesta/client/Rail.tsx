@@ -31,7 +31,7 @@ export function SheetHost({ children }: { children: ReactNode }) {
   );
 }
 
-export function Card({ item, children }: { item: Item; children?: ReactNode }) {
+export function Card({ item, children, showSizes }: { item: Item; children?: ReactNode; showSizes?: boolean }) {
   const open = useOpenItem();
   const mine = useMine();
   const kept = mine.isSaved(item.id);
@@ -46,6 +46,7 @@ export function Card({ item, children }: { item: Item; children?: ReactNode }) {
         </span>
         <span className="card-name">{item.name}</span>
         {item.store && <span className="card-store">{item.store}</span>}
+        {showSizes && item.sizes.length > 0 && <span className="card-sizes">Listed {item.sizes.length === 1 ? "size" : "sizes"} {item.sizes.join(", ")}</span>}
       </button>
       {!item.owned && (
         <button className="card-save" aria-pressed={kept} aria-label={`${kept ? "Remove from saved" : "Save"}: ${item.name}`} onClick={() => mine.toggleSaved(item)}>

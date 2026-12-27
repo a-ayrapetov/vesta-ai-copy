@@ -1,30 +1,44 @@
-/**
- * Lets Vesta open and be used without a connection. The app itself is kept on the phone, and so is every store photo once seen.
- * Questions, answers and photos of people never pass through here: anything under /api goes straight to the server.
- */
-const SHELL = "shell-__VERSION__", FILES = __FILES__;
+// Cache static resources only. An unmarked app document opens the member database.
+// Without a fresh server decision this browser could belong to a different shopper.
+const SHELL = "shell-shared-__VERSION__", FILES = __FILES__;
 const PICTURES = "pictures", ENGINE = "engine-1", MAX_PICTURES = 800;
 
-self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(SHELL).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: "reload" })))).then(() => self.skipWaiting()));
+function offline() {
+  return new Response(`<!doctype html><html lang="en"><head><meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1"><title>Vesta | Offline</title>
+    <style>body{background:#faf8f4;color:#341720;font:18px/1.5 system-ui;margin:12vh auto;padding:24px;max-width:28em}
+    h1{font:44px/1 Georgia,serif}a{color:#751a38;display:inline-block;padding:14px 0}</style></head>
+    <body><main><h1>Vesta</h1><p>Reconnect to open your wardrobe. Your saved items are still on this device.</p>
+    <a href="/">Try again</a></main></body></html>`, { status: 503, headers: {
+    "content-type": "text/html; charset=utf-8", "cache-control": "no-store",
+    "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'",
+  } });
+}
+
+self.addEventListener("install", e => {
+  // No account, network response or private asset is required for a protective update.
+  e.waitUntil(caches.open(SHELL).then(c => c.put("/", offline())).then(() => self.skipWaiting()));
 });
-self.addEventListener("activate", (e) => {
-  e.waitUntil(caches.keys().then((names) => Promise.all(names.filter((n) => n.startsWith("shell-") && n !== SHELL).map((n) => caches.delete(n)))).then(() => self.clients.claim()));
+self.addEventListener("activate", e => {
+  e.waitUntil(caches.keys().then(names => Promise.all(names.filter(n =>
+    n.startsWith("shell-") && n !== SHELL).map(n => caches.delete(n)))).then(() => self.clients.claim()));
 });
 
-/** Online: always the newest page, which also renews the sign-in. No answer in 3 seconds, or no connection: the page on the phone. */
 async function page(request) {
-  const kept = await caches.match("/", { cacheName: SHELL });
-  const fresh = fetch(request);
-  if (!kept) return fresh;
-  const late = new Promise((done) => setTimeout(done, 3000, null));
-  return (await Promise.race([fresh.catch(() => null), late])) || kept;
+  try {
+    return await fetch(request, { cache: "no-store" });
+  } catch {
+    return offline();
+  }
 }
+
 async function keptFirst(request, cacheName) {
-  const kept = await caches.match(request);
+  const kept = await caches.match(request, { cacheName }).catch(() => null);
   if (kept) return kept;
   const fresh = await fetch(request);
-  if (fresh.ok && cacheName) (await caches.open(cacheName)).put(request, fresh.clone());
+  if (fresh.ok && !/^text\/html/i.test(fresh.headers.get("content-type") || "")) {
+    await caches.open(cacheName).then(c => c.put(request, fresh.clone())).catch(() => {});
+  }
   return fresh;
 }
 async function picture(event) {
@@ -51,6 +65,8 @@ self.addEventListener("fetch", (e) => {
   if (url.hostname === "cdn.shopify.com") return e.respondWith(picture(e).catch(() => Response.error()));
   if (url.origin !== location.origin || /^\/(api\/|mcp|vesta\.apk|\.well-known\/|sw\.js)/.test(url.pathname)) return;
   if (request.mode === "navigate") return e.respondWith(page(request));
+  if (url.pathname === "/") return;
   // The body reader is 23 MB; it is kept the first time somebody uses it
-  e.respondWith(keptFirst(request, /^\/(vendor|models)\//.test(url.pathname) ? ENGINE : undefined));
+  if (/^\/(vendor|models)\//.test(url.pathname)) return e.respondWith(keptFirst(request, ENGINE));
+  if (FILES.includes(url.pathname)) e.respondWith(keptFirst(request, SHELL));
 });

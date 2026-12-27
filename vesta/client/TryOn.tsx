@@ -9,9 +9,18 @@ import * as store from "./store";
 let me: string | undefined;
 export const rememberMe = (photo: string) => { me = photo; };
 
+function sellerFor(item: Item) {
+  if (item.owned || !item.url) return;
+  try {
+    const url = new URL(item.url);
+    if (url.protocol === "https:" && !url.username && !url.password) return item.store || url.hostname;
+  } catch { /* Keep the piece visible even if its store link is missing. */ }
+}
+
 export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void }) {
   // Previously saved photos may predate the person picker. Review again before sending.
   const [last, setLast] = useState(me);
+  const [allowBasics, setAllowBasics] = useState(false);
   const [photo, setPhoto] = useState<string>();
   const [picture, setPicture] = useState<string>();
   const [made, setMade] = useState<File>();
@@ -75,7 +84,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     setPicture(undefined);
     setProblem("");
     setRetry(false);
-    wear(photo, items, stop.signal).then(
+    wear(photo, items, allowBasics, stop.signal).then(
       (done) => {
         address = done.address;
         if (gone) return URL.revokeObjectURL(address);
@@ -91,27 +100,42 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
       },
     );
     return () => { gone = true; stop.abort(); URL.revokeObjectURL(address); };
-  }, [photo, attempt, items.map((i) => i.id).join()]);
+  }, [photo, attempt, allowBasics, items.map((i) => i.id).join()]);
 
-  const usePhoto = (preview: string) => {
+  const usePhoto = (preview: string, basics = false) => {
+    setAllowBasics(basics);
     rememberMe(preview);
     setSolo(undefined);
     setPhoto(preview);
     setAttempt(n => n + 1);
   };
 
-  const choose = async (file?: File, confirmed = false) => {
+  // A replacement may fail to decode or be cancelled. Retire the old request
+  // before opening the picker so retry and save cannot target a hidden photo.
+  const retirePhoto = () => {
+    if (!photo) return;
+    setLast(me);
+    setPhoto(undefined);
+    setPicture(undefined);
+    setMade(undefined);
+    setProblem("");
+    setRetry(false);
+  };
+  const startChoice = () => { if (!picture) retirePhoto(); };
+
+  const choose = async (file?: File, confirmed = false, basics = false) => {
     if (!file) return;
+    startChoice();
     const current = ++version.current;
     setReading(true);
     try {
       const preview = await shrink(file);
       if (version.current !== current) return;
-      if (confirmed) usePhoto(preview);
+      if (confirmed) usePhoto(preview, basics);
       else setSolo({ original: file, preview });
     } catch (e) {
       if (version.current !== current) return;
-      setPicture(undefined);
+      retirePhoto();
       setProblem((e as Error).message);
     } finally {
       if (version.current === current) setReading(false);
@@ -132,24 +156,37 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     }
   };
 
+  const finishedLook = !!picture && items.length > 1;
   return (
     <div className="tryon">
       <h2 id="sheet-name">{items.length > 1 ? "This look on you" : "Try it on"}</h2>
-      {!photo && <p>Choose a photo of just you or pick yourself from a group. Show at least your knees and everything above.</p>}
+      {problem && <p role="alert">{problem}</p>}
       {photo && !problem && (picture
         ? <img className="worn" src={picture} alt={`You wearing ${items.map((i) => i.name).join(", ")}`} />
         : <div className="dressing"><img src={photo} alt="Your photo" /><p role="status">Putting it on you. Give it a few seconds.</p></div>
       )}
-      {problem && <p role="alert">{problem}</p>}
-      {problem && (
-        <ul className="laid-out">
-          {items.map((item) => (
-            <li key={item.id}><img src={photoAt(item.image, 400)} alt={item.name} />{item.priceCents !== undefined && <span className="price">{money(item.priceCents)}</span>}</li>
-          ))}
-        </ul>
-      )}
       {picture && note && <p>{note}</p>}
       {picture && <p className="quiet">Made by AI. It shows the style and color, not your size.</p>}
+      {finishedLook && <h3>Shop this look</h3>}
+      {(!photo || problem || finishedLook) && (
+        <ul className="fitting-items" aria-label={finishedLook ? "Pieces in this look" : "What you’re trying on"}>
+          {items.map(item => {
+            const seller = finishedLook && sellerFor(item);
+            const sizes = item.sizes.length === 1 ? "Listed size " + item.sizes[0]
+              : finishedLook && item.sizes.length ? "Listed sizes " + item.sizes.join(", ") : "";
+            return <li key={item.id}>
+              <img src={photoAt(item.image, 180)} alt="" />
+              <div><strong>{item.name}</strong>
+                <span>{[item.priceCents !== undefined ? money(item.priceCents) : "", sizes,
+                  seller ? "" : item.store].filter(Boolean).join(" · ")}</span>
+                {seller && <a tabIndex={0} className="seller-link" href={item.url} target="_blank" rel="noopener noreferrer"
+                  aria-label={`View at ${seller}, ${item.name}`}>View at {seller} ↗</a>}
+              </div>
+            </li>;
+          })}
+        </ul>
+      )}
+      {!photo && <p>Choose a clear photo from head to knees. You’ll review it before sending.</p>}
       <div className="actions">
         {!photo && last && <button type="button" className="button last-photo" disabled={reading} onClick={() => void reviewLast()}>
           <img src={last} alt="" />Review last photo
@@ -157,12 +194,12 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
         {/* On an iPhone a download goes to Files, or nowhere from a Home Screen app; its share sheet has Save Image */}
         {picture && made && (IPHONE && navigator.canShare?.({ files: [made] })
           ? <button className="button main" onClick={() => void navigator.share({ files: [made] }).catch(() => {})}>Save or share the picture</button>
-          : <a className="button main" href={picture} download={made.name}>Save the picture</a>)}
+          : <a tabIndex={0} className="button main" href={picture} download={made.name}>Save the picture</a>)}
         {retry && <button type="button" className="button" disabled={reading} onClick={() => setAttempt(n => n + 1)}>Try again</button>}
         <PhotoButton className={photo ? "button" : "button main"} disabled={reading} onFiles={([file]) => void choose(file)}>{photo ? "Use another solo photo" : "Choose a photo of just you"}</PhotoButton>
-        <PersonButton mode="tryon" disabled={reading} onPick={file => void choose(file, true)} />
+        <PersonButton mode="tryon" disabled={reading} onStart={startChoice} onPick={(file, _, basics) => void choose(file, true, basics)} />
         {solo && <PersonPicker mode="tryon" file={solo.original} close={() => setSolo(undefined)}
-          onPick={file => void choose(file, true)} onSolo={() => usePhoto(solo.preview)} />}
+          onPick={(file, _, basics) => void choose(file, true, basics)} onSolo={(_, basics) => usePhoto(solo.preview, basics)} />}
         {onBack && <button className="button" onClick={onBack}>Back to the item</button>}
       </div>
       {photo && canSave && <label className="keep">
@@ -171,7 +208,10 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
       </label>}
       {saved && saved !== photo && <button type="button" className="link" disabled={writing} onClick={() => void keepPhoto()}>Remove saved photo</button>}
       {storageIssue && <p role="alert" className="problem">{storageIssue}</p>}
-      <p className="quiet small-print">Your photo goes out once, to make this picture. No server keeps it.</p>
+      {items.length === 1 && <a tabIndex={0} className="seller-link" href={items[0].url} target="_blank" rel="noopener noreferrer">
+        View at {items[0].store || "the store"} ↗
+      </a>}
+      <p className="quiet small-print">Vesta uses your photo to make the preview. The store doesn’t receive it.</p>
     </div>
   );
 }

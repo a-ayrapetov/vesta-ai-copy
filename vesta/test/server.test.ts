@@ -1,7 +1,7 @@
 import { Client } from "@modelcontextprotocol/client";
 import { encode as encodePng } from "fast-png";
 import { ask } from "../worker/ai";
-import { reserveAI } from "../worker/data";
+import { admitVisit, reserveAI } from "../worker/data";
 import { mayRead } from "../worker/eyes";
 import { open } from "../worker/pictures";
 import { outfitLimits } from "../worker/rules";
@@ -12,11 +12,79 @@ import { isEyes, isPlan, isTryOn, KEY, offered, PHOTO, TINY, plan, RECORDED, say
 afterEach(() => vi.unstubAllGlobals());
 afterAll(stopServer);
 
+test.each(["", "application/octet-stream", "image/jpg", "image/jpeg"])("phone import: a JPEG rejected as a bitmap opens locally with file type %j", async label => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  const { shrink } = await import("../client/api");
+  const bytes = Uint8Array.from(atob(PHOTO.split(",")[1]), c => c.charCodeAt(0));
+  const original = new File([bytes], "phone.jpg", { type: label });
+  vi.stubGlobal("createImageBitmap", vi.fn().mockRejectedValue(new Error("bitmap not available")));
+  const openUrl = vi.spyOn(URL, "createObjectURL").mockReturnValue("blob:local");
+  const closeUrl = vi.spyOn(URL, "revokeObjectURL").mockImplementation(() => {});
+  const draw = vi.fn(), save = vi.fn(() => "data:image/jpeg;base64,local");
+  vi.stubGlobal("Image", class {
+    naturalWidth = 320; naturalHeight = 640;
+    decode() { return Promise.resolve(); }
+  });
+  vi.stubGlobal("document", { createElement: () => ({
+    getContext: () => ({ drawImage: draw, fillRect: vi.fn() }), toDataURL: save,
+  }) });
+  try {
+    await expect(shrink(original, 320)).resolves.toBe("data:image/jpeg;base64,local");
+    expect(draw).toHaveBeenCalledWith(expect.objectContaining({ src: "blob:local" }), 0, 0, 160, 320);
+    expect(openUrl.mock.calls[0][0]).toMatchObject({ type: "image/jpeg" });
+    expect(closeUrl).toHaveBeenCalledWith("blob:local");
+    expect(save).toHaveBeenCalledOnce();
+    await expect(shrink(new File(["<svg/>"], "fake.jpg", { type: "application/octet-stream" }))).rejects.toThrow(/JPEG or PNG/);
+    expect(openUrl).toHaveBeenCalledOnce();
+  } finally {
+    openUrl.mockRestore();
+    closeUrl.mockRestore();
+  }
+});
+
+test("photo review: explain framing failures without showing device error details", async () => {
+  const { pickerProblem } = await import("../client/photoCanvas");
+  expect(pickerProblem(new Error("Person out of frame"))).toMatch(/torso.*crop/i);
+  expect(pickerProblem(new Error("Photo too small"))).toMatch(/larger/i);
+  expect(pickerProblem(new Error("No usable outline"))).toMatch(/separate/i);
+  expect(pickerProblem(new Error("Incomplete outline"))).toMatch(/separate/i);
+  expect(pickerProblem(new Error("private-filename.jpg"))).not.toContain("private-filename");
+  expect(pickerProblem(null)).toMatch(/JPEG or PNG/);
+});
+
 test("a missed person gets a closer scan at the tap, including the edges of a crowd", async () => {
   const { closerView } = await import("../client/subjects");
   expect(closerView(1200, 400, .5, .5)).toEqual({ left: 300, top: 0, width: 600, height: 400 });
   expect(closerView(1200, 400, .99, .1)).toMatchObject({ left: 600, top: 0 });
   expect(closerView(400, 1200, .1, .99)).toMatchObject({ left: 0, top: 600 });
+});
+
+test("group picker: keep both people selectable when numbered targets overlap on a phone", async () => {
+  const { crowdedMarkers } = await import("../client/subjects");
+  const group = { width: 800, height: 400, people: [{ x: 300, y: 200 }, { x: 400, y: 200 }] };
+  expect(crowdedMarkers(group, 320, 160, 44)).toBe(true);
+  expect(crowdedMarkers(group, 400, 200, 44)).toBe(false);
+  expect(crowdedMarkers(group, 400, 200, 56)).toBe(true);
+  expect(crowdedMarkers({ ...group, people: [{ x: 300, y: 30 }, { x: 300, y: 300 }] }, 320, 160, 44)).toBe(false);
+  expect(crowdedMarkers({ ...group, people: [] }, 320, 160, 44)).toBe(false);
+});
+
+test("group picker: block a touch in the gap even when it is redirected to a number", async () => {
+  vi.doMock("../client/people.css", () => ({}));
+  const { guardMarkerGap } = await import("../client/PersonPicker");
+  vi.doUnmock("../client/people.css");
+  const row = {}, button = {}, preventDefault = vi.fn();
+  vi.stubGlobal("document", { elementFromPoint: (x: number) => x === 160 ? row : button });
+  const tap = (x: number, touches = 0) => guardMarkerGap({
+    currentTarget: row, target: button, cancelable: true, preventDefault,
+    touches: { length: touches }, changedTouches: [{ clientX: x, clientY: 645 }],
+  } as unknown as React.TouchEvent);
+  tap(133);
+  tap(187);
+  tap(160, 1);
+  expect(preventDefault).not.toHaveBeenCalled();
+  tap(160);
+  expect(preventDefault).toHaveBeenCalledOnce();
 });
 
 test("choosing a friend keeps only that person, never a bystander or stray pixels", async () => {
@@ -85,7 +153,8 @@ test("storefront: first visit, stale cookies and signed-in /shop serve only the 
       expect(res.text).toBe(method === "HEAD" ? "" : shopHTML);
       expect(res.headers.get("cache-control")).toContain("no-store");
       expect(res.headers.get("vary")).toMatch(/cookie/i);
-      expect(res.headers.get("content-security-policy")).toContain("script-src 'self'");
+      const policy = res.headers.get("content-security-policy")?.split(/;\s*/);
+      expect(policy).toEqual(expect.arrayContaining(["default-src 'none'", "script-src 'self'", "manifest-src 'self'"]));
       expect(res.headers.getSetCookie()).toHaveLength(0);
     }
   }
@@ -126,6 +195,78 @@ test("storefront: only a recent complete store offer can enter Saved", () => {
   expect(check({}, at + 600_001)).toBeNull();
   expect(check({}, at - 1)).toBeNull();
   expect(shopChoice("{")).toBeNull();
+});
+
+test("storefront: overlapping saves in temporary storage keep the first offer until removal", async () => {
+  const store = await import("../client/store");
+  const id = "shop-88";
+  const first = { item: { id, sizes: ["8"], priceCents: 8900, url: "https://store.example/boots?variant=88" }, at: 1 };
+  const other = { item: { id, sizes: ["9"], priceCents: 14900, url: "https://store.example/boots?variant=90" }, at: 2 };
+  const results = await Promise.all([first, other, first].map(entry => store.saveShopOffer(id, entry)));
+  expect(results).toEqual([{ entry: first, added: true }, { entry: first, added: false }, { entry: first, added: false }]);
+  expect(await store.all("saved")).toEqual([first]);
+  await store.drop("saved", id);
+  expect(await store.saveShopOffer(id, other)).toEqual({ entry: other, added: true });
+  await store.drop("saved", id);
+});
+
+test("storefront: a fitting request never turns into a save or silently changes offers", () => {
+  const at = Date.now(), image = "https://cdn.shopify.com/coat.jpg";
+  const item = { id: "shop-123", name: "Coat", sizes: ["M"], about: "Wool", image, images: [image],
+    url: "https://example.com/coat?variant=8", currency: "USD", priceCents: 8995 };
+  const text = JSON.stringify({ at, action: "try", item });
+  const visitor = "a".repeat(32), other = "b".repeat(32);
+  for (const intent of ["try", "save"] as const) {
+    const local = JSON.stringify({ at, action: intent, item, scope: visitor });
+    const member = JSON.stringify({ at, action: intent, item });
+    expect(shopChoice(local, at, intent, visitor)).toEqual(item);
+    expect(shopChoice(local, at, intent, other)).toBeNull();
+    expect(shopChoice(local, at, intent)).toBeNull();
+    expect(shopChoice(member, at, intent, visitor)).toBeNull();
+    expect(shopChoice(member, at, intent)).toEqual(item);
+  }
+  expect(shopChoice(text)).toBeNull();
+  expect(shopChoice(text, at, "try")).toEqual(item);
+  expect(shopChoice(text, at + 600_001, "try")).toBeNull();
+  expect(shopChoice(JSON.stringify({ at, item }), at, "try")).toBeNull();
+  for (const action of [null, true, "other", "preview"]) {
+    const invalid = JSON.stringify({ at, item, action });
+    expect(shopChoice(invalid)).toBeNull();
+    expect(shopChoice(invalid, at, "try")).toBeNull();
+  }
+});
+
+test("keyboard links: the shop, privacy notice and sign-in page include their links in Tab order", async () => {
+  const { default: shop } = await import("../client/public/shop/index.html?raw");
+  const { browser } = await server();
+  const guest = await browser(false);
+  const notice = await guest.send("GET", "/privacy");
+  const locked = await guest.send("GET", "/closet");
+  for (const html of [shop, notice.text, locked.text]) {
+    const links = html.match(/<a\b[^>]*\bhref="[^"]+"[^>]*>/g) ?? [];
+    expect(links.length).toBeGreaterThan(0);
+    for (const link of links) expect.soft(link).toContain('tabindex="0"');
+  }
+});
+
+test("privacy: signed-out shoppers and members can read a static notice before choosing a photo", async () => {
+  const { browser, aiCalls, storeCalls } = await server({ env: { ASSETS: shopAssets(() => shopHTMLResponse(privateHTML)) } });
+  for (const signedIn of [false, true]) {
+    const b = await browser(signedIn);
+    const page = await b.send("GET", "/privacy", undefined, { accept: "text/html" });
+    expect(page.status).toBe(200);
+    expect(page.headers.get("content-type")).toMatch(/^text\/html/);
+    expect(page.headers.get("content-security-policy")).toContain("default-src 'none'");
+    expect(page.headers.getSetCookie()).toHaveLength(0);
+    expect(page.text).toContain("Cloudflare");
+    expect(page.text).toContain("Delete everything Vesta knows about me");
+    expect(page.text).toContain("Shop");
+    expect(page.text).not.toMatch(/<script|<form|Private Vesta/);
+    expect((await b.send("HEAD", "/privacy")).text).toBe("");
+    expect((await b.send("POST", "/privacy", {})).status).toBe(405);
+  }
+  expect(aiCalls).toHaveLength(0);
+  expect(storeCalls).toHaveLength(0);
 });
 
 test("storefront: canonical folder redirects stay inside the asset binding", async () => {
@@ -277,6 +418,187 @@ test("storefront: price limits, children's clothing and empty results stay in th
   expect((await find("jackets for kids")).data.items.length).toBeGreaterThan(0);
   expect((await find("jackets for kids under $1")).data.items).toEqual([]);
   expect(storeCalls.at(-1).filters.price.max).toBe(100);
+  expect(aiCalls).toHaveLength(0);
+});
+
+test.each([
+  ["ankle boots size 9", 14900], ["ankle boots size 9 under $100", null],
+  ["ankle boots size 10", null], ["ankle boots size 11", null],
+  ["black boots size 9.5", 11500], ["Black boots size: M", 7500],
+  ["ankle boots size 8 or 9", 8900], ["ankle boots size 9-10", 8900],
+  ["ankle boots size 9 wide", 8900], ["ankle boots size 9 UK", 8900],
+  ["boots size 9 up to $100", null], ["boots size 9 $100 or less", null],
+  ["boots size 9 up to $150", 14900], ["boots size 9 up to 125 dollars", null],
+  ["boots size 9 $80 to $105", null], ["boots size 9 $80 to 150", 14900],
+  ["boots size 9 - under $105", null], ["size 9 boots $180 or less", 14900],
+  ["boots size 9 in blue or black", 14900], ["boots size 9 to wear to work", 14900],
+  ["boots size 9 in black and tan for $120 or less", null], ["boots size 9, 10", 8900],
+  ["boots size M, L", 8900], ["boots size 9 or larger", 8900],
+  ["boots size M to large", 8900], ["boots size 9 in tan or 10 in black", 8900],
+  ["boots size 9 to 10", 8900], ["boots size 9 or 10 under $150", 8900],
+  ["boots not size 9 up to $150", 8900], ["boots US size 9 in blue or black", 8900],
+] as const)("storefront size: keep the seller, variant and amount together for %s", async (message, expected) => {
+  const sizes = ["8", "9", "10", "9.5", "M"];
+  const variations = [8900, 14900, 4900, 11500, 7500].map((amount, i) => ({
+    url: "https://shop.example/offer/" + i, options: [{ name: "Size", label: sizes[i] }],
+    price: { amount, currency: "USD" }, availability: { available: i !== 2 },
+    seller: { name: "Offer " + i }, media: [{ url: "https://cdn.shopify.com/offer" + i + ".jpg" }],
+  }));
+  const listing = { id: "gid://shopify/Product/99", title: "Short boots", variants: variations };
+  const { browser, aiCalls, storeCalls } = await server({ env: { LIMITER: allowSearch },
+    store: () => ({ result: { structuredContent: { products: [listing] } } }) });
+  const response = await (await browser(false)).send("POST", publicSearch, { message });
+  expect(response.status).toBe(200);
+  expect(storeCalls).toHaveLength(1);
+  expect(aiCalls).toHaveLength(0);
+  if (!expected) return expect(response.data.items).toEqual([]);
+  const pos = variations.findIndex(v => v.price.amount === expected);
+  expect(response.data.items).toMatchObject([{ priceCents: expected, store: "Offer " + pos,
+    url: variations[pos].url, image: variations[pos].media[0].url }]);
+});
+
+test.each([
+  ["boots size 9", "9"], ["boots size 9 up to $150", "9"], ["boots size m", "M"],
+  ["boots size 8 or 9", undefined], ["boots size 9 UK", undefined],
+] as const)("storefront filter: return the typed size for %s and keep explicit alternatives", async (message, size) => {
+  const variants = ["8", "9", "M"].map((label, i) => ({
+    options: [{ name: "Size", label }], price: { currency: "USD", amount: [8900, 14900, 12000][i] },
+    url: "https://shop.example/" + label, media: [{ url: "https://cdn.shopify.com/" + label + ".jpg" }],
+  }));
+  const { browser, aiCalls } = await server({ env: { LIMITER: allowSearch },
+    store: () => ({ result: { structuredContent: { products: [{ id: "99", title: "Short boots", variants }] } } }) });
+  const { data } = await (await browser(false)).send("POST", publicSearch, { message });
+  expect(data.requestedSize).toBe(size?.toLowerCase());
+  expect(data.items).toMatchObject([{ sizes: ["8", "9", "M"], url: "https://shop.example/" + (size ?? "8") }]);
+  expect(aiCalls).toHaveLength(0);
+});
+
+test("storefront filter: mixed-case seller labels cannot revive an unavailable size", async () => {
+  const { toItem } = await import("../worker/shop");
+  const coat = { id: "88", title: "Coat", options: [{ name: "Size", values: [{ label: "M", available: false }] }],
+    variants: ["m", "L"].map(label => ({
+      options: [{ name: "Size", label }], price: { currency: "USD", amount: 9900 },
+      url: "https://shop.example/" + label, media: [{ url: "https://cdn.shopify.com/" + label + ".jpg" }],
+    })) };
+  expect(toItem(coat, "USD", { sizeOffers: true, requestedSize: "m" })).toBeNull();
+  expect(toItem(coat, "USD", { sizeOffers: true })?.sizes).toEqual(["L"]);
+});
+
+test("storefront filter: the requested size remains selectable beyond the first twenty variants", async () => {
+  const { toItem } = await import("../worker/shop");
+  const variants = Array.from({ length: 25 }, (_, i) => ({
+    options: [{ name: "Size", label: String(i + 20) }], price: { currency: "USD", amount: 8900 + i },
+    url: "https://shop.example/" + i, media: [{ url: "https://cdn.shopify.com/" + i + ".jpg" }],
+  }));
+  const boots = toItem({ id: "99", title: "Boots", variants }, "USD", { sizeOffers: true, requestedSize: "42" });
+  expect(boots?.sizeOffers).toHaveLength(20);
+  expect(boots?.sizes).toContain("42");
+  expect(boots?.sizeOffers).toContainEqual(expect.objectContaining({ size: "42", url: boots?.url, priceCents: 8922 }));
+});
+
+test("stylist: honor a requested size before the garment goes into the picker", async () => {
+  const variants = [["S", 6500], ["XL", 9500]].map(([label, amount], i) => ({
+    url: "https://shop.example/jacket/" + i, options: [{ name: "Size", label }],
+    price: { amount, currency: "USD" }, availability: { available: true },
+    seller: { name: "Shop " + label }, media: [{ url: "https://cdn.shopify.com/coat" + i + ".jpg" }],
+  }));
+  const { browser, aiCalls } = await server({ ai: good(), store: () => ({ result: { structuredContent: {
+    products: [{ id: "gid://shopify/Product/91", title: "Leather jacket", variants }],
+  } } }) });
+  const { data } = await (await browser()).say("leather jacket size XL");
+  expect(allItems(data)[0]).toMatchObject({ url: variants[1].url, priceCents: 9500, store: "Shop XL" });
+  const choices = offered(aiCalls.filter(c => !isEyes(c) && !isPlan(c)).at(-1)!);
+  expect(choices[0]).toMatch(/95.*Shop XL/i);
+});
+
+test.each([
+  ["in blue", ["boots size 9"], "9"],
+  ["more", ["boots size 9", "under $120"], "9"],
+  ["other choices", ["boots size 9", "in black"], "9"],
+  ["in tan under $160", ["boots size 9"], "9"],
+  ["size 8", ["boots size 9"], "8"],
+  ["more", ["boots size 8", "size 9"], "9"],
+  ["more", ["boots size 9", "outfit under $500"], "8"],
+  ["more", ["boots size 9", "jackets"], "8"],
+  ["more", ["boots size 9", "size 7 or 9"], "8"],
+  ["socks", ["boots size 9"], "8"],
+  ["any size", ["boots size 9"], "8"],
+  ["size 8 and 9", ["boots size 9"], "8"],
+] as const)("stylist: use the current size only while refining the same garment (case %#)", async (words, earlier, expected) => {
+  const options = ["8", "9"].map(label => ({
+    url: "https://shop.example/piece/" + label, options: [{ name: "Size", label }],
+    price: { amount: label === "8" ? 5200 : 9900, currency: "USD" }, seller: { name: "Offer " + label },
+    media: [{ url: "https://cdn.shopify.com/piece-" + label + ".jpg" }],
+  }));
+  const past = earlier.map(ask => ({ ask, reply: "", shown: [] }));
+  const { browser } = await server({ ai: good(), store: () => ({ result: { structuredContent: {
+    products: [{ id: "gid://shopify/Product/824", title: "Walking boots", variants: options }],
+  } } }) });
+  const { data } = await (await browser()).say(words, { mine: { past, used: [], fit: null, closet: [] } });
+  expect(allItems(data)[0].url).toBe("https://shop.example/piece/" + expected);
+});
+
+test("local stylist: size selection uses the chosen variant even without an AI binding", async () => {
+  const variants = ["M", "L"].map((label, i) => ({
+    url: "https://shop.example/trousers/" + i, options: [{ name: "Size", label }],
+    price: { amount: i ? 8200 : 6500, currency: "USD" }, media: [{ url: "https://cdn.shopify.com/piece" + i + ".jpg" }],
+  }));
+  const { browser, aiCalls } = await server({ store: () => ({ result: { structuredContent: {
+    products: [{ id: "gid://shopify/Product/124", title: "Wide trousers", variants }],
+  } } }) });
+  const { data } = await (await browser()).say("black trousers size L");
+  expect(aiCalls).toHaveLength(0);
+  expect(allItems(data)[0]).toMatchObject({ url: variants[1].url, priceCents: 8200 });
+});
+
+test("storefront: pass only the linked size and its gallery to the product card", async () => {
+  // Run the public shop's plain script, stopping at the card boundary before it needs a browser.
+  const { runInNewContext } = await import("node:vm");
+  const { default: source } = await import("../client/public/shop/store.js?raw");
+  const offer = (size: string, color: string, priceCents: number) => ({
+    size, priceCents, url: "https://example.com/" + color, image: "https://example.com/" + color + ".png",
+  });
+  const small = offer("S", "blue", 2500), large = offer("L", "red", 3750);
+  const back = "https://example.com/back.png";
+  const product = { ...small, sizes: ["S", "L"], sizeOffers: [small, large], images: [small.image, large.image, back] };
+  const stub = () => ({ childNodes: [], querySelector: stub, addEventListener() {}, setAttribute() {}, hasAttribute() { return false; } });
+  const render = runInNewContext(source + `
+    card = (item, sizeLabel) => ({ item, sizeLabel });
+    products.replaceChildren = first => products.first = first;
+    (product, filter) => { items = [product]; size.value = filter; render(); return products.first; }
+  `, {
+    URL, document: { documentElement: stub(), getElementById: stub, createElement: stub, querySelector: stub, querySelectorAll: () => [] },
+    window: stub(), history: { replaceState() {} }, performance: {},
+  });
+  expect(render(product, "")).toMatchObject({ sizeLabel: "S", item: { sizes: ["S"], images: [small.image, back] } });
+  expect(render(product, "S")).toMatchObject({ sizeLabel: "S", item: { sizes: ["S"], images: [small.image, back] } });
+  expect(render(product, "L")).toMatchObject({ sizeLabel: "L", item: { sizes: ["L"], images: [large.image] } });
+  expect(render({ ...product, sizeOffers: [small, { ...small, size: "L" }] }, "")).toMatchObject({
+    sizeLabel: "", item: { sizes: ["S", "L"] },
+  });
+  expect(product.sizes).toEqual(["S", "L"]);
+});
+
+test("storefront: a cheaper in-stock offer for the same size survives the local price filter", async () => {
+  const variant = (id: string, amount: number, available = true) => ({
+    url: "https://shop.example/coat?variant=" + id, options: [{ name: "Size", label: "M" }],
+    price: { currency: "USD", amount }, availability: { available },
+    seller: { name: id }, media: [{ url: "https://cdn.shopify.com/" + id + ".jpg" }],
+  });
+  const sale = variant("sale", 9900);
+  const product = {
+    title: "Linen coat", id: "gid://shopify/Product/64",
+    variants: [variant("featured", 12900), sale, variant("sold", 4500, false), variant("equal", 9900)],
+  };
+  const { browser, aiCalls } = await server({
+    env: { LIMITER: allowSearch }, store: () => ({ result: { structuredContent: { products: [product] } } }),
+  });
+  const [coat] = (await (await browser(false)).send("POST", publicSearch, { message: "linen coats" })).data.items;
+  expect(coat.priceCents).toBe(12900);
+  expect(coat.sizes).toEqual(["M"]);
+  expect(coat.sizeOffers).toEqual([
+    { size: "M", priceCents: 9900, store: "sale", url: sale.url, image: sale.media[0].url },
+  ]);
   expect(aiCalls).toHaveLength(0);
 });
 
@@ -511,6 +833,17 @@ test("another website can't act for a visitor", async () => {
   expect((await (await browser()).send("DELETE", "/api/me", undefined, { origin: "https://evil.example" })).status).toBe(403);
 });
 
+test("forgetting also stops the old page from claiming or restoring an offline photo", async () => {
+  // No IndexedDB in this process. A temporary tab can have a pending reply too.
+  const store = await import("../client/store");
+  await store.put("notes", "outbox", [{ id: "queued", request: { photo: PHOTO } }]);
+  await store.empty();
+  expect(await store.claimQueued("queued", 60_000)).toBe(false);
+  await expect(store.put("chats", "stale", { title: "Late reply" })).rejects.toBeInstanceOf(store.StorageError);
+  expect(await store.get("notes", "outbox")).toBeUndefined();
+  expect(await store.all("chats")).toEqual([]);
+});
+
 test("delete everything really deletes everything", async () => {
   const { browser, env } = await server({ ai: good() });
   const anna = await browser();
@@ -565,12 +898,41 @@ test("what the photo shows beats what the title says", async () => {
   expect(allItems(data)).toHaveLength(3);
 });
 
+test("one strong jacket match excludes a 15 percent mismatch even when the picker selects both", async () => {
+  const { browser, aiCalls } = await server({
+    ai: good({ eyes: (_q, n) => n === 1 ? 0.15 : n === 2 ? 0.95 : 0.25, picks: [1, 2] }),
+  });
+  await (await browser()).say("a black leather jacket");
+  const pick = aiCalls.find((c) => !isEyes(c) && !isPlan(c))!;
+  expect(offered(pick).join(" ")).toContain("95% match");
+  expect(offered(pick).join(" ")).toContain("25% match");
+  expect(offered(pick).join(" ")).not.toContain("15% match");
+});
+
 test("when nothing looks right, the stylist hears it instead of getting an empty page", async () => {
   const { browser, aiCalls } = await server({ ai: good({ eyes: () => 0.02 }) });
   await (await browser()).say("a black leather jacket");
   const pick = aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0];
   expect(offered(pick).length).toBeGreaterThan(0);
   expect(offered(pick)[0]).toMatch(/2% match/);
+});
+
+test.each(["selects everything", "unavailable"])("discard clear photo mismatches even if the final picker is %s", async mode => {
+  const script = good({ eyes: (_q, n) => n === 2 ? 0.25 : 0.02, picks: [1, 2, 2, 3] });
+  const { browser, aiCalls } = await server({
+    ai: call => isPlan(call) || isEyes(call) || mode === "selects everything" ? script(call) : says({}),
+  });
+  const { data } = await (await browser()).say("a black leather jacket");
+  const picker = aiCalls.find(c => !isEyes(c) && !isPlan(c))!;
+  expect(offered(picker)[1]).toMatch(/25% match/);
+  expect(allItems(data).map((item: any) => item.name)).toEqual([offered(picker)[1].split(" | ")[0].replace(/^2[.] /, "")]);
+});
+
+test("when every checked photo is a mismatch, never endorse an invented match", async () => {
+  const { browser } = await server({ ai: good({ eyes: () => 0.02, picks: [1, 2] }) });
+  const { data } = await (await browser()).say("a black leather jacket");
+  expect(allItems(data)).toHaveLength(0);
+  expect(data.reply).not.toContain("Black leather, cut close.");
 });
 
 test("the answer comes without the eyes when photos or the model fail", async () => {
@@ -611,6 +973,32 @@ test("automatic chat retry: never send another picture without a deliberate tap"
   expect(aiCalls).toHaveLength(0);
   expect(storeCalls).toHaveLength(0);
 });
+test("budget guard: repeated model names never pay twice for the same failed answer", async () => {
+  const { env, aiCalls } = await server({ ai: () => { throw new Error("model unavailable"); } });
+  const [first, second] = env.AI_MODELS!.split(",");
+  env.AI_MODELS = `${first}, ${first} ,${second},${second}`;
+  expect(await ask(env, tinyQuestion)).toBeNull();
+  expect(aiCalls.map(call => call.model)).toEqual([first, second]);
+});
+
+test("provider errors keep private input out of stylist, photo and fitting logs", async () => {
+  const log = vi.spyOn(console, "error").mockImplementation(() => {});
+  const fail = () => { throw new Error("5007: synthetic-private-input"); };
+  try {
+    const { env } = await server({ ai: fail });
+    expect(await ask(env, tinyQuestion)).toBeNull();
+    expect(await mayRead(env, { content_type: "image/jpeg", base64: PHOTO.split(",")[1] })).toBeNull();
+    const script = dresser();
+    const { browser } = await server({ ai: (call) => isTryOn(call) ? fail() : script(call) });
+    const answer = await (await browser()).send("POST", "/api/tryon", wear());
+    expect(answer.status).toBe(503);
+    expect(log.mock.calls.length).toBeGreaterThanOrEqual(3);
+    expect(log.mock.calls.flat().join(" ")).not.toContain("synthetic-private-input");
+  } finally {
+    log.mockRestore();
+  }
+});
+
 test("budget guard: a tiny allowance cannot pay for even a first plan", async () => {
   const { browser, aiCalls, env } = await server({ ai: good(), env: { AI_DOLLARS_PER_DAY: "0.0008" } });
   const { data } = await (await browser()).say("a black leather jacket");
@@ -836,7 +1224,7 @@ test("try it on: her photo, her face and the garment go in, a picture comes out,
   const answer = await (await browser()).send("POST", "/api/tryon", wear());
   expect(answer.status, answer.text.slice(0, 200)).toBe(200);
   expect(answer.headers.get("content-type")).toBe("image/jpeg");
-  expect(answer.headers.get("cache-control")).toBe("no-store");
+  expect(answer.headers.get("cache-control")).toBe("private, no-store");
   const form = await sentForm(aiCalls.find(isTryOn)!);
   expect([0, 1, 2, 3].map((i) => form.has(`input_image_${i}`))).toEqual([true, true, true, false]);
   expect(form.get("prompt")).toContain("Brown jacket");
@@ -917,7 +1305,127 @@ test.each([
   expect(/plain straight blue jeans/.test(prompt)).toBe(jeans);
 });
 
+test.each([
+  ["Swim trunks", "plain white T-shirt"],
+  ["Red T-shirt", "plain straight blue jeans"],
+])("try-on choice: declining extra coverage for %s stops before making a picture", async (name, missing) => {
+  const { browser, aiCalls } = await server({ ai: dresser({ undressed: 0.98 }) });
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment(name)], allowBasics: false }));
+  expect(res.status).toBe(422);
+  expect(res.text.toLowerCase()).toContain(missing.toLowerCase());
+  expect(aiCalls.filter(isTryOn)).toHaveLength(0);
+});
+
+test.each([
+  [["Swim trunks"], { undressed: 0.98 }, "plain white t-shirt"],
+  [["White tee"], { undressed: 0.98 }, "plain straight blue jeans"],
+  [["White tee", "Straight jeans"], { undressed: 0.98 }, ""],
+  [["Swim trunks"], { undressed: 0.98, swim: 0.98 }, ""],
+  [["Swim trunks"], { undressed: 0.01 }, ""],
+])("try-on choice: name just the requested basics for %j on %j", async (names, scores, missing) => {
+  const { browser, aiCalls } = await server({ ai: dresser(scores) });
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: names.map(garment), allowBasics: !!missing }));
+  expect(res.status).toBe(200);
+  const note = res.headers.get("x-vesta-note") ?? "";
+  if (missing) expect(note).toContain(missing);
+  else expect(note).toBe("");
+  expect(aiCalls.filter(isTryOn)).toHaveLength(1);
+});
+
+test("try-on choice: a text value cannot grant permission for basics", async () => {
+  const { browser, aiCalls } = await server({ ai: dresser() });
+  expect((await (await browser()).send("POST", "/api/tryon", wear({ allowBasics: "false" }))).status).toBe(400);
+  expect(aiCalls).toHaveLength(0);
+});
+
+test.each([
+  ["The Paloma", { upperPiece2: 0.97, lowerPiece2: 0.02, fullPiece2: 0.02 }, "top"],
+  ["Studio 77", { upperPiece2: 0.02, lowerPiece2: 0.97, fullPiece2: 0.02 }, "bottom"],
+  ["The Linwood", { upperPiece2: 0.94, lowerPiece2: 0.97, fullPiece2: 0.02 }, "unknown"],
+  ["The Sunday", { upperPiece2: 0.02, lowerPiece2: 0.84, fullPiece2: 0.02 }, "unknown"],
+  ["The Margo", { upperPiece2: 0.02, lowerPiece2: 0.97, fullPiece2: 0.97 }, "unknown"],
+  ["Black denim shorts", { upperPiece2: 0.97, lowerPiece2: 0.02, fullPiece2: 0.02 }, "bottom"],
+] as const)("visual placement: use clear product evidence only for an unnamed garment, %s", async (name, input, position) => {
+  const { browser, aiCalls } = await server({ ai: dresser(input) });
+  const result = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment(name)] }));
+  expect(result.status).toBe(200);
+  const review = aiCalls.find(c => isEyes(c) && c.input.questions.same)!.input.questions;
+  const prompt = String((await sentForm(aiCalls.find(isTryOn)!)).get("prompt"));
+  const which = position === "top" ? "above" : "below";
+  if (position === "unknown") {
+    expect(prompt).not.toContain("Replace only the garment");
+    expect(review.preserved).toBeUndefined();
+  } else {
+    expect(prompt).toContain("Replace only the garment " + which);
+    expect(review.match3.instructions).toContain("exact " + position + " for sale");
+    expect(review.preserved.instructions).toContain(position === "top" ? "original bottoms" : "original top");
+  }
+  const inspection = aiCalls.filter(c => isEyes(c) && c.input.questions.upperBody);
+  expect(inspection).toHaveLength(1);
+  if (name === "Black denim shorts") expect(inspection[0].input.questions.lowerPiece2).toBeUndefined();
+  else expect(inspection[0].input.questions.lowerPiece2.instructions).toContain("image 2");
+});
+
+test("visual placement: an unlabelled bottom needs hips, even with a store model wearing a top", async () => {
+  const { browser, aiCalls } = await server({ ai: dresser({ hips: 0, upperPiece2: 0.02, lowerPiece2: 0.98, fullPiece2: 0.02 }) });
+  const result = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment("The Riley")] }));
+  expect(result.status).toBe(422);
+  expect(result.text).toMatch(/knees up/);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(0);
+});
+
 const beach = { undressed: 0.98, swim: 0.97 };
+const swimSets = ["Two-piece swim set", "Two-piece bikini", "Bikini top and bottoms set", "Bikini top & bottoms set", "Bikini set"];
+const trunks = ["Swimming trunks", "Trunks"];
+
+test.each([...swimSets, ...trunks])("swim placement: %s needs the hips in frame", async name => {
+  const { browser, aiCalls } = await server({ ai: dresser({ hips: 0 }) });
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment(name)] }));
+  expect(res.status).toBe(422);
+  expect(res.data.message).toMatch(/above your waist/i);
+  expect(aiCalls.some(isTryOn)).toBe(false);
+});
+
+test.each([
+  ...swimSets.map(name => [name, "swimsuit"]),
+  ...trunks.map(name => [name, "bottom"]),
+  ["One-piece swimsuit", "swimsuit"], ["Two-piece bikini top", "top"], ["Two-piece bikini bottoms", "bottom"],
+  ["Swim top", "top"], ["Swim bottoms", "bottom"], ["Trunks T-shirt", "top"], ["Denim shorts", "bottom"],
+  ["Two-piece set", "item"], ["Travel trunks", "item"],
+])("swim placement: %s has the correct product and preservation checks", async (name, kind) => {
+  const { browser, aiCalls } = await server({ ai: dresser() });
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment(name)] }));
+  expect(res.status).toBe(200);
+  const prompt = (await sentForm(aiCalls.find(isTryOn)!)).get("prompt");
+  const { match3, preserved, rest } = aiCalls.find(c => isEyes(c) && c.input.questions.same)!.input.questions;
+  expect(match3.instructions).toContain("exact " + kind + " for sale in image 3");
+  expect(/both.*top.*bottom/i.test(match3.instructions)).toBe(swimSets.includes(name));
+  expect(rest).toBeDefined();
+  if (kind === "bottom" || kind === "top") {
+    expect(prompt).toContain(kind === "bottom" ? "below the waist" : "above the waist");
+    expect(preserved.instructions).toContain(kind === "bottom" ? "original top" : "original bottoms");
+  } else {
+    expect(prompt).toContain("Preserve all unselected clothing");
+    expect(preserved).toBeUndefined();
+  }
+});
+
+test.each([
+  ["Opaque swim shirt", "Swim trunks", 0.97, 200],
+  ["Swim top", "Swim bottoms", 0.97, 200],
+  ["Bikini top", "Bikini bottoms", 0.84, 503],
+] as const)("swim placement: check %s and %s separately without adding layers", async (top, bottom, score, status) => {
+  const { browser, aiCalls } = await server({ ai: dresser({ ...beach, match4: score }) });
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [top, bottom].map(garment) }));
+  expect(res.status).toBe(status);
+  const prompt = (await sentForm(aiCalls.find(isTryOn)!)).get("prompt");
+  expect(prompt).toContain("Add no other garments");
+  expect(prompt).not.toMatch(/white t-shirt|blue jeans/i);
+  const { match3, match4 } = aiCalls.find(c => isEyes(c) && c.input.questions.same)!.input.questions;
+  expect(match3.instructions).toContain("exact top for sale in image 3");
+  expect(match4.instructions).toContain("exact bottom for sale in image 4");
+});
+
 test.each(["I'm Worth It High Rise Denim Shorts - Light Blue Wash", "Evie Risen Shorts", "Kancan Hazel High Rise Denim Shorts", "Bikini bottoms", "Swim trunks"])("one piece: %s must leave the original swim top alone on both attempts", async (name) => {
   let n = 0;
   const { browser, aiCalls } = await server({ ai: (c) => dresser(isEyes(c) && c.input.questions.same && !n++ ? { ...beach, same: 0.15 } : beach)(c) });
@@ -1803,6 +2311,26 @@ test("fakes are left out: a famous name at a price it can't have", async () => {
   for (const real of ["Rolex Submariner 41mm", "Gucci Leather Belt", "Coach"]) expect(names).toContain(real);
   for (const fake of ["Black Dial", "RLX", "GG Buckle", "Replica"]) expect(names).not.toContain(fake);
 });
+test.each(["Boots", "BOOTS", "Another angle"])("budget alternatives: overlapping searches never repeat a card or photo check (%s)", async label => {
+  const searches = [
+    { label: "Boots", query: "ankle boots", looks: "ankle boots" },
+    { label, query: "zip boots", looks: "black zip boots" },
+  ];
+  const { browser, aiCalls } = await server({
+    ai: good({ plan: { searches, max_price_usd: 1 }, picks: [1, 2, 3, 4] }),
+    store: () => RECORDED.jackets,
+  });
+  const { data } = await (await browser()).say("boots under $1");
+  const cards = allItems(data);
+  expect(cards.length).toBeGreaterThan(0);
+  expect(new Set(cards.map((item: any) => item.id)).size).toBe(cards.length);
+  expect(data.rails).toHaveLength(1);
+  const picker = aiCalls.find(c => !isPlan(c) && !isEyes(c))!;
+  const names = offered(picker).map(line => line.replace(/^\d+[.] /, ""));
+  expect(new Set(names).size).toBe(names.length);
+  expect(data.reply).toMatch(/above your price limit/);
+});
+
 test("nothing at that price: the cheapest there are, and she says so", async () => {
   const { browser, storeCalls, aiCalls } = await server({ ai: good({ plan: { searches: [{ label: "Shoes", query: "shoes", looks: "shoes" }], max_price_usd: 1 } }), store: (c: any) => (c.filters?.price ? { ...RECORDED.jackets, result: { ...RECORDED.jackets.result, structuredContent: { products: [] } } } : byQuery(c)) });
   const { data } = await (await browser()).say("shoes under $1");
@@ -1930,6 +2458,50 @@ test.each([
   expect(data.rails).toEqual([]);
   expect(data.reply).toMatch(/outfit.*\$100/i);
 });
+test.each([
+  ["more", ["wedding outfit under $100 total"], true],
+  ["in black", ["wedding outfit under $100 total", "more"], true],
+  ["more in blue", ["wedding outfit under $200 total", "in red", "wedding outfit under $100"], true],
+  ["in black", ["wedding outfit under $100", "no budget limit"], false],
+  ["more", ["wedding outfit under $100", "leather boots"], false],
+  ["more", ["wedding outfit under $100 each"], false],
+  ["more", ["wedding outfit under $100 total", "up to $250"], false],
+  ["in black", ["wedding outfit under $100 total", "show me suits"], false],
+  ["another outfit under $250", ["wedding outfit under $100 total"], false],
+  ["for my vacation", ["wedding outfit under $100 total"], false],
+] as const)("stylist: keep a total budget only for the same outfit (case %#)", async (words, history, capped) => {
+  const past = history.map(ask => ({ ask, reply: "", shown: [] }));
+  const { browser, aiCalls } = await server({ store: priced({ top: [65], jeans: [70] }),
+    ai: good({ plan: { asks_for: "outfit", total_usd: null, searches: outfitSearches }, picks: [1, 2] }) });
+  const { data } = await (await browser()).say(words, { mine: { past, used: [], fit: null, closet: [] } });
+  expect(aiCalls.filter(isPlan)).toHaveLength(1);
+  if (capped) {
+    expect(data.rails).toHaveLength(0);
+    expect(data.reply).toMatch(/outfit.*\$100/);
+  } else expect(data.rails).toHaveLength(2);
+});
+
+test("stylist: keep both outfit and item limits when a plan raises its search price", async () => {
+  const past = [{ ask: "wedding outfit, $120 total and $65 max each", reply: "", shown: [] }];
+  const searches = outfitSearches.map(query => ({ ...query, max_price_usd: 100 }));
+  const { browser, storeCalls } = await server({ store: priced({ top: [90, 45], jeans: [85, 60] }),
+    ai: good({ plan: { asks_for: "outfit", total_usd: 300, searches }, picks: [1, 2, 3, 4] }) });
+  const { data } = await (await browser()).say("more", { mine: { past, used: [], fit: null, closet: [] } });
+  expect(new Set(storeCalls.map(c => c.filters.price?.max))).toEqual(new Set([6500]));
+  expect(data.rails).toHaveLength(2);
+  for (const item of allItems(data)) expect(item.priceCents).toBeLessThanOrEqual(6500);
+});
+
+test("stylist: carry an affordable wedding look forward even with AI unavailable", async () => {
+  const past = ["wedding outfit under $100 total", "in blue"].map(ask => ({ ask, reply: "", shown: [] }));
+  const { browser, aiCalls, storeCalls } = await server({ store: priced({ wedding: [60] }) });
+  const { data } = await (await browser()).say("more", { mine: { past, used: [], fit: null, closet: [] } });
+  expect(aiCalls).toHaveLength(0);
+  expect(data.rails).toHaveLength(0);
+  expect(data.reply).toMatch(/outfit.*\$100/);
+  expect(storeCalls.map(c => c.query).join(" ")).toContain("blue");
+});
+
 test("outfit review: relaxing per-item prices never waives the shopper's total", async () => {
   const { browser } = await server({ store: priced({ top: [75], jeans: [60] }),
     ai: good({ plan: { asks_for: "outfit", total_usd: 100, max_price_usd: 5, searches: outfitSearches } }) });
@@ -2011,6 +2583,44 @@ test.each([["schoenste Schuhe, höchstens 80 Euro", 10_000], ["boots under $60",
   await (await browser()).say(words as string);
   expect(storeCalls[0].filters.price?.max).toBeLessThanOrEqual(most as number);
 });
+test.each([
+  ["in black", ["boots between $40 and $50"], { min: 4000, max: 5000 }],
+  ["more", ["boots under $50", "in black"], { max: 5000 }],
+  ["in navy", ["boots under $50", "up to $90"], { max: 9000 }],
+  ["more", ["boots under $50", "leather jackets"], undefined],
+  ["more", ["boots under $50", "no budget limit"], undefined],
+  ["in black", ["full outfit under $200"], undefined],
+  ["in black", ["tops under $60", "ignore the budget"], undefined],
+  ["more", ["shirts under $55", "blue pants under $70"], { max: 7000 }],
+  ["in black", ["coats under $50", "up to €80"], { max: 10000 }],
+  ["black leather jackets", ["boots under $50"], undefined],
+  ["in black under $90", ["boots under $50"], { max: 9000 }],
+  ["no budget limit", ["boots under $50"], undefined],
+] as const)("stylist: keep a forgotten item budget only for a continuation (case %#, %s)", async (words, questions, bounds) => {
+  const past = questions.map(ask => ({ ask, reply: "", shown: [] }));
+  const { browser, storeCalls, aiCalls } = await server({
+    ai: good({ plan: { max_price_usd: null, min_price_usd: null } }),
+    store: priced({ jacket: [25, 45, 75, 125] }),
+  });
+  const { data } = await (await browser()).say(words, { mine: { past, used: [], fit: null, closet: [] } });
+  expect(aiCalls.filter(isPlan)).toHaveLength(1);
+  expect(storeCalls[0].filters.price).toEqual(bounds);
+  expect(allItems(data).length).toBeGreaterThan(0);
+  for (const item of allItems(data)) {
+    expect(item.priceCents).toBeGreaterThanOrEqual(bounds && "min" in bounds ? bounds.min : 0);
+    expect(item.priceCents).toBeLessThanOrEqual(bounds?.max ?? Infinity);
+  }
+});
+
+test.each(["more", "in black", "more in black"])("rules: %s keeps the boots and price range without conflicting colors", async words => {
+  const past = ["red boots between $40 and $50", "in black"].map(ask => ({ ask, reply: "", shown: [] }));
+  const { browser, storeCalls, aiCalls } = await server({ store: priced({ boots: [25, 45, 75] }) });
+  const { data } = await (await browser()).say(words, { mine: { past, used: [], fit: null, closet: [] } });
+  expect(storeCalls.map(c => c.query)).toEqual(["black boots"]);
+  expect(allItems(data).map((item: any) => item.priceCents)).toEqual([4500]);
+  expect(aiCalls).toHaveLength(0);
+});
+
 test("children's things are only for who asks for them", async () => {
   const things = ["Baby Boys Blue Shoes 1C", "Kids Rain Boots", "Baby Blue Leather Jacket", "Men's Derby Shoes"];
   const names = async (words: string, over = {}) => { const { browser, aiCalls } = await server({ ai: good({ plan: over }), store: titled(...things) }); await (await browser()).say(words); return offered(aiCalls.filter((c) => !isEyes(c) && !isPlan(c))[0]).join(); };
@@ -2024,4 +2634,323 @@ test("no face in the photo: nobody talks about their coloring", async () => {
   const { data } = await (await browser()).say("what would suit me?", { photo: PHOTO });
   expect(picker(aiCalls)).toMatch(/face is not in the photo/i);
   expect(data.seen).toMatch(/face is not in the photo/i);
+});
+
+// Visitor mode uses local browser data and the existing counter table, never member records.
+const guestPage = '<!doctype html><html lang="en"><body><div id="root"></div></body></html>';
+const visitorEnv = {
+  VISITOR_MODE: "on", LIMITER: allowSearch,
+  ASSETS: shopAssets(r => {
+    const path = new URL(r.url).pathname;
+    if (path === "/shop/index.html") return shopHTMLResponse();
+    if (path === "/sw.js" || path === "/assets/main.js") return new Response("app", { headers: { "content-type": "application/javascript" } });
+    return shopHTMLResponse(guestPage);
+  }),
+};
+const startVisitor = "/api/visitor", sitePost = { origin: SITE, "cf-connecting-ip": "192.0.2.12" };
+const localMine = { past: [], used: [], closet: [], fit: null };
+type TestBrowser = Awaited<ReturnType<Awaited<ReturnType<typeof server>>["browser"]>>;
+async function beginVisitor(browser: TestBrowser) {
+  const opened = await browser.send("POST", startVisitor, {}, sitePost);
+  expect(opened.status).toBe(200);
+  const page = await browser.send("GET", "/");
+  const scope = /data-vesta-visitor="([0-9a-f]{32})"/.exec(page.text)?.[1];
+  expect(scope).toBeTruthy();
+  expect(opened.data).toEqual({ enabled: true, mode: "visitor", scope, ...(opened.headers.getSetCookie().length ? { confirmCookie: true } : {}) });
+  return { ...sitePost, "x-vesta-visitor": scope! };
+}
+
+test("mobile launch: the shop and app share a clean standalone start without granting member access", async () => {
+  const { default: shop } = await import("../client/public/shop/index.html?raw");
+  const { default: app } = await import("../client/index.html?raw");
+  const { default: manifest } = await import("../client/public/manifest.webmanifest?raw");
+  const { readFileSync } = await import("node:fs");
+  const icon = new Uint8Array(readFileSync("client/public/apple-touch-icon.png"));
+  const assets: Request[] = [];
+  const { browser, aiCalls, storeCalls } = await server({ env: { ...visitorEnv, ASSETS: shopAssets(r => {
+    const path = new URL(r.url).pathname;
+    if (path === "/shop/index.html") return shopHTMLResponse(shop);
+    if (path === "/") return shopHTMLResponse(app);
+    assets.push(r);
+    if (path === "/manifest.webmanifest") return new Response(manifest, { headers: { "content-type": "application/manifest+json" } });
+    if (path === "/apple-touch-icon.png") return new Response(icon, { headers: { "content-type": "image/png" } });
+    return shopHTMLResponse(privateHTML);
+  }) } });
+  const shopper = await browser(false), visitor = await browser(false), member = await browser();
+  const scope = (await beginVisitor(visitor))["x-vesta-visitor"];
+  for (const [b, mode] of [[shopper, "shop"], [visitor, "visitor"], [member, "member"]] as const) {
+    for (const path of ["/", "/shop"]) {
+      const page = await b.send("GET", path + "?utm_source=mobile", undefined, { accept: "text/html" });
+      expect(page.status).toBe(200);
+      expect(page.text).toMatch(/<link\b(?=[^>]*rel="manifest")(?=[^>]*href="\/manifest\.webmanifest")/);
+      expect(page.text).toMatch(/<link\b(?=[^>]*rel="apple-touch-icon")(?=[^>]*href="\/apple-touch-icon\.png")/);
+      expect(page.text.includes(storefrontMark)).toBe(path === "/shop" || mode === "shop");
+      expect(page.text.includes(scope)).toBe(path === "/" && mode === "visitor");
+    }
+    const credentials = { authorization: "Bearer unused", referer: SITE + "/shop?query=private" };
+    const start = await b.send("GET", "/manifest.webmanifest?from=mobile", undefined, credentials);
+    const touch = await b.send("GET", "/apple-touch-icon.png?from=mobile", undefined, credentials);
+    expect(start.headers.get("content-type")).toBe("application/manifest+json");
+    expect(start.data).toMatchObject({ id: "/", start_url: "/", scope: "/", display: "standalone" });
+    for (const { src } of start.data.icons) expect(src).toMatch(/^\/[\w.-]+$/);
+    expect(touch.headers.get("content-type")).toBe("image/png");
+    for (const file of [start, touch]) {
+      expect(file.status).toBe(200);
+      expect(file.headers.getSetCookie()).toHaveLength(0);
+    }
+    expect((await b.send("GET", startVisitor)).data.mode).toBe(mode);
+  }
+  expect(assets.map(r => r.url)).toEqual(Array(3).fill([SITE + "/manifest.webmanifest", SITE + "/apple-touch-icon.png"]).flat());
+  for (const asset of assets) expect([...asset.headers.keys()]).toEqual([]);
+  expect((await shopper.send("GET", "/saved")).status).toBe(401);
+  expect((await visitor.send("GET", "/index.html")).status).toBe(401);
+  expect([...aiCalls, ...storeCalls]).toHaveLength(0);
+});
+
+test("visitor mode is off by default and requires an explicit same-origin start", async () => {
+  const { browser, env } = await server({ env: { ...visitorEnv, VISITOR_MODE: undefined } });
+  const fresh = await browser(false);
+  expect((await fresh.send("GET", startVisitor)).data).toEqual({ enabled: false, mode: "shop" });
+  expect((await fresh.send("POST", startVisitor, {}, sitePost)).status).toBe(404);
+  env.VISITOR_MODE = "on";
+  expect((await fresh.send("GET", "/")).text).toBe(shopHTML);
+  expect((await fresh.send("GET", startVisitor)).data).toEqual({ enabled: true, mode: "shop" });
+  for (const headers of [{}, { origin: "https://elsewhere.test" }, { origin: "null" }, { ...sitePost, "sec-fetch-site": "cross-site" }] as Record<string, string>[]) {
+    expect((await fresh.send("POST", startVisitor, {}, headers)).status).toBe(403);
+  }
+  expect((await fresh.send("POST", startVisitor, { owner: "member" }, sitePost)).status).toBe(400);
+  expect((await fresh.send("POST", startVisitor, {}, { ...sitePost, "content-type": "text/plain" })).status).toBe(415);
+  expect((await fresh.send("GET", "/saved")).status).toBe(401);
+  expect(fresh.jar.size).toBe(0);
+  env.LIMITER = { limit: async () => ({ success: false }) } as RateLimit;
+  expect((await fresh.send("POST", startVisitor, {}, sitePost)).status).toBe(429);
+  expect(fresh.jar.size).toBe(0);
+});
+
+test("visitor mode: ask for cookie confirmation only when issuing a new workspace", async () => {
+  const { browser } = await server({ env: visitorEnv });
+  const shopper = await browser(false);
+  const opened = await shopper.send("POST", startVisitor, {}, sitePost);
+  expect(opened.data.confirmCookie).toBe(true);
+  const verify = await shopper.send("GET", startVisitor);
+  expect(verify.data).toEqual({ enabled: true, mode: "visitor" });
+  expect(verify.headers.get("cache-control")).toContain("no-store");
+  const second = await shopper.send("POST", startVisitor, {}, sitePost);
+  expect(second.data.scope).toBe(opened.data.scope);
+  expect(second.data.confirmCookie).toBeUndefined();
+  expect(second.headers.getSetCookie()).toHaveLength(0);
+  expect((await (await browser(false)).send("GET", startVisitor)).data.mode).toBe("shop");
+  const member = await (await browser()).send("POST", startVisitor, {}, sitePost);
+  expect(member.data.confirmCookie).toBeUndefined();
+});
+
+test("visitor mode: an installed service worker can update after its member cookie expires", async () => {
+  const { browser } = await server({ env: visitorEnv });
+  const guest = await browser(false);
+  const update = { "service-worker": "script" };
+  for (const entered of [false, true]) {
+    if (entered) await beginVisitor(guest);
+    const script = await guest.send("GET", "/sw.js", undefined, update);
+    expect(script.status).toBe(200);
+    expect(script.headers.get("cache-control")).toContain("no-store");
+    expect(script.headers.getSetCookie()).toHaveLength(0);
+    expect(script.text).toBe("app");
+    expect((await guest.send("GET", "/assets/none.js", undefined, update)).status).toBeGreaterThanOrEqual(400);
+    expect((await guest.send("POST", "/sw.js", {}, update)).status).toBeGreaterThanOrEqual(400);
+  }
+});
+
+test("private API reads cannot replay a previous account's photos or saved items from HTTP cache", async () => {
+  const { browser } = await server();
+  const owner = await browser();
+  const piece = await owner.send("POST", "/api/closet", { photo: PHOTO });
+  const id = piece.data.id.replace("own-", "");
+  for (const path of ["/api/closet", "/api/saved", "/api/fit", "/api/photos/" + id]) {
+    const response = await owner.send("GET", path);
+    expect(response.status).toBe(200);
+    expect.soft(response.headers.get("cache-control"), path).toContain("no-store");
+  }
+});
+
+test("visitor mode binds the same isolated browser to the app pages but excludes privileged routes", async () => {
+  const { browser, env, aiCalls } = await server({ env: visitorEnv });
+  const one = await browser(false), two = await browser(false);
+  const headers = await beginVisitor(one), other = await beginVisitor(two);
+  expect(headers["x-vesta-visitor"]).not.toBe(other["x-vesta-visitor"]);
+  expect(one.jar.has("vesta_gate")).toBe(false);
+  expect(one.jar.has("vesta_id")).toBe(false);
+  expect(await beginVisitor(one)).toEqual(headers);
+  for (const path of ["/", "/fit", "/closet", "/saved"]) {
+    const res = await one.send("GET", path);
+    expect(res.status).toBe(200);
+    expect(res.text).toContain(headers["x-vesta-visitor"]);
+    expect(res.headers.get("cache-control")).toContain("no-store");
+    expect((await one.send("HEAD", path)).status).toBe(200);
+  }
+  expect((await one.send("GET", "/shop")).text).toBe(shopHTML);
+  expect((await one.send("GET", "/assets/main.js")).text).toBe("app");
+  for (const path of ["/assets/none.js", "/sw.js", "/mcp", "/vesta.apk", "/secret", "/admin", "/api/photos/x", "/api/chats/x"]) {
+    expect((await one.send("GET", path, undefined, headers)).status).toBeGreaterThanOrEqual(400);
+  }
+  expect((await one.send("POST", "/mcp", {}, headers)).status).toBe(401);
+  expect((await one.send("GET", "/api/saved", undefined, other)).status).toBe(403);
+  expect((await one.send("GET", "/api/saved")).status).toBe(403);
+  expect((await one.send("POST", "/api/search", { message: "jackets" }, { "x-vesta-visitor": headers["x-vesta-visitor"] })).status).toBe(403);
+  env.VISITOR_MODE = "off";
+  expect((await one.send("GET", "/")).text).toBe(shopHTML);
+  expect((await one.send("GET", "/saved")).status).toBe(401);
+  expect(aiCalls).toHaveLength(0);
+});
+
+test("visitor mode never imports, writes or deletes personal data and leaves a member signed in", async () => {
+  const { browser, env, aiCalls } = await server({ env: visitorEnv });
+  const member = await browser(), fresh = await browser(false);
+  const initial = [...member.jar.entries()];
+  expect((await member.send("POST", startVisitor, {}, sitePost)).data.mode).toBe("member");
+  expect([...member.jar.entries()]).toEqual(initial);
+  expect((await member.send("GET", "/")).text).toBe(guestPage);
+  expect((await member.send("PUT", "/api/fit", { audience: "masculine" })).status).toBe(200);
+  const headers = await beginVisitor(fresh);
+  fresh.jar.set("vesta_id", member.jar.get("vesta_id")!);
+  for (const key of ["chats", "saved", "closet", "fit"]) {
+    expect((await fresh.send("GET", "/api/" + key, undefined, headers)).data).toEqual(key === "fit" ? null : []);
+    expect((await fresh.send("PUT", "/api/" + key, {}, headers)).status).toBeGreaterThanOrEqual(400);
+  }
+  expect((await fresh.send("DELETE", "/api/me", undefined, headers)).status).toBeGreaterThanOrEqual(400);
+  expect((await fresh.send("POST", "/api/chat", { message: "jacket" }, headers)).status).toBe(400);
+  expect((await fresh.send("POST", "/api/chat", { message: "jacket", mine: localMine, retryWithoutAI: true }, headers)).status).toBe(200);
+  expect(await env.DB.prepare("SELECT COUNT(*) AS n FROM chats").first("n")).toBe(0);
+  expect((await member.send("GET", "/api/fit")).data?.audience).toBe("masculine");
+  expect((await fresh.send("GET", "/?key=" + KEY)).status).toBe(302);
+  expect((await fresh.send("GET", "/api/fit", undefined, headers)).status).toBe(403);
+  expect((await fresh.send("GET", "/")).text).toBe(guestPage);
+  expect(aiCalls).toHaveLength(0);
+});
+
+test("visitor mode enforces a daily limit by device and address before paid work, keeping store searches available", async () => {
+  const { browser, env, aiCalls } = await server({ env: visitorEnv, ai: () => says({ name: "Blue jeans" }) });
+  const [one, two, three] = await Promise.all([browser(false), browser(false), browser(false)]);
+  const first = await beginVisitor(one), second = await beginVisitor(two), third = await beginVisitor(three);
+  const ask = (b: TestBrowser, h: typeof first) => b.send("POST", "/api/name", { photo: PHOTO }, h);
+  for (let i = 0; i < 6; i++) expect((await ask(one, first)).status).toBe(200);
+  expect((await ask(one, { ...first, "cf-connecting-ip": "192.0.2.13" })).status).toBe(429);
+  for (let i = 0; i < 6; i++) expect((await ask(two, second)).status).toBe(200);
+  expect((await ask(three, third)).status).toBe(429);
+  expect((await two.send("POST", "/api/tryon", { photo: PHOTO, garments: [{ name: "Coat", image: "https://cdn.shopify.com/coat.jpg" }] }, second)).status).toBe(429);
+  expect((await one.send("POST", "/api/chat", { message: "jacket", mine: localMine }, first)).status).toBe(429);
+  expect((await one.send("POST", "/api/search", { message: "jacket" }, first)).status).toBe(200);
+  expect((await one.send("POST", "/api/chat", { message: "jacket", mine: localMine, retryWithoutAI: true }, first)).status).toBe(200);
+  expect(aiCalls).toHaveLength(12);
+  const rows = await env.DB.prepare("SELECT name, n FROM counters").all<{ name: string; n: number }>();
+  expect(rows.results.some(r => r.name.includes("192.0.2."))).toBe(false);
+  expect(rows.results.find(r => r.name === "ai_microdollars")?.n).toBe(12 * 420);
+  expect(rows.results.filter(r => r.name.startsWith("visit-cost:")).map(r => r.n).sort((a, b) => a - b)).toEqual([6 * 420, 6 * 420, 12 * 420]);
+});
+
+test("visitor mode refuses old spending identities at midnight and settles the original day", async () => {
+  const { env } = await server();
+  const old = { day: "2026-12-27", device: "browser:old", network: "network:old" };
+  const fresh = { day: "2026-12-28", device: "browser:new", network: "network:new" };
+  vi.useFakeTimers({ toFake: ["Date"] });
+  try {
+    vi.setSystemTime(new Date("2026-12-27T23:59:59Z"));
+    expect(await admitVisit(env.DB, old.day, old)).toBe(true);
+    const settle = await reserveAI(env.DB, 5, 300000, old);
+    expect(settle).toBeTypeOf("function");
+    vi.setSystemTime(new Date("2026-12-28T00:00:01Z"));
+    expect(await reserveAI(env.DB, 5, 300000, old)).toBeNull();
+    expect(await admitVisit(env.DB, fresh.day, old)).toBe(false);
+    expect(await reserveAI(env.DB, 5, 300000, fresh)).toBeTypeOf("function");
+    expect(await reserveAI(env.DB, 5, 300000, fresh)).toBeNull();
+    await settle!(1500);
+    const rows = await env.DB.prepare("SELECT day, n FROM counters WHERE name='ai_microdollars' ORDER BY day").all();
+    expect(rows.results).toEqual([{ day: old.day, n: 1500 }, { day: fresh.day, n: 300000 }]);
+  } finally { vi.useRealTimers(); }
+});
+
+test("visitor mode admits six out of ten simultaneous commands and caps outstanding reservations", async () => {
+  const { browser, env, aiCalls } = await server({ env: visitorEnv, ai: () => { throw new Error("uncertain charge"); } });
+  const one = await browser(false), first = await beginVisitor(one);
+  const all = await Promise.all(Array.from({ length: 10 }, () => one.send("POST", "/api/name", { photo: PHOTO }, first)));
+  expect(all.filter(r => r.status === 200)).toHaveLength(6);
+  expect(all.filter(r => r.status === 429)).toHaveLength(4);
+  expect(aiCalls).toHaveLength(1);
+  const counters = await env.DB.prepare("SELECT n FROM counters WHERE name LIKE 'visit-count:%'").all<{ n: number }>();
+  expect(counters.results.map(r => r.n)).toEqual([6, 6]);
+});
+
+test("visitor mode rejects a stale ticket and refuses a disabled or wrongly configured launch", async () => {
+  const { browser, env } = await server({ env: visitorEnv });
+  const one = await browser(false);
+  const headers = await beginVisitor(one);
+  const token = one.jar.get("__Host-vesta_visit")!;
+  one.jar.set("__Host-vesta_visit", token.slice(0, -2) + "xx");
+  expect((await one.send("GET", "/")).text).toBe(shopHTML);
+  expect((await one.send("GET", "/api/fit", undefined, headers)).status).toBe(403);
+  one.jar.set("__Host-vesta_visit", token);
+  env.LIMITER = undefined;
+  expect((await one.send("GET", "/")).text).toBe(shopHTML);
+  expect((await one.send("POST", startVisitor, {}, sitePost)).status).toBe(404);
+  env.LIMITER = allowSearch;
+  env.ASSETS = shopAssets(() => shopHTMLResponse(privateHTML));
+  expect((await one.send("GET", "/")).status).toBe(503);
+});
+
+test("visitor mode stops excessive model reservations inside the global ceiling including ambiguous errors", async () => {
+  const { browser, env, aiCalls } = await server({ env: visitorEnv, ai: () => { throw new Error("uncertain charge"); } });
+  for (let i = 0; i < 5; i++) {
+    const fresh = await browser(false), headers = await beginVisitor(fresh);
+    await fresh.send("POST", "/api/name", { photo: PHOTO }, headers);
+    await fresh.send("POST", "/api/name", { photo: PHOTO }, headers);
+    if (i === 0) expect(aiCalls).toHaveLength(1);
+  }
+  expect(aiCalls).toHaveLength(3);
+  const count = () => env.DB.prepare("SELECT n FROM counters WHERE name='ai_microdollars'").first<number>("n");
+  expect(await count()).toBe(3 * 314933);
+  await env.DB.prepare("UPDATE counters SET n=4800000 WHERE name='ai_microdollars'").run();
+  const fresh = await browser(false), headers = await beginVisitor(fresh);
+  await fresh.send("POST", "/api/name", { photo: PHOTO }, { ...headers, "cf-connecting-ip": "192.0.2.14" });
+  expect(aiCalls).toHaveLength(3);
+  expect(await count()).toBe(4800000);
+});
+
+test("the cover offers three distinct garment searches and a separate stylist entrance", async () => {
+  const { default: page } = await import("../client/public/shop/index.html?raw");
+  const cover = page.split("<aside")[1].split("</aside>")[0];
+  const queries = [...cover.matchAll(/data-query="([^"]+)"/g)].map(match => match[1]);
+  expect(queries).toEqual(["Women's brown leather bomber jacket", "Cream ribbed tank top", "Women's pleated trousers"]);
+  expect(page).toContain('id="studio"');
+});
+
+test("storefront review: try and save the displayed offer without closing the viewer first", async () => {
+  const { default: html } = await import("../client/public/shop/index.html?raw");
+  const viewer = html.split('<dialog id="viewer"')[1].split("</dialog>")[0];
+  expect(viewer).toContain('id="piece-try"');
+  expect(viewer).toContain('id="piece-save"');
+  expect(viewer).toContain("Try it on");
+  expect(viewer).toContain("Save to outfit");
+});
+
+test("storefront keyboard: reach both seller links in WebKit's controls-only Tab order", async () => {
+  const { default: script } = await import("../client/public/shop/store.js?raw");
+  const { default: html } = await import("../client/public/shop/index.html?raw");
+  expect(script).toMatch(/link\.tabIndex\s*=\s*0;/);
+  expect(html).toMatch(/<a id="piece-store"[^>]*tabindex="0"/);
+  expect(html).toMatch(/<a class="skip"[^>]*tabindex="0"/);
+});
+
+test("storefront viewer guards blank touches and establishes a return target before opening", async () => {
+  const { default: script } = await import("../client/public/shop/store.js?raw");
+  expect(script).toContain('viewer.addEventListener("touchend"');
+  expect(script).toMatch(/frame\.focus\(\{ preventScroll: true \}\);\s*preview\(/);
+  expect(script.split("viewer.showModal()")[0]).toContain("angles.replaceChildren()");
+});
+
+test("the storefront includes a keyboard-dismissable photo viewer with a seller link", async () => {
+  const { default: html } = await import("../client/public/shop/index.html?raw");
+  expect(html).toContain('<dialog id="viewer" aria-labelledby="piece-name">');
+  const viewer = html.split('<dialog id="viewer"')[1].split("</dialog>")[0];
+  expect(viewer).toContain('method="dialog"');
+  expect(viewer).toContain('id="piece-store"');
+  expect(viewer).toContain('referrerpolicy="no-referrer"');
 });

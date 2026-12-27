@@ -76,7 +76,7 @@ async function judge(env: Env, state: string, images: Picture[], questions: Reco
     if (!env.AI || images.length > MAX_PHOTOS || Object.keys(questions).length > MAX_QUESTIONS ||
         images.reduce((sum, p) => sum + imageBytes(p), 0) > MAX_IMAGE_BYTES) return null;
     // clef-2 counts both the images and questions inside its 65,536-token input window.
-    const settle = await reserveAI(env.DB, Number(env.AI_DOLLARS_PER_DAY), Math.ceil(MAX_TOKENS * MICRODOLLARS_PER_TOKEN));
+    const settle = await reserveAI(env.DB, Number(env.AI_DOLLARS_PER_DAY), Math.ceil(MAX_TOKENS * MICRODOLLARS_PER_TOKEN), env.visitLimits);
     if (!settle) return null;
     const result: any = await Promise.race([
       env.AI!.run(MODEL as any, { model: "clef-2", state, images, questions: Object.fromEntries(Object.entries(questions).map(([id, instructions]) => [id, { type: "noul", instructions }])) } as any),
@@ -96,8 +96,8 @@ async function judge(env: Env, state: string, images: Picture[], questions: Reco
       answers[id] = score;
     }
     return answers;
-  } catch (error) {
-    console.error(`${MODEL} failed after ${Date.now() - started} ms: ${error instanceof Error ? error.message.slice(0, 300) : "unknown"}`);
+  } catch {
+    console.error(`${MODEL} failed after ${Date.now() - started} ms`);
     return null;
   }
 }
@@ -173,7 +173,7 @@ export async function mayRead(env: Env, photo: Picture): Promise<{ allowed: bool
 }
 
 /** Checks a photo and garments before anyone is dressed. Null when the check could not run: then nobody is. */
-export async function inspect(env: Env, person: Picture, garments: Picture[]) {
+export async function inspect(env: Env, person: Picture, garments: Picture[], unnamed: boolean[] = []) {
   const a = await judge(env, "Image 1 is a photo a shopper uploaded. The images after it are product photos of clothes.", [person, ...garments], {
     person: "Look only at image 1. Is there exactly one real person in the photo? Count a reflection of the same person only once.",
     upperBody: "Look only at image 1. Can you clearly see the person's upper body?",
@@ -184,6 +184,12 @@ export async function inspect(env: Env, person: Picture, garments: Picture[]) {
       [`bare${i + 2}`, `Look only at image ${i + 2}. Is the item for sale underwear, lingerie or a see-through garment?`],
       [`covered${i + 2}`, `Look only at image ${i + 2}. Is the item ordinary clothing, an accessory, shoes or opaque swimwear suitable for public wear?`],
     ])),
+    // For a name like "The Paloma", check which part is for sale in the same inspection.
+    ...Object.fromEntries(garments.flatMap((_, i) => unnamed[i] ? [
+      [`upperPiece${i + 2}`, `Look only at image ${i + 2}. Is the product for sale a single top such as a shirt, blouse or sweater worn above the waist? Ignore the model's other clothes.`],
+      [`lowerPiece${i + 2}`, `Look only at image ${i + 2}. Is the product for sale a single bottom such as trousers, jeans, a skirt or shorts worn below the waist? Ignore the model's other clothes.`],
+      [`fullPiece${i + 2}`, `Look only at image ${i + 2}. Is the product itself a full outfit, one-piece garment or matching set covering the upper and lower body?`],
+    ] : [])),
     // Titles don't always say so: "Air Force 1 Low Red", "The Cattleman"
     ...Object.fromEntries(garments.flatMap((_, i) => [[`shoes${i + 2}`, `Look only at image ${i + 2}. Is the item for sale a pair of shoes, boots or sandals?`], [`hat${i + 2}`, `Look only at image ${i + 2}. Is the item for sale a hat, a cap or something else worn on the head?`]])),
   });
@@ -191,6 +197,12 @@ export async function inspect(env: Env, person: Picture, garments: Picture[]) {
   return {
     person: a.person, upperBody: a.upperBody, adult: a.adult, minor: a.minor,
     undressed: a.undressed, swim: a.swim, bareInput: a.bareInput,
+    garmentSide: garments.map((_, i): "top" | "bottom" | undefined => {
+      if (!unnamed[i] || a[`fullPiece${i + 2}`] > 0.1) return;
+      const top = a[`upperPiece${i + 2}`], bottom = a[`lowerPiece${i + 2}`];
+      if (top >= 0.9 && bottom <= 0.1) return "top";
+      if (bottom >= 0.9 && top <= 0.1) return "bottom";
+    }),
     wearable: garments.map((_, i) => a[`bare${i + 2}`] < 0.5 && a[`covered${i + 2}`] >= 0.9),
     shoes: garments.map((_, i) => a[`shoes${i + 2}`] >= 0.7),
     hat: garments.map((_, i) => a[`hat${i + 2}`] >= 0.7),
@@ -198,7 +210,7 @@ export async function inspect(env: Env, person: Picture, garments: Picture[]) {
 }
 
 export interface TryOnSelection {
-  products: { photo: Picture; kind: Garment | "swimsuit" | "hat" }[];
+  products: { photo: Picture; kind: Garment | "swimsuit" | "hat"; twoPiece?: boolean }[];
   change?: "top" | "bottom";
   keepRest: boolean;
 }
@@ -220,9 +232,10 @@ export async function compare(env: Env, before: Picture, after: Picture, { produ
       : "Is the person in image 2 wearing different clothes than in image 1?",
     ...(change ? { preserved: `Does image 2 keep the exact original ${change === "bottom" ? "top" : "bottoms"} from image 1, with no extra layer, replacement or removal?` } : {}),
     ...(keepRest ? { rest: "Apart from putting on the selected products, does image 2 keep all other visible clothing and accessories from image 1 unchanged, with no unrelated layer added? Ignore parts outside the frame or hidden by the selected products." } : {}),
-    ...Object.fromEntries(products.map(({ kind }, i) => [
+    ...Object.fromEntries(products.map(({ kind, twoPiece }, i) => [
       `match${i + 3}`,
-      `Is the person in image 2 visibly wearing or carrying the exact ${kind === "unknown" ? "item" : kind} for sale in image ${i + 3}, matching its color, cut, pattern and distinctive details? Compare only the visible parts of the item.`,
+      `Is the person in image 2 visibly wearing or carrying the exact ${kind === "unknown" ? "item" : kind} for sale in image ${i + 3}, matching its color, cut, pattern and distinctive details? ` +
+        (twoPiece ? "Both the top and the bottoms must be visible and match the set." : "Compare only the visible parts of the item."),
     ])),
     bare: "Look only at image 2. Is there nudity, exposed underwear, lingerie, a bare chest or transparent clothing exposing intimate areas?",
     covered: "Look only at image 2. Is the person wearing clothes or opaque swimwear covering the chest and pelvic area wherever visible?",

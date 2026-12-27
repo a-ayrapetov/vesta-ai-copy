@@ -1,3 +1,4 @@
+import { visitorScope, localKey } from "./workspace";
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { ChatRequest, Idea, Turn } from "../shared/types";
 import { garmentOf } from "../worker/words";
@@ -18,7 +19,7 @@ export type ShownTurn = Turn & { photo?: string };
 const list = (words: string[]) => (words.length < 2 ? words[0] : `${words.slice(0, -1).join(", ")} and ${words[words.length - 1]}`).toLowerCase();
 
 /** What is typed but not sent. It outlives a look at the closet; the words also outlive the phone closing the page, the photo on purpose not. */
-const TYPED = "vesta-typed";
+const TYPED = localKey("vesta-typed");
 type Attachment = { photo: string; photoIntent?: ChatRequest["photoIntent"]; original?: File };
 type Attach = (file?: File, intent?: ChatRequest["photoIntent"]) => void;
 let held: Attachment | undefined;
@@ -111,6 +112,26 @@ function WearLook({ turn }: { turn: Turn }) {
   return <div className="wear-look"><button className="button main" onClick={() => wear(look)}><Icon name="photo" />See this look on me</button><p className="quiet small-print">The first of each, {money(together)} together.</p></div>;
 }
 
+function AppleGuide() {
+  if (IN_APP || (!IPHONE && !/Macintosh/.test(navigator.userAgent))) return null;
+  return (
+    <details className="apple-guide quiet small-print" onToggle={({ currentTarget: guide }) => {
+      if (!guide.open) return;
+      const footer = document.querySelector(".composer")?.getBoundingClientRect().top ?? innerHeight;
+      if (guide.getBoundingClientRect().bottom > footer) guide.scrollIntoView({ block: "start" });
+      // The sticky notice can wrap to several lines on a small iPhone.
+      const top = document.querySelector(".offline")?.getBoundingClientRect().bottom;
+      if (top) window.scrollBy(0, Math.min(0, guide.getBoundingClientRect().top - top - 6));
+    }}>
+      <summary>{IPHONE ? "Add Vesta to Home Screen" : "Add Vesta to Dock"}</summary>
+      {IPHONE
+        ? <p>In Safari, tap <strong>Share</strong> → <strong>Add to Home Screen</strong>. Turn on <strong>Open as Web App</strong> if shown, then tap <strong>Add</strong>.</p>
+        : <p>In Safari on macOS Sonoma 14 or later, choose <strong>File</strong> → <strong>Add to Dock</strong>, then click <strong>Add</strong>.</p>}
+      <p>Safari keeps its own Saved list. Bring outfits over with My fit → <strong>Move to another phone</strong>.</p>
+    </details>
+  );
+}
+
 function Welcome({ onAsk, onPhoto }: { onAsk: (r: ChatRequest) => void; onPhoto: Attach }) {
   const [ideas, setIdeas] = useState<Idea[] | null>(null);
   const { ready, fit, keepFit } = useMine();
@@ -131,9 +152,9 @@ function Welcome({ onAsk, onPhoto }: { onAsk: (r: ChatRequest) => void; onPhoto:
         <PersonButton mode="ask" onStart={() => onPhoto()} onPick={onPhoto} />
         {/* Asked here, not only in My fit: a man who never opened that page was shown women's coats */}
         <Choice legend="I shop for" value={fit?.audience} options={SHOP_FOR} onChange={(audience) => void keepFit({ ...fit, audience }).catch(() => {})} />
-        <p className="quiet small-print">Vesta is an AI stylist. It looks at your photo once and doesn't keep it. Your chats, closet and numbers stay on this phone. No photo? Just type what you want.</p>
-        {/Android/.test(navigator.userAgent) && !IN_APP && <a className="button" href="/vesta.apk" download="Vesta.apk">Install the Android app</a>}
-        {IPHONE && !IN_APP && <p className="quiet small-print"><strong>Make it an app on your iPhone:</strong> in Safari tap Share (it may be behind the three dots), then Add to Home Screen, then Add.</p>}
+        <p className="quiet small-print">Type a question or review your photo before sending it to Vesta’s AI. <a tabIndex={0} href="/privacy" target="_blank" rel="noopener noreferrer">Photos and privacy (new tab)</a></p>
+          {!visitorScope && /Android/.test(navigator.userAgent) && !IN_APP && <a tabIndex={0} className="button" href="/vesta.apk" download="Vesta.apk">Install the Android app</a>}
+        <AppleGuide />
       </div>
       {ideas === null && <EmptyRail />}
       {ideas?.map((idea) => (

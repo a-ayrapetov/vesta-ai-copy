@@ -101,22 +101,44 @@ export async function spentToday(db: D1Database): Promise<number> {
   return (row?.n ?? 0) / 1e6;
 }
 
+/** The visitor and network share the site's existing UTC day. A single write must admit every
+ * counter together, even while the shopper is also trying a second garment in another tab. */
+export interface VisitLimits { day: string; device: string; network: string }
+export async function admitVisit(db: D1Database, day: string, limits: VisitLimits, cost?: { amount: number; site: number }) {
+  // The two privacy-preserving IDs rotate at midnight. Never debit new rows with old IDs.
+  if (limits.day !== day || day !== today()) return false;
+  const prefix = cost ? "visit-cost:" : "visit-count:";
+  const values = cost ? "(?3, 500000), (?4, 1000000), ('ai_microdollars', ?5)" : "(?3, 6), (?4, 12)";
+  const result = await db.prepare(
+    "WITH budgets(k, ceiling) AS (VALUES " + values + ") " +
+    "INSERT INTO counters(day, name, n) SELECT ?1, k, ?2 FROM budgets WHERE NOT EXISTS (" +
+    "SELECT 1 FROM budgets b LEFT JOIN counters c ON c.day=?1 AND c.name=b.k WHERE COALESCE(c.n,0)+?2>b.ceiling" +
+    ") ON CONFLICT(day, name) DO UPDATE SET n=n+excluded.n"
+  ).bind(day, cost?.amount ?? 1, prefix + limits.device, prefix + limits.network, ...(cost ? [cost.site] : [])).run();
+  return result.meta.changes === (cost ? 3 : 2);
+}
+
 /** Reserve before contacting AI. A single conditional write prevents two shoppers spending the same money.
  * A timeout or unknown usage leaves the full amount charged against the original UTC day. */
-export async function reserveAI(db: D1Database, limitDollars: number, maximum: number) {
+export async function reserveAI(db: D1Database, limitDollars: number, maximum: number, visit?: VisitLimits) {
   const limit = Math.floor(limitDollars * 1e6);
   if (!Number.isSafeInteger(limit) || !Number.isSafeInteger(maximum) || maximum <= 0 || maximum > limit) return null;
   const day = today();
-  const held = await db.prepare(
+  const held = visit ? await admitVisit(db, day, visit, { amount: maximum, site: limit }) : (await db.prepare(
     "INSERT INTO counters (day, name, n) VALUES (?1, 'ai_microdollars', ?2) " +
     "ON CONFLICT (day, name) DO UPDATE SET n = n + ?2 WHERE n <= ?3 - ?2"
-  ).bind(day, maximum, limit).run();
-  if (held.meta.changes !== 1) return null;
+  ).bind(day, maximum, limit).run()).meta.changes === 1;
+  if (!held) return null;
 
   let settled = false;
   return async (used: number) => {
     if (settled || !Number.isSafeInteger(used) || used < 0 || used >= maximum) return;
     settled = true;
+    if (visit) {
+      await db.prepare("UPDATE counters SET n = n - ?1 WHERE day = ?2 AND name IN ('ai_microdollars', ?3, ?4)")
+        .bind(maximum - used, day, "visit-cost:" + visit.device, "visit-cost:" + visit.network).run();
+      return;
+    }
     await db.prepare("UPDATE counters SET n = n - ?1 WHERE day = ?2 AND name = 'ai_microdollars'")
       .bind(maximum - used, day).run();
   };

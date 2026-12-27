@@ -1,3 +1,4 @@
+import { localKey, visitorScope } from "./workspace";
 /** The phone's own storage (IndexedDB). Everything a person has in Vesta lives here and nowhere else. */
 export type Shelf = "chats" | "saved" | "closet" | "notes";
 const SHELVES: Shelf[] = ["chats", "saved", "closet", "notes"];
@@ -5,9 +6,9 @@ const SHELVES: Shelf[] = ["chats", "saved", "closet", "notes"];
 /** A browser that allows no storage (some private windows) still works; it just forgets when the page closes. */
 const memory = new Map<Shelf, Map<string, unknown>>(SHELVES.map((s) => [s, new Map()]));
 
-const opened: Promise<IDBDatabase | null> = new Promise((done) => {
+export const opened: Promise<IDBDatabase | null> = new Promise((done) => {
   try {
-    const request = indexedDB.open("vesta", 1);
+    const request = indexedDB.open(localKey("vesta"), 1);
     request.onupgradeneeded = () => SHELVES.forEach((s) => request.result.createObjectStore(s));
     request.onsuccess = () => done(request.result);
     request.onerror = request.onblocked = () => done(null);
@@ -19,14 +20,55 @@ const opened: Promise<IDBDatabase | null> = new Promise((done) => {
 export const temporary = opened.then((db) => db === null);
 export class StorageError extends Error {}
 
-async function run<T>(shelf: Shelf, mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDBRequest<any>, without: (m: Map<string, unknown>) => T, durability: IDBTransactionDurability = "relaxed"): Promise<T> {
+export const RESET = localKey("vesta-reset");
+export let forgotten = false;
+
+function retire(reload: boolean) {
+  if (forgotten) return;
+  forgotten = true;
+  try {
+    for (const key of [RESET, localKey("vesta-chat"), localKey("vesta-typed")]) sessionStorage.removeItem(key);
+    const prefix = visitorScope ? "vesta-guest-" : "vesta-";
+    for (const intent of ["selection", "fitting"]) {
+      const key = prefix + intent;
+      const pending = sessionStorage.getItem(key);
+      if (!pending) continue;
+      try {
+        if (JSON.parse(pending).scope === visitorScope) sessionStorage.removeItem(key);
+      } catch { sessionStorage.removeItem(key); }
+    }
+  } catch { /* The browser can deny tab storage. */ }
+  // A fresh page also drops the draft, attachment and try-on photo held in memory.
+  if (reload) location.replace("/");
+}
+
+async function run<T>(shelf: Shelf, mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDBRequest<any>, without: (m: Map<string, unknown>) => T, durability: IDBTransactionDurability = "relaxed", scope?: Shelf[]): Promise<T> {
   const db = await opened;
+  const writing = mode === "readwrite";
+  const original = writing ? await revision : undefined;
+  if (writing && forgotten) throw new StorageError("Your data was deleted.");
   if (!db) return without(memory.get(shelf)!);
   return new Promise((done, fail) => {
-    const all = db.transaction(shelf, mode, { durability });
-    const request = work(all.objectStore(shelf));
+    const all = db.transaction(scope ?? (writing && shelf !== "notes" ? [shelf, "notes"] : shelf), mode, { durability });
+    let request: IDBRequest<any>;
     all.oncomplete = () => done(request.result);
     all.onerror = all.onabort = () => fail(new StorageError(all.error?.name === "QuotaExceededError" ? "This phone is out of space, so that could not be kept." : "This phone could not keep that."));
+    if (!writing) { request = work(all.objectStore(shelf)); return; }
+    // A late answer or an old offline queue must never repopulate an erased shelf.
+    // Check inside the mutation itself so deletion cannot slip between check and write.
+    const marker = all.objectStore("notes").get(RESET);
+    marker.onsuccess = () => {
+      if (forgotten || marker.result !== original) {
+        all.abort();
+        retire(true);
+        return;
+      }
+      try { request = work(all.objectStore(shelf)); }
+      catch (error) {
+        try { all.abort(); } catch { /* Already aborted. */ }
+        fail(error);
+      }
+    };
   });
 }
 
@@ -35,6 +77,62 @@ export const get = <T,>(shelf: Shelf, key: string) => run<T | undefined>(shelf, 
 export const put = (shelf: Shelf, key: string, value: unknown, durability: IDBTransactionDurability = "relaxed") =>
   run<void>(shelf, "readwrite", (s) => s.put(value, key), (m) => void m.set(key, value), durability);
 export const drop = (shelf: Shelf, key: string) => run<void>(shelf, "readwrite", (s) => s.delete(key), (m) => void m.delete(key));
+
+/** Two tabs can both open an empty Saved screen. Keep the first committed offer
+ * for this product and return that same record to both tabs. */
+export async function saveShopOffer<T>(id: string, entry: T) {
+  const existing = await run<T | undefined>("saved", "readwrite", saved => {
+    const check = saved.get(id);
+    check.onsuccess = () => { if (check.result === undefined) saved.put(entry, id); };
+    return check;
+  }, memory => {
+    const prior = memory.get(id) as T | undefined;
+    if (prior === undefined) memory.set(id, entry);
+    return prior;
+  });
+  return existing === undefined ? { entry, added: true } : { entry: existing, added: false };
+}
+
+// A temporary tab may still share a deletion marker, never the photo or the draft.
+async function readRevision() {
+  if (!await temporary) return get<string>("notes", RESET);
+  try { return localStorage.getItem(RESET) ?? undefined; }
+  catch { return null; } // no shared marker available
+}
+
+// Keep this page's original revision. A suspended tab can miss the live notification.
+export const revision = readRevision().then(value => {
+  try {
+    const previous = sessionStorage.getItem(RESET);
+    if (previous && previous !== (value ?? "initial")) retire(true);
+    else sessionStorage.setItem(RESET, value ?? "initial");
+  } catch { /* The shared database still guards requests and writes. */ }
+  return value;
+});
+
+export async function isCurrentPage() {
+  if (forgotten) return false;
+  const original = await revision;
+  if (original !== await readRevision()) retire(true);
+  return !forgotten;
+}
+
+let resets: BroadcastChannel | undefined;
+if (typeof window !== "undefined") {
+  const check = () => void isCurrentPage().catch(() => {});
+  try {
+    resets = new BroadcastChannel(RESET);
+    resets.onmessage = ({ data }) => void revision.then(original => {
+      if (data !== original) retire(true);
+    }, () => retire(true));
+  } catch { /* Older browsers can still check the marker when they wake. */ }
+  addEventListener("storage", e => { if (e.key === RESET) check(); });
+  addEventListener("pageshow", check);
+  addEventListener("online", check);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) check(); });
+}
+// A message alone cannot prove a sleeping tab did not miss a deletion.
+export const canCheckDeletion = revision.then(original => original !== null, () => false);
 
 /** A stale tab must never replace or remove a photo saved in another tab. */
 export async function replacePhoto(expected: string | undefined, next: string | undefined): Promise<boolean> {
@@ -59,6 +157,7 @@ export async function replacePhoto(expected: string | undefined, next: string | 
 
 /** Two tabs can wake up with the same offline question. Claim its first send in one transaction. */
 export async function claimQueued(id: string, lifetime: number): Promise<boolean> {
+  if (forgotten) return false;
   let claimed = false;
   await run<void>("notes", "readwrite", (s) => {
     const key = "recent-sends";
@@ -75,4 +174,18 @@ export async function claimQueued(id: string, lifetime: number): Promise<boolean
   return claimed;
 }
 
-export const empty = () => Promise.all(SHELVES.map((shelf) => run<void>(shelf, "readwrite", (s) => s.clear(), (m) => m.clear())));
+export async function empty() {
+  const next = crypto.randomUUID();
+  await run("notes", "readwrite", notes => {
+    for (const shelf of SHELVES) notes.transaction.objectStore(shelf).clear();
+    notes.put(true, "moved");
+    return notes.put(next, RESET);
+  }, notes => {
+    memory.forEach(shelf => shelf.clear());
+    notes.set("moved", true);
+    notes.set(RESET, next);
+  }, "strict", SHELVES);
+  retire(false);
+  try { localStorage.setItem(RESET, next); } catch { /* The database and live notice still work. */ }
+  resets?.postMessage(next);
+}

@@ -1,9 +1,97 @@
+import { readFileSync } from "node:fs";
 import { afterEach, expect, test, vi } from "vitest";
 
 const create = vi.hoisted(() => vi.fn());
 vi.mock("@mediapipe/tasks-vision", () => ({ PoseLandmarker: { createFromOptions: create } }));
 
 afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); create.mockReset(); });
+
+test("a rejected bitmap gets one local decode, with cleanup on success, error and cancellation", async () => {
+  const { groupPhoto } = await import("../client/groupPhoto");
+  const file = new File([new Uint8Array(readFileSync("client/public/icon-192.png"))], "icon.png", { type: "image/png" });
+  const original = new Error("Bitmap decode failed");
+  vi.stubGlobal("createImageBitmap", vi.fn().mockRejectedValue(original));
+  const drawImage = vi.fn(), decode = vi.fn().mockResolvedValue(undefined);
+  const createObjectURL = vi.fn(() => "blob:local"), revokeObjectURL = vi.fn();
+  vi.stubGlobal("URL", { createObjectURL, revokeObjectURL });
+  vi.stubGlobal("Image", class {
+    naturalWidth = 192; naturalHeight = 192; decode = decode;
+    removeAttribute() {}
+  });
+  vi.stubGlobal("document", { createElement: () => ({ getContext: () => ({ drawImage }) }) });
+  const detect = vi.fn(() => ({ landmarks: [], close() {} }));
+  create.mockResolvedValue({ detect });
+  const { source } = await groupPhoto(file);
+  expect([source.width, source.height]).toEqual([192, 192]);
+  expect(drawImage).toHaveBeenCalledWith(expect.objectContaining({ src: "blob:local" }), 0, 0, 192, 192);
+  expect(createObjectURL).toHaveBeenCalledWith(file);
+  expect(revokeObjectURL).toHaveBeenCalledWith("blob:local");
+
+  decode.mockRejectedValueOnce(new Error("Image decode failed"));
+  await expect(groupPhoto(file)).rejects.toBe(original);
+  const stop = new AbortController();
+  decode.mockImplementationOnce(async () => { stop.abort(); });
+  await expect(groupPhoto(file, stop.signal)).rejects.toMatchObject({ name: "AbortError" });
+  await expect(groupPhoto(new File(["<svg/>"], "test.svg", { type: "image/svg+xml" }))).rejects.toBe(original);
+  expect(createObjectURL).toHaveBeenCalledTimes(3);
+  expect(revokeObjectURL).toHaveBeenCalledTimes(3);
+  expect(detect).toHaveBeenCalledOnce();
+  expect(drawImage).toHaveBeenCalledTimes(2);
+});
+
+// Synthetic file type boxes and a simulated browser decoder. No actual HEIC pixels.
+function fileTypeBox(major: string, compatible = "", size = 16 + compatible.length) {
+  const bytes = new TextEncoder().encode("....ftyp" + major + "\0\0\0\0" + compatible + "....meta");
+  new DataView(bytes.buffer).setUint32(0, size);
+  return bytes;
+}
+
+test.each([
+  ["heic", "mif1", "image/heic"], ["heix", "mif1", ""], ["mif1", "miafheic", "application/octet-stream"],
+])("HEIC fallback: decode a %s still locally, release on success, failure and cancellation", async (brand, compatible, type) => {
+  const { drawPhoto } = await import("../client/photoCanvas");
+  const file = new File([fileTypeBox(brand, compatible)], "photo.bin", { type });
+  const error = new Error("Bitmap unavailable");
+  const decode = vi.fn().mockResolvedValue(undefined), remove = vi.fn(), draw = vi.fn();
+  const createObjectURL = vi.fn(() => "blob:local"), revokeObjectURL = vi.fn();
+  vi.stubGlobal("createImageBitmap", vi.fn().mockRejectedValue(error));
+  vi.stubGlobal("URL", { createObjectURL, revokeObjectURL });
+  vi.stubGlobal("Image", class {
+    naturalWidth = 390; naturalHeight = 720; decode = decode; removeAttribute = remove;
+  });
+  await drawPhoto(file, draw);
+  expect(createObjectURL).toHaveBeenCalledWith(expect.objectContaining({ type: "image/heic", size: file.size }));
+  expect(draw).toHaveBeenCalledWith(expect.objectContaining({ src: "blob:local" }), 390, 720);
+  decode.mockRejectedValueOnce(new Error("Unsupported codec"));
+  await expect(drawPhoto(file, draw)).rejects.toBe(error);
+  const stop = new AbortController();
+  decode.mockImplementationOnce(async () => stop.abort());
+  await expect(drawPhoto(file, draw, stop.signal)).rejects.toMatchObject({ name: "AbortError" });
+  expect(remove).toHaveBeenCalledWith("src");
+  expect(draw).toHaveBeenCalledOnce();
+  expect(revokeObjectURL).toHaveBeenCalledTimes(3);
+  expect(revokeObjectURL).toHaveBeenCalledWith("blob:local");
+});
+
+test("HEIC fallback: reject a misleading filename, other containers and malformed brands before decoding", async () => {
+  const { drawPhoto } = await import("../client/photoCanvas");
+  const error = new Error("Bitmap unavailable"), createObjectURL = vi.fn();
+  vi.stubGlobal("createImageBitmap", vi.fn().mockRejectedValue(error));
+  vi.stubGlobal("URL", { createObjectURL });
+  const wrongBox = fileTypeBox("heic");
+  wrongBox[4] = 0;
+  const minorVersion = fileTypeBox("mif1");
+  minorVersion.set(new TextEncoder().encode("heic"), 12);
+  for (const bytes of [
+    "<svg/>", wrongBox, minorVersion, fileTypeBox("heic").slice(0, 12), fileTypeBox("heic", "", 128),
+    fileTypeBox("heic", "", 17), fileTypeBox("mif1", "heic", 16), fileTypeBox("mif1", "avif"),
+    fileTypeBox("mp42", "heic"), fileTypeBox("hevc"), fileTypeBox("avif", "mif1"),
+  ]) {
+    const file = new File([bytes], "fake.heic", { type: "image/heic" });
+    await expect(drawPhoto(file, vi.fn())).rejects.toBe(error);
+  }
+  expect(createObjectURL).not.toHaveBeenCalled();
+});
 
 test("closing while a photo decodes releases it without starting the pose engine", async () => {
   const { groupPhoto } = await import("../client/groupPhoto");

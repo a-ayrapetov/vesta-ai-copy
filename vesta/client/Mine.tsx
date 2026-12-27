@@ -1,3 +1,4 @@
+import { visitorScope } from "./workspace";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { BodyProfileInput } from "../shared/bodyProfile";
 import { SIZE } from "../shared/asked";
@@ -18,6 +19,7 @@ interface Mine {
   temporary: boolean;
   chats: Chat[]; turnsOf: (id?: string) => Turn[]; addTurn: (id: string, title: string, turn: Turn) => void; dropChat: (id: string) => void;
   saved: Item[]; isSaved: (id: string) => boolean; toggleSaved: (item: Item) => void;
+  addFromShop: (item: Item) => Promise<"added" | "existing" | "different" | undefined>;
   closet: Item[]; addPiece: (photo: Blob, name: string) => Promise<string>; renamePiece: (id: string, name: string) => void; dropPiece: (id: string) => void; pieceFile: (id: string) => Blob | undefined;
   fit: BodyProfileInput | null; keepFit: (fit: BodyProfileInput) => Promise<void>;
   forget: () => Promise<void>;
@@ -56,6 +58,7 @@ async function moveIn(): Promise<boolean> {
 
 export function MineProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
+  const [cleared, setCleared] = useState(false);
   const [temporary, setTemporary] = useState(false);
   const [chats, showChats] = useState<Chat[]>([]);
   /** The chats as they are now: an answer can arrive when other chats have come and gone since it was asked. */
@@ -79,12 +82,13 @@ export function MineProvider({ children }: { children: ReactNode }) {
     }, (e) => {
       if (e instanceof store.StorageError) setProblem(e.message + " Your original items are still on the server.");
     });
+    if (visitorScope) return;
     move();
     addEventListener("online", move);
     return () => removeEventListener("online", move);
   }, []);
 
-  const keep = (work: Promise<unknown>) => {
+  const keep = <T,>(work: Promise<T>) => {
     setProblem("");
     // Asks the browser not to clear this when the phone runs low on space
     void navigator.storage?.persist?.().catch(() => {});
@@ -109,6 +113,13 @@ export function MineProvider({ children }: { children: ReactNode }) {
     dropChat: (id) => { setChats(shelf.current.filter((c) => c.id !== id)); void keep(store.drop("chats", id)); },
     saved: saved.map((s) => s.item),
     isSaved: (id) => saved.some((s) => s.item.id === id),
+    addFromShop: async (item) => {
+      const kept = await keep(store.saveShopOffer(item.id, { item, at: Date.now() }));
+      if (!kept) return;
+      setSaved(old => newest([kept.entry, ...old.filter(s => s.item.id !== item.id)]));
+      if (kept.added) return "added";
+      return kept.entry.item.url === item.url ? "existing" : "different";
+    },
     toggleSaved: (item) => {
       const has = saved.some((s) => s.item.id === item.id), entry = { item, at: Date.now() };
       setSaved((old) => (has ? old.filter((s) => s.item.id !== item.id) : [entry, ...old]));
@@ -133,11 +144,12 @@ export function MineProvider({ children }: { children: ReactNode }) {
     keepFit: async (next) => { await store.put("notes", "fit", next); setFit(next); },
     forget: async () => {
       await store.empty();
-      await store.put("notes", "moved", true);
-      await api("DELETE", "me").catch(() => {});
+      setCleared(true); // The legacy acknowledgement can take a while. Hide old chats now.
+      if (!visitorScope) await api("DELETE", "me").catch(() => {});
     },
   }), [ready, temporary, problem, chats, saved, pieces, fit]);
-  return <Context.Provider value={mine}>{children}</Context.Provider>;
+  return cleared ? <p className="page" role="status">Finishing deletion…</p>
+    : <Context.Provider value={mine}>{children}</Context.Provider>;
 }
 
 /** What a question takes along, so the server needs to keep nothing. */

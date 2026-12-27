@@ -2,6 +2,13 @@
 export interface Person { x: number; y: number; mask: Uint8Array }
 export const orderedPeople = (people: Person[]) => [...people].sort((a, b) => a.x - b.x || a.y - b.y);
 
+/** Check the actual displayed photo and tap size. The detection grid stays unchanged. */
+export function crowdedMarkers(group: { width: number; height: number; people: Pick<Person, "x" | "y">[] },
+    width: number, height: number, diameter: number) {
+  return group.people.some((a, i) => group.people.some((b, j) => j > i &&
+    Math.hypot((a.x - b.x) * width / group.width, (a.y - b.y) * height / group.height) < diameter + 4));
+}
+
 const confident = 160, uncertain = 80;
 
 export function closerView(w: number, h: number, x: number, y: number) {

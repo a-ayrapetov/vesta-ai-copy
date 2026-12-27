@@ -5,7 +5,7 @@
  */
 import type { Item, Rail } from "../shared/types";
 import type { FitContext, ProfileAudience } from "../shared/bodyProfile";
-import { FOR_KIDS, KIDS, priceBounds, withoutPrices } from "../shared/asked";
+import { FOR_KIDS, KIDS, singleSize, priceBounds, SIZE, withoutPrices } from "../shared/asked";
 import { deriveFitTags, detectFitMention, hasFitSignal, mergeFit, scoreFit } from "./fit";
 import { readNamedProduct } from "./namedProducts";
 import { searchShops, ShopError } from "./shop";
@@ -20,7 +20,7 @@ const MAX_CARDS = 8;
 const IDIOMS = /\b(get(ting)?\s+)?back to my roots\b|\b(kind|type|sort) of\b|\byou know\b|\bwhat about\b|\bhow about\b/gi;
 const FILLER = new Set(
   `wnt wan wana wanna gimme pls plz lookin iwant a an and are as at be been but by can could did do does for from get getting give gave go goes going got had has have having he her here hers hey hi him his how i i'd i'll i'm i've if in into is it it's its just know let like likes looking look looks love make maybe me mine more much my need needs new nice no not now of off ok okay on one only or our out over please really s she should show so some something sort still suggest suggestion suggestions than thank thanks that that's the their them then there these they thing things think this those to too try up us use used very want wanted wants was we well were help hello what what's when where which who why will with work would yes you your you're
-  asked ask told tell said say find search recommend recommendation ideas idea options option any anything everything all other others another different else again same exact exactly instead better
+  asked ask told tell said say find search recommend recommendation ideas idea options option choices choice any anything everything all other others another different else again same exact exactly instead better
   vibe vibes style styles styled clothes clothing clothe piece pieces item items stuff outfit outfits wear wearing garment garments apparel fashion fashionable wardrobe dressed attire gear fit fits
   men men's mens man male guy guys women women's womens woman female lady ladies girl girls boy boys masculine feminine
   today tonight tomorrow monday tuesday wednesday thursday friday saturday sunday weekend week month night evening morning day time event
@@ -75,6 +75,52 @@ export function outfitLimits(text: string): { total?: number; each?: number } {
 function itemPrices(text: string) {
   const { total, each } = outfitLimits(text);
   return each || total ? { maxPriceCents: each ?? total } : priceBounds(text, 1);
+}
+
+function refinement(ask: string) {
+  const words = withoutPrices(ask);
+  if (!/[a-z]/i.test(words) || /[^\x00-\x7f]/.test(words)) return false;
+  if (/\b(?:outfit|look|any price|no (?:price |budget )?limit|no budget|ignore|without|forget)\b/i.test(words)) return false;
+  return topicWords(words).every(word => extractColorTerms(word).length > 0);
+}
+
+// Carry a shared cap only through a continued outfit request. A new number,
+// currency, product or budget instruction replaces the old conversation.
+export function priorOutfit(message: string, earlier: string[]) {
+  const follows = (text: string) => refinement(text) &&
+    !/[0-9$]|\b(?:budget|free|under|over|between|any|no|without|less|above|below|per|each)\b/i.test(text) &&
+    (MORE.test(text) || extractColorTerms(text).length > 0 || /\b(?:cheaper|different)\b/i.test(text));
+  if (!follows(message)) return;
+  let color = extractColorTerms(message);
+  for (const ask of earlier.slice(0, 6)) {
+    if (follows(ask)) {
+      if (!color.length) color = extractColorTerms(ask);
+      continue;
+    }
+    const { total, each } = outfitLimits(ask);
+    if (!total || !/\b(?:outfit|whole look|entire look|for everything)\b/i.test(ask)) return;
+    const subject = color.length ? color.join(" ") + " " + ask.replace(/\b[a-z]+\b/gi, word => extractColorTerms(word).length ? "" : word) : ask;
+    return { total, each, subject };
+  }
+}
+
+// Follow short refinements back to one product request. A new subject or a cleared
+// budget ends the chain. Never turn a whole outfit's total into a per-piece limit.
+export function previousItemRequest(message: string, earlier: string[]) {
+  if (!refinement(message)) return;
+  let color = extractColorTerms(message);
+  let limit: string | undefined;
+  // The nearest size instruction wins, including a later "any size" or a range.
+  let sizing = SIZE.test(message) ? message : undefined;
+  for (const ask of earlier) {
+    if (!sizing && SIZE.test(ask)) sizing = ask;
+    if (!color.length) color = extractColorTerms(ask);
+    const bounds = priceBounds(ask);
+    if (!limit && (bounds.minPriceCents || bounds.maxPriceCents)) limit = ask;
+    if (refinement(ask)) continue;
+    if (!topicWords(ask).length || outfitLimits(ask).total) return;
+    return { subject: ask, color, limit, requestedSize: sizing && singleSize(sizing) };
+  }
 }
 
 interface Occasion { test: RegExp; name: string; style: string; advice: string }
@@ -181,8 +227,9 @@ function mostCommon<T extends string>(values: T[]): T | undefined {
 }
 
 export async function answerByRules(r: Pick<Request, "message" | "photo" | "past" | "fit" | "closet" | "used"> & { audience?: ProfileAudience }): Promise<{ reply: string; rails: Rail[] }> {
-  const { message, closet } = r;
+  const { closet } = r;
   const earlier = r.past.map((p: Past) => p.ask).filter(Boolean).reverse(); // newest first
+  const message = r.photo ? r.message : priorOutfit(r.message, earlier)?.subject ?? r.message;
   const shownNames = r.past.flatMap((p) => p.shown);
   const spoken = [message, ...earlier].map(detectAudience).find((a) => a !== "any");
   const audience: Audience = spoken ?? r.audience ?? "any";
@@ -258,21 +305,19 @@ export async function answerByRules(r: Pick<Request, "message" | "photo" | "past
   let named = spelled.named;
   let topic = topicWords(spelled.text);
   const rejected = REJECTS.test(message);
-  const colorsOnly = topic.every((w) => extractColorTerms(w).length > 0); // true for an empty topic too
-  if ((rejected || MORE.test(message) || colorsOnly) && colorsOnly) {
-    // "more", "men's", "in black", "under $50": keep talking about the last thing asked for
-    const last = earlier.find((t) => topicWords(t).length > 0);
-    if (last) {
-      const before = readNamedProduct(last, detectAnchorCategory(last) !== "unknown");
-      named ??= before.named;
-      const found = (w: string) => shownNames.some((name) => name.includes(w.match(MODEL)?.[1] ?? w));
-      // A model number that found nothing the first time is not searched again
-      topic = [...topic, ...topicWords(before.text).filter((w) => !topic.includes(w) && !(before.named && MODEL.test(w) && shownNames.length > 0 && !found(w)))];
-      if (s.prices.minPriceCents === undefined && s.prices.maxPriceCents === undefined) s.prices = itemPrices(last);
-    }
+  const previous = previousItemRequest(message, earlier);
+  if (previous) {
+    const before = readNamedProduct(previous.subject, detectAnchorCategory(previous.subject) !== "unknown");
+    named ??= before.named;
+    const found = (w: string) => shownNames.some((name) => name.includes(w.match(MODEL)?.[1] ?? w));
+    // Keep the most recent color, dropping a superseded one from the original query.
+    topic = [...previous.color, ...topicWords(before.text).filter((w) =>
+      !(previous.color.length && extractColorTerms(w).length) &&
+      !(before.named && MODEL.test(w) && shownNames.length > 0 && !found(w)))];
+    if (previous.limit && s.prices.minPriceCents === undefined && s.prices.maxPriceCents === undefined) s.prices = itemPrices(previous.limit);
   }
   // "boots" right after "heavy metal": the style still counts
-  if (!named && topic.length > 0 && topic.every((w) => detectAnchorCategory(w) !== "unknown" || extractColorTerms(w).length > 0) && earlier[0]) {
+  if (!named && topic.length > 0 && topic.every((w) => detectAnchorCategory(w) !== "unknown" || extractColorTerms(w).length > 0) && !previous && earlier[0]) {
     const style = readNamedProduct(earlier[0], false);
     if (!style.named && detectAnchorCategory(earlier[0]) === "unknown") topic = [...topicWords(style.text).filter((w) => !topic.includes(w)), ...topic];
   }
@@ -290,7 +335,7 @@ export async function answerByRules(r: Pick<Request, "message" | "photo" | "past
   const kind = garment === "unknown" ? named?.category : undefined;
   let rails: Rail[];
   if (kind || wanted !== "unknown") {
-    const found = await searchShops({ query: words, audience, ...s.prices, limit: 20 });
+    const found = await searchShops({ query: words, audience, ...s.prices, requestedSize: singleSize(message) ?? previous?.requestedSize, limit: 20 });
     rails = single(LABELS[kind ?? wanted], choose(found.filter((o) => !kind || [kind, "unknown"].includes(detectAnchorCategory(o.name))), s, MAX_CARDS));
   } else {
     const slots = NOUNS[audience].slice(0, 4);

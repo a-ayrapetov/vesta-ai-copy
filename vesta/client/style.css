@@ -116,6 +116,11 @@ main { min-width: 0; padding-bottom: calc(var(--tabs) + env(safe-area-inset-bott
 .welcome, .turn, .result, .idea { grid-template-columns: minmax(0, 1fr); }
 .welcome { display: grid; gap: 2.2rem; padding: 1.2rem 0 2rem; }
 .welcome-top { display: grid; gap: 1rem; justify-items: start; padding: 0 var(--gutter); }
+/* Leave room below a focused link for a multiline draft, search button and tabs. */
+.welcome-top a { scroll-margin-block-end: calc(var(--tabs) + 15rem + env(safe-area-inset-bottom)); }
+.apple-guide { min-width: 0; overflow-wrap: anywhere; }
+.apple-guide summary { min-height: 44px; padding: .7rem 0; cursor: pointer; font-weight: 600; scroll-margin-block-end: calc(var(--tabs) + 15rem + env(safe-area-inset-bottom)); }
+.apple-guide p + p { margin-top: .7rem; }
 .welcome h1 { max-width: 10.5ch; }
 @media (min-width: 60rem) { .welcome { padding-top: 2.4rem; } .welcome h1 { max-width: 16ch; } }
 .welcome .lead { max-width: 40ch; }
@@ -207,10 +212,11 @@ main { min-width: 0; padding-bottom: calc(var(--tabs) + env(safe-area-inset-bott
 .sheet-close { position: absolute; top: .6rem; right: .6rem; z-index: 2; background: var(--white); box-shadow: 0 0 0 2px var(--ink); }
 .gallery { display: flex; overflow-x: auto; scroll-snap-type: x mandatory; gap: .5rem; }
 .gallery img { flex: none; width: 100%; height: min(52dvh, 30rem); object-fit: contain; scroll-snap-align: center; }
-.sheet-text { display: grid; gap: .9rem; align-content: start; min-width: 0; }
+.sheet-text { display: grid; overflow-wrap: anywhere; gap: .9rem; align-content: start; min-width: 0; }
 .sheet-price .price { font-size: 1.7rem; margin-right: .3rem; vertical-align: middle; }
 .fit-note { padding-left: .8rem; border-left: 5px solid var(--tape); }
 .actions { display: flex; flex-wrap: wrap; gap: .6rem; }
+.sheet-text .actions > * { min-width: 0; max-width: 100%; white-space: normal; }
 .actions .main { flex: 1 1 100%; }
 .about { color: var(--quiet); font-size: 1rem; }
 .similar ul { display: grid; grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr)); gap: 1.1rem; margin-top: .8rem; }
@@ -223,6 +229,14 @@ main { min-width: 0; padding-bottom: calc(var(--tabs) + env(safe-area-inset-bott
   .narrow .sheet-in, .sheet-in:has(.tryon) { grid-template-columns: minmax(0, 1fr); }
   .similar { grid-column: 1 / -1; }
 }
+.fitting-items { display: grid; gap: .7rem; width: 100%; }
+.fitting-items li { display: grid; grid-template-columns: 4.5rem minmax(0, 1fr); align-items: center; gap: 1rem; background: var(--chalk); padding: .65rem; overflow-wrap: anywhere; }
+.fitting-items img { width: 100%; height: 5.7rem; object-fit: contain; }
+.fitting-items span { display: block; color: var(--quiet); font-size: 1rem; }
+.fitting-items .seller-link { width: fit-content; max-width: 100%; font-weight: 600; }
+.seller-link { display: flex; min-height: 44px; align-items: center; color: var(--pink); text-underline-offset: .22em; overflow-wrap: anywhere; }
+.tryon .actions { width: 100%; }
+.tryon .actions .button { flex: 1 1 auto; }
 .tryon { display: grid; grid-template-columns: minmax(0, 1fr); gap: .9rem; justify-items: start; }
 .worn, .dressing img { justify-self: center; max-height: 62dvh; border-radius: 2px; }
 .dressing { position: relative; justify-self: center; overflow: hidden; }
@@ -233,10 +247,6 @@ main { min-width: 0; padding-bottom: calc(var(--tabs) + env(safe-area-inset-bott
   .dressing::after { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent, var(--tape), transparent) 0 0 / 100% 22% no-repeat; opacity: .75; animation: dress 2.2s ease-in-out infinite alternate; }
   @keyframes dress { from { background-position: 0 -10%; } to { background-position: 0 110%; } }
 }
-.laid-out { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; width: 100%; }
-.laid-out li { position: relative; background: var(--chalk); border-radius: 2px; }
-.laid-out img { width: 100%; aspect-ratio: 3 / 4; object-fit: contain; mix-blend-mode: multiply; }
-.laid-out .price { position: absolute; left: -.3rem; bottom: .6rem; }
 
 /* Where is the photo? */
 .ways .button { justify-content: flex-start; min-height: 3.6rem; font-size: 1.1rem; }

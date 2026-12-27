@@ -81,6 +81,8 @@ def exercise(browser, case="group"):
             reply = dict(step="done", ask=writes[-1][1]["message"], reply="Two pieces", rails=RAILS, you=True)
             return route.fulfill(content_type="application/x-ndjson", body=json.dumps(reply)+"\n")
         if path == "/api/tryon":
+            if case == "replacement":
+                return route.abort()
             return route.fulfill(path=DIST / "shop/campaign.webp")
         if path.startswith("/api/"):
             return route.fulfill(content_type="application/json", body="null" if path == "/api/fit" else "[]")
@@ -116,6 +118,213 @@ def exercise(browser, case="group"):
         page.locator(".welcome").wait_for()
         duo = fixture(page)
         assert not models
+        if case == "crowded":
+            # Keep the same two cutouts. Change display size and text zoom, then restore both.
+            select(".welcome", duo)
+            frame = page.locator(".person-frame")
+            row = page.locator(".person-row")
+            def resize(width, parent):
+                frame.evaluate("(el, width) => el.style.width = width", width)
+                expect(page.locator(parent + " button")).to_have_count(2)
+            first, second = button("Person 1"), button("Person 2")
+            first.focus()
+            page.keyboard.press("Tab")
+            expect(second).to_be_focused()
+            resize("84px", ".person-row")
+            expect(second).to_be_focused()
+            resize("", ".person-frame")
+            expect(second).to_be_focused()
+            button("Cancel selection").focus()
+            resize("84px", ".person-row")
+            expect(button("Cancel selection")).to_be_focused()
+            row.scroll_into_view_if_needed()
+            gap = row.evaluate("""el => {
+                const [a,b] = [...el.children].map(e => e.getBoundingClientRect());
+                const x = Math.round((a.right+b.left)/2), y = Math.round(a.top + a.height/2);
+                return document.elementFromPoint(x,y) === el ? [x,y] : null;
+            }""")
+            assert gap
+            page.touchscreen.tap(*gap)
+            page.wait_for_timeout(500)
+            assert not page.locator(".person-preview").count(), "a gap tap chose a person"
+            assert not writes and not external and not problems
+            def shrink():
+                page.locator(".person-frame").evaluate("""el => {
+                  el.style.width = '64px';
+                  document.documentElement.style.fontSize = '150%';
+                }""")
+                assert frame.bounding_box()["width"] == 64
+                expect(row.locator("button")).to_have_count(2)
+            shrink()
+            def centered():
+                return page.evaluate("""() => [1,2].map(i => {
+                  const b = document.querySelector('.people [aria-label="Person '+i+'"]');
+                  const r = b.getBoundingClientRect();
+                  return document.elementFromPoint(r.x+r.width/2, r.y+r.height/2) === b;
+                })""")
+            assert centered() == [True, True], "one person covers another"
+            shot("crowded")
+            for who, color, key in [(2, "red", "Enter"), (1, "blue", ""), (2, "red", "")]:
+                if key:
+                    first.focus()
+                    page.keyboard.press("Tab")
+                    expect(second).to_be_focused()
+                    page.keyboard.press(key)
+                else:
+                    button(f"Person {who}").tap()
+                preview = page.locator(".person-preview")
+                preview.evaluate("img => img.decode()")
+                data = preview.evaluate("""async img => {
+                    const reader = new FileReader();
+                    const blob = await (await fetch(img.src)).blob();
+                    return new Promise(resolve => { reader.onload = () => resolve(reader.result); reader.readAsDataURL(blob) });
+                }""")
+                check_pixels(data, color)
+                assert not writes and not external and not problems
+                button("Choose someone else").tap()
+                if key or who == 1:
+                    shrink()
+            page.locator(".person-frame").evaluate("""el => {
+              el.style.removeProperty('width');
+              document.documentElement.style.removeProperty('font-size');
+            }""")
+            expect(page.locator(".person-frame button")).to_have_count(2)
+            assert centered() == [True, True]
+            shot("spread")
+            button("Cancel selection").tap()
+            expect(page.locator(".people")).to_have_count(0)
+            assert not writes and not external and not problems
+            print(name, "PASS row gap, focus, keyboard, both touch choices, resize and cancellation", flush=True)
+            return
+        if case == "phone_decode":
+            # A phone's Files picker can supply a valid image without image metadata.
+            page.locator(".composer textarea").fill("boots")
+            button("Send").tap()
+            button("See this look on me").tap()
+            page.evaluate("""() => {
+              const open = window.createImageBitmap;
+              window.rejectedFiles=0;
+              window.createImageBitmap=function(file,...opts) {
+                if (file instanceof File) {
+                  window.rejectedFiles++;
+                  return Promise.reject(new Error('Phone bitmap decode failed'));
+                }
+                return open.call(window,file,...opts);
+              };
+            }""")
+            solo = page.locator(".tryon input[type=file]").first
+            solo.set_input_files({**fixture(page,1), "name":"picked.bin", "mimeType":"application/octet-stream"})
+            button("Use my solo photo").wait_for()
+            assert page.evaluate("window.rejectedFiles") >= 1
+            assert len(writes)==1
+            button("Cancel photo").tap()
+            solo.set_input_files(dict(name="picked.bin",mimeType="application/octet-stream",buffer=b"<svg/>"))
+            page.locator(".tryon [role=alert]").wait_for()
+            assert not page.locator(".people").count()
+            assert not external and not problems and len(writes)==1
+            img_bytes = BytesIO()
+            Image.new("RGB", (36, 36), "grey").save(img_bytes, "PNG")
+            page.locator(".tryon .pick-person input").first.set_input_files(
+                dict(name="picked.bin", mimeType="application/octet-stream", buffer=img_bytes.getvalue()))
+            expect(page.locator(".people [role=alert]")).to_contain_text("larger copy")
+            assert not page.locator(".people .person-preview,.people .main").count()
+            shot("small-photo")
+            button("Back to photos").tap()
+            assert not problems and not external and len(writes)==1
+            print(name, "PASS bitmap rejection, file picker, cancel and fake photo without uploads", flush=True)
+            return
+        if case == "late_picture":
+            # A sleeping tab can miss every live notification. Hold the fixture response
+            # until deletion is committed, and verify even a temporary download is absent.
+            page.locator(".composer textarea").fill("boots")
+            button("Send").tap()
+            button("See this look on me").tap()
+            page.evaluate("""() => {
+              const send = window.fetch;
+              window.fetch = async (url, options) => {
+                const res = await send(url, options);
+                if (url !== "/api/tryon") return res;
+                return new Promise(resolve => {
+                  window.complete = () => resolve(res);
+                  document.documentElement.dataset.fittingReady = "yes";
+                });
+              };
+              const make = URL.createObjectURL;
+              URL.createObjectURL = value => {
+                if (window.cleared) window.staleURL = true;
+                return make.call(URL, value);
+              };
+            }""")
+            page.locator(".tryon input[type=file]").first.set_input_files(fixture(page, 1))
+            button("Use my solo photo").tap()
+            page.locator("html[data-fitting-ready=yes]").wait_for()
+            page.evaluate("""async () => {
+              const db = await new Promise(ok => {
+                const open = indexedDB.open("vesta");
+                open.onsuccess = () => ok(open.result);
+              });
+              const tx = db.transaction([...db.objectStoreNames], "readwrite");
+              for (const name of db.objectStoreNames) tx.objectStore(name).clear();
+              tx.objectStore("notes").put(true, "moved");
+              tx.objectStore("notes").put("cleared", "vesta-reset");
+              await new Promise((ok, no) => { tx.oncomplete = ok; tx.onabort = no; });
+              db.close();
+              window.cleared = true;
+              window.complete();
+            }""")
+            page.locator(".welcome").wait_for()
+            expect(page.locator(".tryon img.worn, .tryon a[download]")).to_have_count(0)
+            assert [path for path, _ in writes] == ["/api/chat", "/api/tryon"] and not problems and not external
+            print(name, "PASS completed photo discarded after workspace deletion", flush=True)
+            return
+        if case == "replacement":
+            page.locator(".composer textarea").fill("boots")
+            button("Send").tap()
+            button("See this look on me").tap()
+            solo = page.locator(".tryon input[type=file]").first
+            broken = dict(name="broken.jpg", mimeType="image/jpeg", buffer=b"not an image")
+            for n, group in enumerate((False, True), 1):
+                solo.set_input_files(fixture(page, 1))
+                button("Use my solo photo").tap()
+                retry = button("Try again")
+                retry.wait_for()
+                assert [path for path, _ in writes] == ["/api/chat"] + ["/api/tryon"] * n
+                if group:
+                    page.locator(".tryon .pick-person input").first.set_input_files(broken)
+                    page.locator(".people [role=alert]").wait_for()
+                    button("Back to photos").tap()
+                else:
+                    solo.set_input_files(broken)
+                    expect(page.locator(".tryon [role=alert]")).to_contain_text("JPEG or PNG")
+                    shot("replacement")
+                assert not retry.count(), "retry still points to the previous photo"
+                assert not page.locator(".tryon .keep").count(), "save still points to the previous photo"
+                assert len(writes) == 1 + n and not saved_photo() and not problems and not external
+            # Let the old request fail after the replacement has already failed to open.
+            page.evaluate("""() => {
+              const send = window.fetch;
+              window.fetch = (path, options) => {
+                if (path !== "/api/tryon") return send(path, options);
+                window.fetch = send;
+                return new Promise((_, reject) => {
+                  window.failLater = () => { reject(new TypeError("Offline")); return options.signal.aborted; };
+                  document.documentElement.dataset.pending = "yes";
+                });
+              };
+            }""")
+            button("Review last photo").tap()
+            button("Use my solo photo").tap()
+            page.locator("html[data-pending=yes]").wait_for()
+            solo.set_input_files(broken)
+            expect(page.locator(".tryon [role=alert]")).to_contain_text("JPEG or PNG")
+            assert page.evaluate("() => window.failLater()"), "the old request was not cancelled"
+            button("Review last photo").tap()
+            button("Cancel photo").tap()
+            expect(page.locator(".tryon [role=alert]")).to_contain_text("JPEG or PNG")
+            assert not retry.count() and not page.locator(".tryon .keep").count()
+            assert len(writes) == 3 and not saved_photo() and not problems and not external
+            print(name, "PASS failed replacements and late replies cannot retry or save the old photo", flush=True)
+            return
         if case == "legacy":
             # The previous app marked offline photos unsent without reviewing any of them.
             original = "data:image/png;base64," + b64encode(duo["buffer"]).decode()
@@ -262,11 +471,13 @@ def exercise(browser, case="group"):
                 return
             button("Review last photo").tap()
             button("Use my solo photo").wait_for()
+            assert not page.locator(".people .coverage input").is_checked()
             shot("solo")
             assert len(writes) == 1
             if case == "drop":
                 button("Use my solo photo").tap()
                 page.locator(".worn").wait_for()
+                assert writes[-1][1]["allowBasics"] is False
                 keep = page.locator(".tryon .keep input")
                 expect(keep).to_be_checked()
                 before = saved_photo()
@@ -361,6 +572,11 @@ def exercise(browser, case="group"):
         button("Choose someone else").tap()
         button("Person 2").tap()
         page.locator(".person-preview").wait_for()
+        privacy = page.locator(".people .photo-notice a")
+        assert privacy.get_attribute("href") == "/privacy"
+        assert privacy.get_attribute("target") == "_blank"
+        assert "noreferrer" in privacy.get_attribute("rel")
+        assert not writes
         shot("preview")
         areas = page.evaluate("() => window.readAreas")
         assert len(areas) == 2 and all(0 < size < 800*400 for size in areas), areas
@@ -384,12 +600,22 @@ def exercise(browser, case="group"):
         select(".tryon", duo)
         button("Person 1").tap()
         page.locator(".person-preview").wait_for()
+        basics = page.locator(".people .coverage input")
+        assert not basics.is_checked()
+        basics.tap()
+        assert basics.is_checked()
         shot("tryon")
         assert len(writes) == 1
         button("Try it on me").tap()
         page.locator(".worn").wait_for()
         assert [w[0] for w in writes] == ["/api/chat", "/api/tryon"]
+        assert writes[1][1]["allowBasics"] is True
         left = check_pixels(writes[1][1]["photo"], "blue")
+        page.locator(".tryon input[type=file]").first.set_input_files(fixture(page, 1))
+        button("Use my solo photo").wait_for()
+        assert not page.locator(".people .coverage input").is_checked()
+        assert len(writes) == 2
+        button("Cancel selection").tap()
         print(name, "reference and fitting OK, selected dimensions", right, left, flush=True)
 
         page.goto(ORIGIN + "/fit")
@@ -443,7 +669,7 @@ if __name__ == "__main__":
         for engine in (api.chromium, api.webkit):
             browser = engine.launch()
             try:
-                for case in ("group", "ordinary", "saved", "drop", "stale", "garment", "garment_empty", "interrupted", "legacy", "approved"):
+                for case in ("group", "crowded", "phone_decode", "ordinary", "saved", "drop", "stale", "replacement", "late_picture", "garment", "garment_empty", "interrupted", "legacy", "approved"):
                     exercise(browser, case)
             finally:
                 browser.close()

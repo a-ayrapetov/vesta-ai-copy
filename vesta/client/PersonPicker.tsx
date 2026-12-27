@@ -1,15 +1,16 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { pickerProblem } from "./photoCanvas";
 import type { GroupPhoto } from "./groupPhoto";
 import { Icon } from "./icons";
 import { PhotoButton } from "./PhotoButton";
-import { personAt } from "./subjects";
+import { crowdedMarkers, personAt } from "./subjects";
 import "./people.css";
 
 type Mode = "ask" | "tryon" | "fit";
 type Props = {
   mode: Mode;
-  onPick: (file: File, intent: "look" | "me") => void;
+  onPick: (file: File, intent: "look" | "me", allowBasics: boolean) => void;
   disabled?: boolean;
   compact?: boolean;
 };
@@ -25,10 +26,18 @@ export function PersonButton({ disabled, compact, onStart, ...props }: Props & {
   </>;
 }
 
+// On phones a tap in the gap can turn into a click on the nearest number.
+export function guardMarkerGap(event: React.TouchEvent) {
+  if (!event.cancelable || event.touches.length || event.changedTouches.length !== 1) return;
+  const { clientX, clientY } = event.changedTouches[0];
+  if (document.elementFromPoint(clientX, clientY) === event.currentTarget) event.preventDefault();
+}
+
 const unclear = "I couldn't separate that person clearly. Try someone else or choose a clearer photo.";
 export function PersonPicker({ mode, file, onPick, close, onSolo }: Props & {
-  file: File; close: () => void; onSolo?: (intent?: "look" | "me") => void;
+  file: File; close: () => void; onSolo?: (intent?: "look" | "me", allowBasics?: boolean) => void;
 }) {
+  const [allowBasics, setAllowBasics] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const [group, setGroup] = useState<GroupPhoto>();
   const [preview, setPreview] = useState<File>();
@@ -41,6 +50,29 @@ export function PersonPicker({ mode, file, onPick, close, onSolo }: Props & {
   const solo = onSolo && group && group.people.length <= 1 && !picking;
   const frame = useRef<HTMLDivElement>(null);
   const number = useRef(0);
+  const [crowded, setCrowded] = useState(false);
+  const firstMarker = useRef<HTMLButtonElement>(null);
+  const restoreMarker = useRef(-1);
+
+  useLayoutEffect(() => {
+    const photo = frame.current, target = firstMarker.current;
+    const restore = restoreMarker.current;
+    restoreMarker.current = -1;
+    if (!group || !photo || !target) return;
+    // Moving the numbers between the photo and row replaces their DOM nodes.
+    const buttons = Array.from(target.parentElement!.querySelectorAll("button"));
+    if (restore >= 0 && document.activeElement === document.body) buttons[restore]?.focus();
+    const measure = () => {
+      const next = crowdedMarkers(group, photo.clientWidth, photo.clientHeight, target.offsetWidth);
+      if (next !== crowded) restoreMarker.current = buttons.findIndex(button => button === document.activeElement);
+      setCrowded(next);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(photo);
+    observer.observe(target);
+    return () => observer.disconnect();
+  }, [group, preview, solo, crowded]);
 
   useEffect(() => {
     const sheet = dialog.current!;
@@ -49,8 +81,8 @@ export function PersonPicker({ mode, file, onPick, close, onSolo }: Props & {
     const { signal } = job;
     void import("./groupPhoto").then(m => m.groupPhoto(file, signal)).then(data => {
       if (!signal.aborted) setGroup(data);
-    }).catch(() => {
-      if (!signal.aborted) setProblem("I couldn't read this photo on this device. Try a clear JPEG or PNG, or describe the outfit.");
+    }).catch(error => {
+      if (!signal.aborted) setProblem(pickerProblem(error));
     }).finally(() => { if (!signal.aborted) setReading(false); });
     return () => { job.abort(); number.current++; sheet.close(); };
   }, [file]);
@@ -89,8 +121,22 @@ export function PersonPicker({ mode, file, onPick, close, onSolo }: Props & {
   function accept(intent: "look" | "me") {
     if (!preview || !visible) return;
     close();
-    onPick(preview, intent);
+    onPick(preview, intent, allowBasics);
   }
+  const photoNotice = mode === "fit" ? "The photo stays on this device for measurement."
+    : solo ? (mode === "ask" ? "Either send option sends the whole photo to Vesta now." :
+      "“Use my solo photo” sends this whole photo to Vesta now for try-on.")
+    : mode === "ask" ? "Only this preview goes to Vesta when you tap Send in chat."
+    : "“Try it on me” sends only this preview to Vesta now. The group stays here.";
+  const reviewOptions = mode === "tryon" && <label className="keep coverage">
+    <input type="checkbox" checked={allowBasics} onChange={e => setAllowBasics(e.target.checked)} />
+    <span>Allow a white T-shirt or blue jeans if needed for coverage. Leave off to skip previews that need them.</span>
+  </label>;
+  const privacyLink = mode !== "fit" && <a tabIndex={0} href="/privacy" target="_blank" rel="noopener noreferrer">Photos and privacy (new tab)</a>;
+  const markers = !solo && group?.people.map(({ x, y }, i) => <button key={i} ref={i === 0 ? firstMarker : undefined}
+    type="button" aria-label={"Person " + (i + 1)}
+    style={crowded ? undefined : { left: 100 * x / group.width + "%", top: 100 * y / group.height + "%" }}
+    disabled={reading} onClick={e => { e.stopPropagation(); void pick(i); }}>{i + 1}</button>);
   return createPortal(<dialog className="sheet narrow people" ref={dialog} aria-labelledby="pick-name" onClose={close}
     onCancel={e => { e.preventDefault(); close(); }}>
     <div className="sheet-in">
@@ -103,14 +149,17 @@ export function PersonPicker({ mode, file, onPick, close, onSolo }: Props & {
           }} />}
         <p>{mode === "ask" ? "Only one person in view? Find their outfit or use this as your own photo." :
           "Continue only if this shows just you."}</p>
-        {mode === "ask" && <button type="button" className="button main" disabled={!visible} onClick={() => accept("look")}>Find this look</button>}
-        <button type="button" className={mode === "ask" ? "button" : "button main"} disabled={!visible} onClick={() => accept("me")}>
+        <p className="photo-notice" id="photo-notice">{photoNotice} {privacyLink}</p>
+        {reviewOptions}
+        {mode === "ask" && <button type="button" aria-describedby="photo-notice" className="button main" disabled={!visible} onClick={() => accept("look")}>Find this look</button>}
+        <button type="button" aria-describedby="photo-notice" className={mode === "ask" ? "button" : "button main"} disabled={!visible} onClick={() => accept("me")}>
           {mode === "ask" ? "This is me" : mode === "fit" ? "Measure me" : "Try it on me"}
         </button>
         <button type="button" className="link" onClick={() => { setPicture(""); setPreview(undefined); }}>Choose someone else</button>
       </> : <>
         {group && <>
           <p>{solo ? "Check the whole photo. If anyone else is in it, pick one person first." :
+            crowded ? "People are close together. Tap an outfit or check the numbers below from left to right." :
             group.people.length ? "Tap a number or the outfit you want." : "Tap the person’s outfit for a closer look."}</p>
           <div className="person-frame" style={{ aspectRatio: group.source.width / group.source.height,
             width: "min(100%, " + (44 * group.source.width / group.source.height) + "dvh)" }}
@@ -121,17 +170,18 @@ export function PersonPicker({ mode, file, onPick, close, onSolo }: Props & {
               void pick(personAt(group.people, group.width, x * group.width, y * group.height), { x, y });
             }}>
             <div ref={frame} style={{ height: "100%" }} />
-            {!solo && group.people.map(({ x, y }, i) => <button key={i} type="button" aria-label={"Person " + (i + 1)}
-              style={{ left: 100 * x / group.width + "%", top: 100 * y / group.height + "%" }}
-              disabled={reading} onClick={e => { e.stopPropagation(); void pick(i); }}>{i + 1}</button>)}
+            {!crowded && markers}
           </div>
+          {crowded && <div className="person-row" onTouchEnd={guardMarkerGap}>{markers}</div>}
           {solo && !reading && <>
-            <button type="button" className="button main" onClick={() => onSolo("me")}>
+            <p className="photo-notice" id="photo-notice">{photoNotice} {privacyLink}</p>
+            {reviewOptions}
+            <button type="button" aria-describedby="photo-notice" className="button main" onClick={() => onSolo("me", allowBasics)}>
               {mode === "ask" ? "Send my photo" : "Use my solo photo"}
             </button>
             {mode === "ask" && (group.people.length
-              ? <button type="button" className="button" onClick={() => onSolo("look")}>Find this look</button>
-              : <button type="button" className="button" onClick={() => onSolo()}>Send clothing only</button>)}
+              ? <button type="button" className="button" aria-describedby="photo-notice" onClick={() => onSolo("look")}>Find this look</button>
+              : <button type="button" className="button" aria-describedby="photo-notice" onClick={() => onSolo()}>Send clothing only</button>)}
             <button type="button" className="button" onClick={() => setPicking(true)}>Pick a person instead</button>
             <button type="button" className="link" onClick={close}>Cancel photo</button>
           </>}
@@ -140,8 +190,7 @@ export function PersonPicker({ mode, file, onPick, close, onSolo }: Props & {
         {problem && <p role="alert" className="problem">{problem}</p>}
         {problem && <button type="button" className="button" onClick={close}>Back to photos</button>}
       </>}
-      <p className="quiet small-print">{solo ? "Continuing sends the whole photo to Vesta." : mode === "fit" ? "Measurements happen on this device." :
-        "The group stays on this device. " + (mode === "ask" ? "Only the preview goes to Vesta when you tap Send." : "Only the preview goes to Vesta for try-on.")}</p>
+      {!preview && !solo && !problem && <p className="quiet small-print">Choose on this device. Use the close button to cancel.</p>}
     </div>
   </dialog>, document.body);
 }

@@ -23,6 +23,8 @@ export interface ShopQuery {
   maxPriceCents?: number;
   /** Only the shop screen filters sizes after the search. */
   sizeOffers?: boolean;
+  /** One explicitly requested label. Never guess a conversion between sizing systems. */
+  requestedSize?: string;
   /** More than ten reads a second page. */
   limit?: number;
 }
@@ -44,18 +46,19 @@ function httpsUrl(value: unknown): string | null {
   }
 }
 
-type SizeOffer = Pick<Item, "url" | "priceCents" | "store" | "image"> & { size: string };
-export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "minPriceCents" | "maxPriceCents" | "sizeOffers"> = {}): (Item & { sizeOffers?: SizeOffer[] }) | null {
+type SizeOffer = Pick<Item, "url" | "store" | "image"> & { size: string; priceCents: number };
+export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "minPriceCents" | "maxPriceCents" | "sizeOffers" | "requestedSize"> = {}): (Item & { sizeOffers?: SizeOffer[] }) | null {
   if (!Array.isArray(product?.variants)) return null;
   const size = (options: any) => Array.isArray(options) ? options.find(o => /size/i.test(o?.name ?? "")) : undefined;
   const sizes = size(product.options)?.values;
+  const sizeKey = (label: string) => bounds.sizeOffers ? label.toLowerCase() : label;
   // Search often sends only the featured variant. Keep unreported sizes unless explicitly ruled out.
   const labels = new Set<string>(), blocked = new Set<string>();
   for (const option of Array.isArray(sizes) ? sizes : []) {
     const label = plain(option?.label);
     if (!label) continue;
     labels.add(label);
-    if (option.exists === false || option.available === false) blocked.add(label);
+    if (option.exists === false || option.available === false) blocked.add(sizeKey(label));
   }
   const offers = new Map<string, boolean>();
   const bySize = new Map<string, SizeOffer>();
@@ -64,26 +67,43 @@ export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "
     .map((m: any) => httpsUrl(m?.url))
     .filter((u): u is string => Boolean(u));
   const gallery = pictures(product.media);
-  let variant;
+  let variant, selected;
+  const wanted = bounds.requestedSize;
   for (const v of product.variants) {
     const label = plain(size(v?.options)?.label);
+    const key = sizeKey(label);
     const amount = v?.price?.amount;
     const eligible = v?.availability?.available !== false && v?.price?.currency === currency &&
       Number.isInteger(amount) && amount > 0 && amount >= (bounds.minPriceCents ?? 0) && amount <= (bounds.maxPriceCents ?? Infinity) &&
-      !blocked.has(label) && !!httpsUrl(v.url);
+      !blocked.has(key) && !!httpsUrl(v.url);
     if (label) {
       labels.add(label);
       offers.set(label, eligible || offers.get(label) === true);
     }
     if (!eligible) continue;
     variant ??= v;
+    if (wanted && label.toLowerCase() === wanted && (!selected || selected.price.amount > amount) &&
+        (gallery.length || pictures(v.media).length) && !isFake(String(product.title), amount)) {
+      selected = v;
+    }
     // Product option labels alone do not tell us a size's price, image or buy link.
-    if (bounds.sizeOffers && label && label.length <= 60 && bySize.size < 20 && !bySize.has(label)) {
+    if (bounds.sizeOffers && label && label.length <= 60) {
+      // A later seller can meet the shopper's ceiling even when the featured offer cannot.
+      const previous = bySize.get(key);
+      // Keep a place for the requested offer even when a long size run lists it last.
+      const limit = wanted && !selected ? 19 : 20;
+      if (previous ? previous.priceCents <= amount : bySize.size >= limit) continue;
       const image = pictures(v.media)[0] ?? gallery[0];
-      if (image && !isFake(String(product.title), amount)) bySize.set(label, {
+      if (image && !isFake(String(product.title), amount)) bySize.set(key, {
         size: label, url: httpsUrl(v.url)!, priceCents: amount, store: plain(v.seller?.name), image,
       });
     }
+  }
+  // The storefront needs a priced offer. In styling, a listed size without a
+  // variant is still useful evidence, as long as it was not explicitly ruled out.
+  if (wanted) {
+    const unpriced = [...labels].some(label => label.toLowerCase() === wanted && !blocked.has(sizeKey(label)) && !offers.has(label));
+    if (bounds.sizeOffers || (labels.size && !unpriced)) variant = selected;
   }
   if (!variant) return null;
   const images = [...pictures(variant.media), ...gallery];
@@ -103,8 +123,8 @@ export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "
     priceCents: price.amount,
     currency: price.currency,
     ...(bounds.sizeOffers
-      ? { sizes: [...bySize.keys()], sizeOffers: [...bySize.values()] }
-      : { sizes: [...labels].filter(label => !blocked.has(label) && offers.get(label) !== false).slice(0, 20) }),
+      ? { sizes: [...bySize.values()].map(o => o.size), sizeOffers: [...bySize.values()] }
+      : { sizes: [...labels].filter(label => !blocked.has(sizeKey(label)) && offers.get(label) !== false).slice(0, 20) }),
     ...(rating?.count > 0 ? { rating: { value: Math.round(rating.value * 10) / 10, count: rating.count } } : {}),
     about: plain(product.description?.plain).slice(0, 400),
   };

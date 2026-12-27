@@ -1,3 +1,4 @@
+import { Transfer } from "./Transfer";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { BODY_SHAPES, bodyProfileInputSchema, SHAPE_LABELS, type BodyProfileInput, type BodyShape, type FitPreference, type ProfileAudience } from "../shared/bodyProfile";
 import { PhotoMeasureError } from "../shared/photoMeasure";
@@ -125,8 +126,7 @@ export function Fit() {
     if (!confirm("Delete your fit, closet, saved items and chats from this phone? This can't be undone.")) return;
     try {
       await mine.forget();
-      sessionStorage.clear();
-      location.assign("/");
+      location.replace("/");
     } catch (e) {
       setProblem((e as Error).message);
     }
@@ -174,6 +174,7 @@ export function Fit() {
         </section>
       )}
       {!mine.temporary && <p className="quiet small-print">Your numbers, chats, closet and saved things are kept on this phone and nowhere else. If you clear Chrome's or Safari's data for Vesta, they are gone.</p>}
+      <Transfer />
       <p className="forget"><button className="link" onClick={forget}>Delete everything Vesta knows about me</button></p>
     </div>
   );

@@ -83,7 +83,15 @@ The direct search button calls `POST /api/search` and forwards a text query to [
 
 The daily limit applies only to this application's AI calls with the current price table. At five dollars a day for thirty days it permits up to 150 dollars of estimated AI use before shared allowances. A UTC reset can fall inside a rolling hour. [Cloudflare account spending limits](https://developers.cloudflare.com/billing/manage/spend-management/) for Workers cover requests and CPU across the account. Do not enable an account-wide cutoff for this one app.
 
-The running Worker uses a binding for Workers AI. The public shop sends only search text to the store catalog. It needs no shopper account or Vesta AI call. The private app and shopping MCP use the existing credential. Production catalog registration, automated deployment and payments are separate decisions. Public Worker traffic still counts toward hosting usage.
+The public storefront sends its text query to the catalog. It needs no account or Vesta AI call. Hosting traffic still counts. Member access and the shopping MCP use the existing credential. The optional visitor workspace has its own route checks.
+
+### Visitor access to the stylist and fitting room
+
+Visitor mode defaults to closed. The Worker checks `VISITOR_MODE` for the exact value `on` and requires the existing site credential, session signing secret and rate limiter. Verify the intended setting separately from the source tree. The update script keeps existing Worker variables. Check `GET /api/visitor` on the intended build in a clean browser. A value of `enabled: true` indicates that the shop can request a visitor workspace. Opening the homepage alone issues no workspace.
+
+In a local HTTPS test with cookies allowed, choose **Try it on** from an offer. Check the exact item, logged-out access to the privacy notice, and a second browser with empty Saved. Repeat with rejected cookies. The shopper should keep the same offer and see a retry message. Sign in as a member in a disposable test profile and verify the visitor's records stay separate. An ordinary visitor must never be able to open the member wardrobe or MCP.
+
+The counters in `worker/data.ts` enforce two limits at once. A visitor workspace can start six eligible requests a day, and a shared network can start twelve. With the AI binding present, chat, try-on and Closet naming use this allowance, including attempts that later fail. A separate spending check reserves at most $0.50 per workspace and $1.00 per network per UTC day within the existing site budget. Identifiers rotate daily. Plain Shop searches remain available when the visitor allowance runs out. Keep the fallback, picture limit and site ceiling in force.
 
 ## 3. GitHub
 

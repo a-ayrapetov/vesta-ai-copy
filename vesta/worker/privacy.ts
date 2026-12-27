@@ -1,0 +1,40 @@
+/** Public even before a shopper starts a session. No app shell or account lookup. */
+const notice = `<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Photos and privacy | Vesta</title>
+  <link rel="stylesheet" href="/shop/store.css">
+</head>
+<body>
+  <header><a class="wordmark" href="/shop" tabindex="0">Vesta</a><a href="/shop" tabindex="0">Back to Shop</a></header>
+  <main class="privacy">
+    <h1>Photos and privacy</h1>
+    <p>Shop without a photo. A text search sends your words to Shop by Shopify, so leave out personal details. Stores serve product images and handle purchases on their own sites.</p>
+    <h2>Before you send a photo</h2>
+    <p>Choose a photo you have permission to use. For a group, pick one person on your device and check the preview. Cancel if anyone else is visible.</p>
+    <p>When you send a photo in chat or confirm a try-on, Vesta uses Cloudflare AI to process the image. The store doesn't get your photo. Vesta may send a clothing description to Shop to find matches.</p>
+    <p>For fit measurements, the photo stays on this device. For Closet, Vesta sends the clothing photo for AI naming and keeps your copy here.</p>
+    <h2>What stays on this device</h2>
+    <p>Anyone using this browser may see your chats, Saved items, Closet and fit details. A queued message may send when you reconnect. Your stylist may use relevant details from this browser, including fit preferences, to answer you.</p>
+    <p>In My fit, choose <strong>Delete everything Vesta knows about me</strong> to clear the current workspace. Delete any downloads separately. A Saved backup can include measurements if you choose. Anyone with the file can read it.</p>
+    <h2>What Vesta records</h2>
+    <p>Vesta uses cookies for access. It tracks usage and AI costs to limit requests from a browser or network. Vesta does not keep a server photo library for these previews.</p>
+    <a href="/shop" tabindex="0">Return to shopping</a>
+  </main>
+</body>
+</html>`;
+
+export function privacy(request: Request) {
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    return new Response(null, { status: 405, headers: { allow: "GET, HEAD" } });
+  }
+  return new Response(request.method === "HEAD" ? null : notice, {
+    headers: {
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "content-security-policy": "default-src 'none'; style-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+    },
+  });
+}

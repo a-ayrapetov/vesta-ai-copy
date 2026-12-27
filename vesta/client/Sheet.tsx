@@ -59,15 +59,15 @@ export function Sheet({ item, onItem, onClose }: { item: Item; onItem: (item: It
             <div className="sheet-text">
               <h2 id="sheet-name">{item.name}</h2>
               <p className="sheet-price">{item.priceCents !== undefined && <span className="price">{money(item.priceCents)}</span>} at {item.store}</p>
+              {item.sizes.length > 0 && <p className="sheet-sizes"><strong>Sizes listed:</strong> {item.sizes.join(", ")}. Check stock in store.</p>}
               {item.fitNote && <p className="fit-note">{item.fitNote}</p>}
               <div className="actions">
-                <a className="button main" href={item.url} target="_blank" rel="noopener noreferrer">Buy at {item.store}</a>
+                <a tabIndex={0} className="button main" href={item.url} target="_blank" rel="noopener noreferrer">Buy at {item.store}</a>
                 <button className="button" aria-pressed={mine.isSaved(item.id)} onClick={() => mine.toggleSaved(item)}>{mine.isSaved(item.id) ? "Saved" : "Save"}</button>
                 <button className="button" onClick={() => setTrying(true)}><Icon name="photo" />Try it on</button>
                 {item.gid && <button className="button" onClick={findSimilar} disabled={similar === "loading"}>{similar === "loading" ? "Looking" : "More like this"}</button>}
               </div>
               {problem && <p role="alert" className="problem">{problem}</p>}
-              {item.sizes.length > 0 && <p><strong>Sizes listed:</strong> {item.sizes.join(", ")}. Check the store for what's in stock.</p>}
               {item.rating && <p>Rated {item.rating.value} out of 5 by {item.rating.count} {item.rating.count === 1 ? "buyer" : "buyers"}.</p>}
               {item.about && <p className="about">{item.about}{item.about.length >= 400 ? "..." : ""}</p>}
             </div>

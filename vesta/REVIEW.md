@@ -1,21 +1,28 @@
-# Vesta for Anisa: the review
+# Vesta for Anisa
 
-Your idea, your pages, a new engine. Your original (`main`) is untouched.
+This review describes the laptop candidate. Your original (`main`) is untouched. The live site may run an earlier version.
+
+## Try the shopping flow
+
+1. In **Shop**, search for “boots size 9”. Lower the price limit. A cheaper size 8 should appear only if you choose size 8 or All sizes. **Reset filters** brings back the size you typed.
+2. Open the photo. Check the price and seller link, then choose **Save to outfit** or **Try it on**. Saving, fitting and the stylist need a member sign-in when visitor mode is off.
+3. In **Saved**, combine pieces into a look. A fitting starts only after you review and confirm the photo. A finished outfit preview lists the pieces and their shop links. Check any note about pieces missing from the picture.
+
+Store search skips AI. A confirmed fitting on a connected site can use paid AI. The local tests use recorded products and simulated AI responses.
 
 ## What pushes it forward
 
 | | Your version | Now | Look here |
 |---|---|---|---|
 | Clothes | 12 demo products and research photos | Live items from real stores, with price, sizes and a link to buy | `worker/shop.ts` |
-| Getting it right | Words matched to captions | One AI writes the searches, a second looks at the product photos, the first picks. In 200 scripted conversations 93% of the answers were fully right | `worker/stylist.ts`, `worker/eyes.ts` |
-| Try it on | Demo with a warning banner | A real picture of you in the look, checked before you see it: same person, clothes really changed, two hands | `worker/tryon.ts` |
-| Your photo | Advice about a garment | Also reads you: colors and cuts that suit you | `worker/stylist.ts` |
-| Wardrobe, profile | Lost on refresh; a static page | Both work, stay on your phone, and work without a connection | `client/Mine.tsx`, `client/sw.js` |
-| Running it | Node, Postgres, Docker, Python, an Anthropic key | One Cloudflare Worker. No AI key; AI stops at $5 a day | `wrangler.jsonc` |
-| Size | About 7,800 lines without the UI kit, 64 packages | About 4,600 lines, 10 packages, 198 tests | `test/` |
+| Getting it right | Words matched to captions | The stylist plans the search, checks product photos and selects items | `worker/stylist.ts`, `worker/eyes.ts` |
+| Try it on | Demo with a warning banner | Choose a person locally, review the photo and confirm. Vesta checks the generated preview before displaying it | `client/PersonPicker.tsx`, `worker/tryon.ts` |
+| Your photo | Advice about a garment | The stylist suggests colors and cuts to try | `worker/stylist.ts` |
+| Wardrobe, profile | Lost on refresh | Member and visitor workspaces use separate local storage. Reconnect to reopen the app. Move Saved and optional fit settings with a reviewed backup that excludes photos | `client/Transfer.tsx`, `client/sw.js` |
+| Running it | Node, Postgres, Docker, Python, an Anthropic key | One Cloudflare Worker with a shared $5 daily AI limit in this configuration | `wrangler.jsonc` |
+| Checks | | Automated tests and phone scenarios cover search, outfit prices, photo confirmation, storage and access | [Run the checks](README.md#run-it) |
 
-Still yours inside: "combine or similar", never the wrong gender's clothes, no fake buttons, pay at the store. Your garment, color and
-audience readers live on in `worker/words.ts`.
+You can still combine pieces or look for similar clothes. The store handles checkout. Your garment, color and audience readers live on in `worker/words.ts`.
 
 ## What I left out
 
@@ -25,20 +32,21 @@ bringing back: today Vesta earns nothing.
 ## Weak spots, honestly
 
 1. `worker/stylist.ts` does planning, searching and picking in one file, and the long prompt is where most behavior lives. Change it only with a test.
-2. Everybody shares one password in the link. Accounts come before a public launch.
-3. The store search has no account. Shopify wants one for production.
+2. Visitor mode is off by default. When enabled, local visitor workspaces are tied to the browser. Keep member links private.
+3. Confirm catalog access and terms before a commercial launch. Stock and prices can change after an item is saved.
 4. In the pictures bigger people can still come out a little slimmer.
 
 ## Start
 
 ```
 npm install
-npm test             # 198 tests, no account needed
+npm run check
+npm test             # No account needed. The summary gives the current count.
+npm run build
 npm run dev:free     # real stores, no AI, no account: http://localhost:8787/?key=test
 ```
 
-Your own live copy with AI: `npm run own`, `npx wrangler login`, `npm run deploy`. It makes its own database and password in your Cloudflare.
-Heavy AI use needs Cloudflare's paid Workers plan.
+For a release, review the [Cloudflare setup](CLOUDFLARE.md) and the [current test notes](CHANGES.md) first.
 
 ## You steer, Cursor codes
 

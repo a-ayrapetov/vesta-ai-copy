@@ -41,7 +41,7 @@ const cookie = (name: string, value: string, age: number, url: URL) =>
 
 const loginPage = (problem = "") => `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Vesta</title>
 <style>body{margin:0;min-height:100dvh;display:grid;place-items:center;background:#e9edf4;color:#14213d;font:17px/1.5 system-ui,sans-serif}form{width:min(20rem,88vw)}h1{font-size:2.2rem;line-height:1;margin:0 0 .6rem}label{display:block;margin:1.2rem 0 .35rem}input,button{box-sizing:border-box;width:100%;font:inherit;padding:.75rem .9rem;border-radius:4px;border:2px solid #14213d}button{margin-top:.8rem;background:#14213d;color:#fff;cursor:pointer}:focus-visible{outline:3px solid #c2185b;outline-offset:2px}[role=alert]{color:#a3123f}</style></head>
-<body><form method="post" action="/"><h1>Vesta</h1><p>Use your private Vesta password to open the stylist and your saved items.</p>${problem ? `<p role="alert">${problem}</p>` : ""}<label for="key">Password</label><input id="key" name="key" type="password" autocomplete="current-password" required autofocus><button>Open Vesta</button><p><a href="/shop">Back to shopping</a></p></form></body></html>`;
+<body><form method="post" action="/"><h1>Vesta</h1><p>Use your private Vesta password to open the stylist and your saved items.</p>${problem ? `<p role="alert">${problem}</p>` : ""}<label for="key">Password</label><input id="key" name="key" type="password" autocomplete="current-password" required autofocus><button>Open Vesta</button><p><a href="/shop" tabindex="0">Back to shopping</a></p></form></body></html>`;
 
 const page = (html: string, status: number) =>
   new Response(html, { status, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'" } });
@@ -78,8 +78,29 @@ async function formKey(request: Request): Promise<string> {
   return keys.length === 1 ? keys[0] : "";
 }
 
-/** Only undefined grants access to the private app. A first visit to / gets the public shop instead. */
-export async function lock(request: Request, env: Env, url: URL): Promise<Response | "storefront" | undefined> {
+/** A shopper can open a private-on-device workspace without receiving member credentials. */
+export const visitingEnabled = (env: Env) => env.VISITOR_MODE === "on" && Boolean(env.SITE_KEY && env.SESSION_SECRET && env.LIMITER);
+const VISIT_COOKIE = "__Host-vesta_visit";
+export interface LocalVisitor { scope: string }
+
+const workspaceFor = async (id: string) => (await sha256("workspace." + id)).slice(0, 32);
+async function localVisitor(request: Request, env: Env): Promise<LocalVisitor | undefined> {
+  const token = cookies(request)[VISIT_COOKIE];
+  if (!token || !visitingEnabled(env)) return;
+  const match = /^([a-f0-9]{48})\.([a-f0-9]{64})$/.exec(token);
+  if (!match || !await same(match[2], await sign(env.SESSION_SECRET!, "visit." + match[1]))) return;
+  return { scope: await workspaceFor(match[1]) };
+}
+
+export async function issueVisit(env: Env, url: URL) {
+  if (!visitingEnabled(env) || url.protocol !== "https:") throw new HttpError(403, "Use the secure Vesta site.");
+  const id = hex(crypto.getRandomValues(new Uint8Array(24)));
+  const ticket = cookie(VISIT_COOKIE, id + "." + await sign(env.SESSION_SECRET!, "visit." + id), DAYS_400, url);
+  return { ticket, scope: await workspaceFor(id) };
+}
+
+/** Only undefined grants member access. A local visitor has a smaller, explicit set of routes. */
+export async function lock(request: Request, env: Env, url: URL): Promise<Response | "storefront" | LocalVisitor | undefined> {
   if (!env.SITE_KEY || !env.SESSION_SECRET) return page(loginPage("Not set up yet: the site has no password."), 503);
   const pass = await sign(env.SITE_KEY, "vesta-gate");
   const has = cookies(request).vesta_gate;
@@ -103,7 +124,11 @@ export async function lock(request: Request, env: Env, url: URL): Promise<Respon
     if (url.pathname === "/mcp" || url.pathname.startsWith("/api/")) return Response.json({ message: "Wrong key." }, { status: 401 });
     return page(loginPage("That password is not right."), 401);
   }
-  if (url.pathname === "/" && (request.method === "GET" || request.method === "HEAD") && !request.headers.has("authorization")) return "storefront";
+  if (!request.headers.has("authorization")) {
+    const current = await localVisitor(request, env);
+    if (current) return current;
+    if (url.pathname === "/" && (request.method === "GET" || request.method === "HEAD")) return "storefront";
+  }
   if (url.pathname === "/mcp" || url.pathname.startsWith("/api/")) return Response.json({ message: "Open the link you were sent first." }, { status: 401 });
   return page(loginPage(), 401);
 }

@@ -11,10 +11,14 @@ const references = [30, 80, 130, 180].map(shade =>
 const look = ["White tee", "Red jacket", "Blue jeans", "Brown shoes"];
 type Scores = Record<string, number | undefined>;
 
-async function preview(names: string[], results: Scores[], options: { input?: Scores; framing?: object; hands?: unknown[] } = {}) {
+async function preview(names: string[], results: Scores[], options: { input?: Scores; framing?: object; hands?: unknown[]; missingImage?: number } = {}) {
   let drawn = 0, fetched = 0;
   const { browser, aiCalls } = await server({
-    image: () => new Response(new Uint8Array(references[fetched++]), { headers: { "content-type": "image/png" } }),
+    image: () => {
+      const i = fetched++;
+      if (options.missingImage === i) return new Response(null, { status: 404 });
+      return new Response(new Uint8Array(references[i]), { headers: { "content-type": "image/png" } });
+    },
     ai(call) {
       if (isTryOn(call)) {
         drawn++;
@@ -63,6 +67,51 @@ test.each([undefined, NaN, -1, 1.1])("invalid final product score %s stops witho
   const { answer, drawn } = await preview(look, [{ match6 }]);
   expect(answer.status).toBe(503);
   expect(drawn).toBe(1);
+});
+
+const longShorts = "Kancan Hazel Vintage Faded Light Blue Soft Stretch Cotton Distressed Button Fly High-Rise Denim Shorts";
+const bottoms = [longShorts, "Kancan High-Rise Denim Short", "Tennis skort", "French terry joggers", "High rise denim shorts"];
+
+test.each(bottoms)("framing rejects %s without visible hips before buying an image", async name => {
+  const { answer, drawn, checks } = await preview([name], [{}], { framing: { hips: false, feet: false } });
+  expect(answer.status).toBe(422);
+  expect(answer.data.message).toMatch(/knees up/i);
+  expect(drawn).toBe(0);
+  expect(checks).toHaveLength(0);
+});
+
+test.each([
+  ...bottoms.map(name => [name, "bottom"]),
+  ["Crewneck sweatshirt", "top"], ["Short-sleeve shirt", "top"], ["Dress shirt", "top"],
+  ["T-shirt dress", "dress"], ["Leather high-tops", "shoes"],
+])("both fitting attempts place %s as %s and verify it against the source", async (name, kind) => {
+  const { answer, checks, aiCalls } = await preview([name], [{ match3: 0.02 }, { match3: 0.97 }]);
+  expect(answer.status).toBe(200);
+  expect(checks).toHaveLength(2);
+  const draws = aiCalls.filter(isTryOn);
+  expect(draws).toHaveLength(2);
+  for (const [attempt, call] of draws.entries()) {
+    const { body, contentType } = call.input.multipart;
+    const form = await new Response(body, { headers: { "content-type": contentType } }).formData();
+    const prompt = String(form.get("prompt"));
+    const { match3, preserved, rest } = checks[attempt].questions;
+    expect(match3.instructions).toContain("exact " + kind + " for sale in image 3");
+    expect(rest).toBeDefined();
+    expect(checks[attempt].images[2]).toEqual(checks[0].images[2]);
+    if (kind === "bottom" || kind === "top") {
+      const bottom = kind === "bottom";
+      expect(prompt).toContain("Replace only the garment " + (bottom ? "below" : "above") + " the waist");
+      expect(preserved.instructions).toContain(bottom ? "original top" : "original bottoms");
+    } else {
+      expect(prompt).toContain("Preserve all unselected clothing");
+      expect(preserved).toBeUndefined();
+    }
+    if (name === longShorts) {
+      const label = prompt.split("dress the person in ")[1].split(" (image 2")[0];
+      expect(label).toMatch(/^Kancan .*Denim Shorts$/);
+      expect(label.length).toBeLessThanOrEqual(70);
+    } else expect(prompt).toContain(name);
+  }
 });
 
 test("a corrected second attempt is checked against the same original product", async () => {
@@ -118,4 +167,22 @@ test("new age and face scores stay out of preview diagnostics", async () => {
   } finally {
     log.mockRestore();
   }
+});
+
+test.each([
+  ["unavailable image", ["White tee", "Red jacket", "Blue jeans"], { missingImage: 1 }, /2 of 3 pieces.*store photo/i],
+  ["unverified piece", ["Sheer blouse", "Blue jeans"], { input: { bare2: 0.98 } }, /1 of 2 pieces.*verify/i],
+  ["two alternatives", ["Black jeans", "Blue jeans"], {}, /1 of 2 pieces.*same kind/i],
+  ["multiple reasons", look, { missingImage: 1, framing: { feet: false } }, /2 of 4 pieces.*store photo.*feet/i],
+] as const)("partial preview explains %s without sending another render", async (_reason, names, options, notice) => {
+  const { answer, drawn } = await preview([...names], [{}], options);
+  expect(answer.status).toBe(200);
+  expect(answer.headers.get("x-vesta-note")).toMatch(notice);
+  expect(drawn).toBe(1);
+});
+
+test("complete preview needs no partial warning", async () => {
+  const { answer } = await preview(look, [{}]);
+  expect(answer.status).toBe(200);
+  expect(answer.headers.get("x-vesta-note")).toBeNull();
 });

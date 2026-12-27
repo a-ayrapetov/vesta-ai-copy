@@ -53,7 +53,7 @@ export function Closet({ onAsk, busy }: { onAsk: (r: ChatRequest) => void; busy:
     <div className="page">
       <h1>My closet</h1>
       <p className="lead">Photograph what you own, one piece per photo. Then ask what goes with it, or what you already have for Friday.</p>
-      <PhotoButton className="button main" multiple disabled={adding > 0} privacy="These photos stay on this phone. Each is looked at once, to give it a name." onFiles={(files) => void add(files)}>{adding > 0 ? `Hanging up ${adding}` : "Add photos of your clothes"}</PhotoButton>
+      <PhotoButton className="button main" multiple disabled={adding > 0} privacy="Vesta sends clothing photos to AI for naming when online. Your copies stay in this browser." onFiles={(files) => void add(files)}>{adding > 0 ? `Hanging up ${adding}` : "Add photos of your clothes"}</PhotoButton>
       {(problem || mine.problem) && <p role="alert" className="problem">{problem || mine.problem}</p>}
       <p role="status" className="unseen">{adding > 0 ? "Adding your photos" : ""}</p>
       {mine.closet.length > 0 && (

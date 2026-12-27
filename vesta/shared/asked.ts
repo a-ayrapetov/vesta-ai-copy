@@ -3,6 +3,20 @@
 /** They name a size: "54 long", "14 wide", "34x32", "US 9", "Größe 39", "in XL". */
 export const SIZE = /\bsizes?\b|\bgr(?:ö|oe)(?:ß|ss)en?\b|размер|\btallas?\b|\btailles?\b|\b(?:xx?s|xx?l|[2-6]xl)\b|\bw ?\d{2}\b|\b\d{2} ?[x\/] ?\d{2}\b|\b\d{1,2}(?:\.5)? ?(?:wide|narrow|long|short|regular|tall|petite|[lrsw])\b|\b(?:us|uk|eu) ?\d{1,2}\b/i;
 
+// Only attach an offer to a single unqualified size. A regional size or a range
+// stays in the store query. This is not a conversion between size systems.
+export function singleSize(message: string) {
+  const match = /\bsize\s*[:#]?\s*(xx?s|xx?l|[2-6]xl|[sml]|\d{1,3}(?:\.5)?)\b/i.exec(message);
+  if (!match) return;
+  const before = message.slice(0, match.index), after = message.slice(match.index + match[0].length);
+  if (/\b(?:us|uk|eu|au|fr|it|jp|not|except|no|avoid|skip)\s*$/i.test(before)) return;
+  if (/\b(?:sizes?|wide|narrow|petite|long|short|tall|regular|us|uk|eu|au|fr|it|jp)\b/i.test(after)) return;
+  if (/^\s*(?:[\/+]|[.,]\d|,?\s*or\b|to\s+\d)/i.test(after)) return;
+  // "Up to $100", "$80 to 150" and "blue or black" do not name a second size.
+  if (/(?:\b(?:or|to|and)\b|[,&–—-])\s*(?:\d|(?:[xslm]+|small|medium|large)\b)/i.test(withoutPrices(after))) return;
+  return match[1].toLowerCase();
+}
+
 const MONEY = /(?<![\p{L}\d])(?:([$€£]|usd|eur|gbp)\s*)?(\d{1,3}(?:[, .]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)(?:\s*([$€£]|usd|dollars?|bucks|euros?|eur|pounds?|gbp|долл[а-я]*|евро|dólares|dollari)(?!\p{L}|\s*\d))?(?!\d|[.,]\d)/giu;
 const UP_TO = /(?:^|[^\p{L}])(?:under|below|less than|no more than|(?:nothing|not|don'?t go) (?:over|above)|max(?:imum|imal|\.)?|up to|at most|budget(?: of| is)?|höchstens|unter|bis(?: zu)?|до|не дороже|дешевле|menos de|hasta|máximo|moins de|jusqu'à|maximum)\s*:?$/iu;
 const AT_LEAST = /\b(?:at least|no less than|more than|over|above|min(?:imum)?|starting at)\s*:?$/i;

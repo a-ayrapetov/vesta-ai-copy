@@ -8,13 +8,16 @@
   <meta name="referrer" content="no-referrer">
   <meta name="description" content="Find clothing, shoes and accessories across US stores. Search by style, size or budget and go directly to the shop.">
   <title>Vesta | Fashion search</title>
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <link rel="icon" href="/icon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/shop/store.css">
   <script src="/shop/store.js" defer></script>
 </head>
 <body>
-  <a class="skip" href="#query">Skip to search</a>
+  <a class="skip" tabindex="0" href="#query">Skip to search</a>
   <header>
-    <a class="wordmark" href="/shop" aria-label="Vesta home">Vesta</a>
+    <a class="wordmark" href="/shop" aria-label="Vesta home" tabindex="0">Vesta</a>
     <nav aria-label="Shop by category">
       <button data-query="Women's clothing">Women</button>
       <button data-query="Men's clothing">Men</button>
@@ -31,30 +34,38 @@
     <div class="hero">
       <section class="intro" aria-label="Find fashion">
         <div class="welcome">
-          <p class="eyebrow">Fashion search</p>
-          <h1>What are you<br><em>looking for?</em></h1>
-          <p class="sub">Describe a piece, a color or a budget. Search across US stores in one place.</p>
+          <h1>What are you <em>looking for?</em></h1>
+          <p class="sub">Search by style, size or budget.<span id="invite-note"> Fittings are by invitation.</span></p>
         </div>
         <form id="search" role="search">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
-          <input id="query" type="search" aria-label="Search stores" autocomplete="off" placeholder="Black boots under $200" maxlength="140" enterkeyhint="search" required>
+          <input id="query" type="search" aria-label="Search stores" autocomplete="off" placeholder="Linen pants, size 8" maxlength="140" enterkeyhint="search" required>
           <button class="primary" aria-label="Search stores" type="submit">
             <span>Search</span>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
           </button>
         </form>
         <div class="ideas" aria-label="Try a search">
-          <button data-query="Black boots under $200">Black boots</button>
+          <button data-query="Black boots under $200">Black boots under $200</button>
           <button data-query="Linen shirts">Linen shirts</button>
           <button data-query="Silk dresses">Silk dresses</button>
         </div>
+        <button id="photo-start" aria-haspopup="dialog">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h4l2-3h4l2 3h4a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V9a2 2 0 0 1 2-2Z"/><circle cx="12" cy="13" r="4"/></svg>
+          Find a look from a photo
+        </button>
         <noscript>Turn on JavaScript to search stores.</noscript>
       </section>
       <aside aria-label="Style inspiration">
         <img src="/shop/campaign.webp" alt="Espresso leather jacket styled with a cream tank and pleated trousers" width="1254" height="1254" fetchpriority="high">
-        <button data-query="Women's brown leather bomber jacket">Find similar jackets
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
-        </button>
+        <details class="look">
+          <summary>Shop the look</summary>
+          <div>
+            <button data-query="Women's brown leather bomber jacket">Espresso leather jacket</button>
+            <button data-query="Cream ribbed tank top">Cream tank</button>
+            <button data-query="Women's pleated trousers">Pleated trousers</button>
+          </div>
+        </details>
       </aside>
     </div>
     <section id="results" aria-label="Search results" hidden>
@@ -63,16 +74,16 @@
         <div id="filters" hidden>
           <select id="size" aria-label="Filter by size"><option value="">All sizes</option></select>
           <select id="price" aria-label="Maximum price">
-            <option value="">All prices</option>
+            <option value="">Price</option>
             <option value="50">Up to $50</option>
             <option value="100">Up to $100</option>
             <option value="200">Up to $200</option>
             <option value="500">Up to $500</option>
           </select>
           <select id="sort" aria-label="Sort results">
-            <option value="">Best match</option>
-            <option value="low">Lowest price</option>
-            <option value="high">Highest price</option>
+            <option value="">Sort</option>
+            <option value="low">Price ↑</option>
+            <option value="high">Price ↓</option>
           </select>
           <button id="reset">Reset filters</button>
         </div>
@@ -83,7 +94,34 @@
       <button id="home">Back to suggestions</button>
     </section>
   </main>
-  <footer><span>US stores &nbsp; / &nbsp; USD</span><button id="about">How shopping works</button></footer>
+  <footer><span>US stores &nbsp; / &nbsp; USD</span><button id="member" hidden>Member sign-in</button><button id="about">How shopping works</button><a href="/privacy" tabindex="0">Photos and privacy</a>
+    <button id="apple-guide" type="button" aria-haspopup="dialog" aria-controls="apple-help" hidden></button>
+  </footer>
+  <dialog id="apple-help" aria-labelledby="apple-title">
+    <form method="dialog"><button type="submit" aria-label="Close" autofocus>×</button></form>
+    <h2 id="apple-title"></h2>
+    <ol id="apple-phone" hidden>
+      <li>Open this page in Safari and tap <strong>Share</strong>. It may be in the page menu.</li>
+      <li>Choose <strong>Add to Home Screen</strong>.</li>
+      <li>Leave <strong>Open as Web App</strong> on if shown, then tap <strong>Add</strong>.</li>
+    </ol>
+    <ol id="apple-mac" hidden>
+      <li>Open this page in Safari on macOS Sonoma 14 or later.</li>
+      <li>Choose <strong>File</strong> → <strong>Add to Dock</strong>, then click <strong>Add</strong>.</li>
+    </ol>
+    <p>Open Vesta from its icon before saving looks. Outfits saved in Safari stay there. To bring them over, use <strong>Move to another phone</strong> in My fit.</p>
+  </dialog>
+  <dialog id="viewer" aria-labelledby="piece-name">
+    <form method="dialog"><button aria-label="Close" autofocus>×</button></form>
+    <h2 id="piece-name"></h2>
+    <img id="piece-image" alt="" referrerpolicy="no-referrer">
+    <div id="angles" role="group" aria-label="Product photos"></div>
+    <div class="piece-actions">
+      <button id="piece-try" type="button" class="main">Try it on</button>
+      <button id="piece-save" type="button">Save to outfit</button>
+    </div>
+    <a id="piece-store" tabindex="0" target="_blank" rel="noopener noreferrer"></a>
+  </dialog>
   <dialog id="info" aria-labelledby="info-title">
     <form method="dialog"><button aria-label="Close">×</button></form>
     <h2 id="info-title">How shopping works</h2>
@@ -94,14 +132,14 @@
   <dialog id="access" aria-labelledby="access-title">
     <form method="dialog"><button aria-label="Close">×</button></form>
     <h2 id="access-title">My stylist</h2>
-    <p id="access-note">The stylist and closet are in private preview. Anyone can search stores for free.</p>
+    <p id="access-note">Have an invite? Sign in to find clothes from a photo, try on a look or ask for styling advice.</p>
     <form action="/" method="post">
-      <label for="key">Preview password</label>
+      <label for="key">Vesta password</label>
       <input id="key" name="key" type="password" autocomplete="current-password" required>
       <button class="primary" type="submit">Open stylist</button>
       <p role="alert" hidden></p>
     </form>
-    <a href="/closet">Already signed in? Open my closet</a>
+    <button id="keep-shopping">Keep shopping without a password</button>
   </dialog>
 </body>
 </html>

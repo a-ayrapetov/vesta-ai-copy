@@ -18,15 +18,18 @@ export const itemSchema = z.object({
 });
 
 const pending = z.object({
+  scope: z.string().regex(/^[a-f0-9]{32}$/).optional(),
+  action: z.enum(["save", "try"]).default("save"),
   at: z.number().int(),
   item: itemSchema.extend({ currency: z.literal("USD"), priceCents: z.number().int().positive() }),
 });
 
 /** A public catalog choice can cross one private sign-in, in this tab, for up to ten minutes. */
-export function shopChoice(text: string, now = Date.now()) {
+export function shopChoice(text: string, now = Date.now(), intent: "save" | "try" = "save", workspace?: string) {
   if (text.length > 20_000) return null;
   try {
-    const { at, item } = pending.parse(JSON.parse(text));
+    const { at, item, action, scope } = pending.parse(JSON.parse(text));
+    if (action !== intent || scope !== workspace) return null;
     if (at > now || now - at > 600_000 || !item.images.includes(item.image)) return null;
     for (const address of [item.url, ...item.images]) {
       const url = new URL(address);

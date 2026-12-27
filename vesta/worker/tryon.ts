@@ -12,7 +12,7 @@ import { reserveAI, spentToday } from "./data";
 import { HttpError, type Env } from "./env";
 import { compare, inspect, loadPhoto, isGrown, type TryOnSelection } from "./eyes";
 import { cover, open, save, sideBySide, within, type Box, type Picture } from "./pictures";
-import { detectAnchorCategory } from "./words";
+import { detectAnchorCategory, type Garment as Category } from "./words";
 
 /**
  * The small model first, the big one when the check turns its picture down. On 2026-12-25 five people were dressed by both:
@@ -72,20 +72,37 @@ async function countHands(env: Env, picture: Photo): Promise<number | null> {
   return found ? found.hands.length : null;
 }
 
+// A set can name both pieces. A "two-piece bikini top" is still just a top.
+const SWIM_SET = /\b(?:(?:bikini|swim|swimsuit|bathing suit) tops? (?:and|&) bottoms? sets?|(?:two|2)[ -]piece (?:swim sets?|bikinis?|swimsuits?|bathing suits?)|bikini sets?)\b(?! (?:tops?|bottoms?)\b)/i;
+
 // A title guides placement only. The separate photo checks decide coverage.
-function placement(name: string) {
+type ProductKind = Category | "swimsuit";
+function placement(name: string): ProductKind {
+  if (SWIM_SET.test(name)) return "swimsuit";
   if (/\b(?:bikini|swim|swimsuit|bathing suit) tops?\b/i.test(name)) return "top";
-  if (/\b(?:(?:bikini|swim|swimsuit|bathing suit) bottoms?|swim trunks?|board ?shorts?)\b/i.test(name)) return "bottom";
-  if (/\b(?:swimsuits?|bathing suits?|bikini sets?)\b/i.test(name)) return "swimsuit";
+  if (/^trunks$/i.test(name) || /\b(?:(?:bikini|swim|swimsuit|bathing suit) bottoms?|swim(?:ming)? trunks?|board ?shorts?)\b/i.test(name)) return "bottom";
+  if (/\b(?:swimsuits?|bathing suits?)\b/i.test(name)) return "swimsuit";
+  if (SHOES.test(name)) return "shoes";
+  if (/\b(?:t[- ]?shirt|shirt) dress(?:es)?\b/i.test(name)) return "dress";
+  if (/\b(?:denim shorts?|skorts?|joggers?)\b/i.test(name)) return "bottom";
+  if (/\bsweatshirts?\b/i.test(name)) return "top";
   return detectAnchorCategory(name);
 }
 
+// Keep the selling name for placement. Only the generator needs a short caption.
+function promptLabel(name: string) {
+  if (name.length <= 70) return name;
+  const start = name.slice(0, 50).trimEnd();
+  const end = name.slice(-17).trimStart();
+  return start + " … " + end;
+}
+
 /** How the four pictures are laid out, and the words that tell the model what is in them. */
-export function arrange(person: Picture, head: Box, garments: { name: string; picture: Picture }[], undressed: boolean, cropped = false) {
+export function arrange(person: Picture, head: Box, garments: { name: string; picture: Picture; kind?: ProductKind }[], undressed: boolean, cropped = false) {
   const pictures = [within(person, SMALL), within(person, SMALL, head)];
   const each = Math.ceil(garments.length / (PICTURES - pictures.length));
   const words: string[] = [];
-  const kinds = garments.map((g) => placement(g.name));
+  const kinds = garments.map((g) => g.kind ?? placement(g.name));
   const one = !undressed && kinds.length === 1 ? kinds[0] : undefined;
   const change = one === "top" || one === "bottom" ? one : undefined;
   const scope = change === "bottom" ? "Replace only the garment below the waist. Keep the original top exactly as in image 0, including a swim top. Add no layers."
@@ -95,16 +112,16 @@ export function arrange(person: Picture, head: Box, garments: { name: string; pi
   for (let i = 0; i < garments.length; i += each) {
     const [a, b] = garments.slice(i, i + each);
     const n = pictures.length;
-    words.push(`${a.name} (image ${n}${b ? ", left" : ""})`, ...(b ? [`${b.name} (image ${n}, right)`] : []));
+    words.push(`${promptLabel(a.name)} (image ${n}${b ? ", left" : ""})`, ...(b ? [`${promptLabel(b.name)} (image ${n}, right)`] : []));
     pictures.push(b ? sideBySide(a.picture, b.picture, SMALL) : within(a.picture, SMALL));
   }
   return {
-    pictures, change: cropped ? undefined : change,
+    pictures, basics: undressed ? missing : [], change: cropped ? undefined : change,
     prompt: `Edit image 0, a photo of a person. Image 1 is a close-up of the same person's head. Change only the clothes: dress the person in ${words.join("; ")}. Take only the named piece from each of those pictures, never the people in them: they are only mannequins. Pieces that replace something the person wears take its place; open jackets, cardigans and overshirts go over the top.${undressed ? ` In image 0 the person is not dressed; in the result they are fully dressed, with no underwear and no bare chest showing.${missing.length ? ` They also wear ${missing.join(" and ")}.` : ""}` : ` ${scope}`} The face must be exactly the face in image 1: same eyes, nose, mouth, skin and age, no makeup added, no beautifying; anything in front of it, like a phone, stays. The body stays exactly as wide and as tall as in image 0, never slimmer. Keep the hair, pose, arms, hands, camera angle and background of image 0, and end the picture where image 0 ends: nothing below its lower edge is added.${cropped ? " Image 0 is a close photo that ends above the waist, and so does the result: the head stays exactly as large and in the same place, the camera does not move back, and no waist, legs or feet come into view." : ""} Realistic photo.`,
   };
 }
 
-export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, garments: Garment[]): Promise<Response> {
+export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, garments: Garment[], allowBasics = true): Promise<Response> {
   // All the checks and retries for this picture share the same ceiling. Leave the chat's settings alone.
   const limit = (Number(site.AI_DOLLARS_PER_DAY) || 0) * SHARE_OF_LIMIT;
   const env: Env = { ...site, AI_DOLLARS_PER_DAY: String(limit) };
@@ -123,17 +140,17 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   const loaded = await Promise.all(garments.map(async (g) => {
     const photo = await loadPhoto(g.image, SMALL, SMALL);
     try {
-      // The name goes into the picture model's instructions: letters and digits only, and not many
-      return photo && { name: g.name.replace(/[^\p{L}\p{N} '&-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 70) || "this piece", photo, picture: open(Uint8Array.from(atob(photo.base64), (c) => c.charCodeAt(0))) };
+      // Keep the complete sanitized title for framing, placement and both product checks.
+      return photo && { name: g.name.replace(/[^\p{L}\p{N} '&-]/gu, " ").replace(/\s+/g, " ").trim() || "this piece", photo, picture: open(Uint8Array.from(atob(photo.base64), (c) => c.charCodeAt(0))) };
     } catch {
       return null; // a kind of picture that can't be opened; the rest of the look goes on
     }
   }));
-  const clothes = loaded.filter((c) => c !== null);
-  if (clothes.length === 0) throw new HttpError(502, "The store's picture didn't load. Try another piece.");
+  const listings = loaded.filter((c) => c !== null).map(c => ({ ...c, kind: placement(c.name) }));
+  if (listings.length === 0) throw new HttpError(502, "The store's picture didn't load. Try another piece.");
 
   const [found, body] = await Promise.all([
-    inspect(env, { content_type: photo.contentType, base64: photo.base64 }, clothes.map((c) => c.photo)),
+    inspect(env, { content_type: photo.contentType, base64: photo.base64 }, listings.map(c => c.photo), listings.map(c => c.kind === "unknown")),
     readPerson(env, photo, person),
   ]);
   if (!found || !body) throw new HttpError(503, "Trying on isn't working right now. Try again in a minute.");
@@ -146,13 +163,18 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
     throw new HttpError(422, "I couldn't verify the coverage in this photo. Try a brighter photo in opaque clothing or swimwear.");
   }
   const needsCover = found.undressed >= 0.5 && found.swim < 0.9;
+  // Keep the same decision for framing, both preview attempts and the independent product review.
+  const clothes = listings.map((c, i) => ({
+    ...c,
+    kind: c.kind === "unknown" && !found.hat[i] && !found.shoes[i] ? found.garmentSide[i] ?? c.kind : c.kind,
+  }));
   // Nobody wears two pairs of jeans; tops and jackets can be layered
   const worn = new Set<string>();
   const shoes = new Set(clothes.filter((c, i) => found.shoes[i] || SHOES.test(c.name)));
   const hats = new Set(clothes.filter((_, i) => found.hat[i]));
   const decent = clothes.filter((c, i) => {
     if (!found.wearable[i]) return false;
-    const kind = shoes.has(c) ? "shoes" : placement(c.name);
+    const kind = shoes.has(c) ? "shoes" : c.kind;
     if (["bottom", "dress", "swimsuit", "shoes", "bag"].includes(kind) && worn.has(kind)) return false;
     return worn.add(kind);
   });
@@ -160,15 +182,34 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
 
   // With shoes in the order, a photo that ends at the thighs would get tiny legs squeezed in; with trousers and a
   // selfie the model made up a whole body and called it hers (2026-12-25). So: only what the photo has room for
-  const below = (g: (typeof clothes)[number]) => shoes.has(g) || ["shoes", "bottom", "bag", "swimsuit"].includes(placement(g.name));
+  const below = (g: (typeof clothes)[number]) => shoes.has(g) || ["shoes", "bottom", "bag", "swimsuit"].includes(g.kind);
   const visible = decent.filter((g) => (body.hips || !below(g)) && (body.feet || !shoes.has(g)));
   if (visible.length === 0) throw new HttpError(422, body.hips || decent.every((g) => shoes.has(g)) ? "For shoes I need a photo with your feet in it." : "Your photo ends above your waist, so there's no room for this. Use one from the knees up. Here's your look, laid out meanwhile.");
-  const note = visible.length === decent.length ? undefined : body.hips ? "Your feet aren't in this photo, so the shoes aren't on it." : "Your photo ends above your waist, so this is only the top half. Use one from the knees up to see the whole look.";
+  // Some pieces can drop out before framing. Explain partial results without putting store titles into a header.
+  const notes: string[] = [];
+  if (visible.length < garments.length) {
+    notes.push(`This preview shows ${visible.length} of ${garments.length} pieces.`);
+    if (clothes.length < garments.length) notes.push("A store photo didn't load.");
+    if (found.wearable.some(ok => !ok)) notes.push("I couldn't verify every piece.");
+    if (decent.length < found.wearable.filter(Boolean).length) notes.push("I left out a second item of the same kind.");
+    if (visible.length < decent.length) notes.push(body.hips ? "Your feet aren't in this photo, so the shoes aren't on it."
+      : "Your photo ends above your waist, so this is only the top half. Use one from the knees up to see the whole look.");
+  }
   const head = body.head;
-  let { pictures, prompt, change } = arrange(person, head, visible, needsCover, !body.hips);
+  let { pictures, prompt, change, basics } = arrange(person, head, visible, needsCover, !body.hips);
+  if (basics.length) {
+    const extra = basics.join(" and ");
+    if (!allowBasics) throw new HttpError(422, "This preview needs " + extra +
+      " for coverage. Choose a photo with more clothing or allow basics when you review your photo.");
+    notes.push("For coverage, I requested " + extra + ".");
+  }
+  const note = notes.join(" ");
   // A retry may hide a store model's face. Always judge the product against its original photo.
   const selection: TryOnSelection = {
-    products: visible.map(g => ({ photo: g.photo, kind: shoes.has(g) ? "shoes" : hats.has(g) ? "hat" : placement(g.name) })),
+    products: visible.map(g => {
+      const kind = shoes.has(g) ? "shoes" : hats.has(g) ? "hat" : g.kind;
+      return { photo: g.photo, kind, twoPiece: kind === "swimsuit" && SWIM_SET.test(g.name) };
+    }),
     change, keepRest: !needsCover,
   };
   const hat = visible.some(g => hats.has(g));
@@ -184,7 +225,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
     form.append("height", String(side(person.height)));
     const packed = new Response(form);
     // Counted before it runs: a picture that fails or comes too late may still be on the bill
-    if (!(await reserveAI(env.DB, limit, Math.ceil(dollars * 1e6)))) {
+    if (!(await reserveAI(env.DB, limit, Math.ceil(dollars * 1e6), env.visitLimits))) {
       throw new HttpError(503, "Pictures of you are used up for today. Here's your look, laid out meanwhile.");
     }
     const result: any = await Promise.race([
@@ -197,7 +238,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   // Every picture is looked at before she sees it. Measured on 2026-12-24: good ones score 0.94 and more for the same
   // person, and a woman who came back as the model from the jeans photo scored 0.30
   // With only a bag, shoes or a scarf to add, the clothes are meant to stay. "The Lynn" could be anything, so it counts as clothes
-  const dressing = visible.some((g) => !["shoes", "bag", "accessory"].includes(detectAnchorCategory(g.name)) && !shoes.has(g) && !hats.has(g) && !WORN_WITH.test(g.name));
+  const dressing = visible.some((g) => !["shoes", "bag", "accessory"].includes(g.kind) && !shoes.has(g) && !hats.has(g) && !WORN_WITH.test(g.name));
   let why = "I couldn't get a picture that really looks like you this time. Try again, or use another photo.";
   let tries = 0, made = 0;
   while (tries++ < 3 && made < 2) {
@@ -287,7 +328,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         break;
       }
       const message = (error instanceof Error ? error.message : String(error)).slice(0, 300);
-      console.error(`${model.id} failed after ${Date.now() - started} ms: ${message}`);
+      console.error(`${model.id} failed after ${Date.now() - started} ms`);
       // Their filter now and then flags a harmless picture (3030). Every try comes out different, so trying again is fair
       if (!/\b3030\b/.test(message)) {
         why = "Trying on isn't working right now. Try again in a minute.";

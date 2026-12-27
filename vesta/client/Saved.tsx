@@ -16,7 +16,7 @@ const offer = (item: Item) => JSON.stringify([item.id, item.url]);
 const price = (items: Item[]) => items.every(item => item.priceCents !== undefined && (!item.currency || item.currency === "USD"))
   ? money(items.reduce((sum, item) => sum + item.priceCents!, 0)) : "Check prices";
 
-export function Saved({ message }: { message?: string }) {
+export function Saved({ message, savingOffer }: { message?: string; savingOffer?: boolean }) {
   const { ready, saved, problem, temporary } = useMine();
   const open = useOpenItem(), wear = useWear();
   const builder = useRef<HTMLElement>(null);
@@ -81,7 +81,10 @@ export function Saved({ message }: { message?: string }) {
           </div>}
           <div className="look-title">
             <h2>{chosen.length ? "Your look" : "Build a look"}</h2>
-            {!!chosen.length && <strong className="look-total price">{price(chosen)}</strong>}
+            {!!chosen.length && <span aria-live="polite" aria-atomic="true">
+              <span className="unseen">Outfit total </span>
+              <strong className="look-total price">{price(chosen)}</strong>
+            </span>}
           </div>
           {keys.length > chosen.length && <p className="problem">A piece is no longer in Saved. Add another or update the look without it.</p>}
           {chosen.length ? <>
@@ -89,17 +92,19 @@ export function Saved({ message }: { message?: string }) {
               {chosen.map(item => <li key={item.id}>
                 <button aria-label={`View ${item.name}`} onClick={() => open(item)}>
                   <img src={photoAt(item.image, 400)} alt="" />
+                  <span className="look-piece-name">{item.name}</span>
                   <strong>{price([item])}</strong>
+                  {item.sizes.length === 1 && <span className="look-piece-size">Listed size {item.sizes[0]}</span>}
                 </button>
                 <button className="look-take" aria-label={`Take out ${item.name}`} onClick={() => toggle(offer(item))}><Icon name="close" /></button>
               </li>)}
             </ul>
-            <p className="quiet small-print">Saved prices before tax and shipping. Tap a piece to check it in store.</p>
+            <p className="quiet small-print">Total before tax and shipping. Tap a piece to check stock and price.</p>
+            {!duplicate && !missingPhoto && <button type="button" className="button main small" onClick={() => wear(chosen)}><Icon name="photo" />Try on look</button>}
             <form className="look-actions" onSubmit={e => { e.preventDefault(); void write(false); }}>
               <input aria-label="Look name" placeholder="Name your look" maxLength={48} value={name}
                 onChange={e => { setName(e.target.value); setNotice(""); setRemoving(false); }} />
               <button className="button small" disabled={busy || !looks || !name.trim()}>{active ? "Update look" : "Save look"}</button>
-              {!duplicate && !missingPhoto && <button type="button" className="button main small" onClick={() => wear(chosen)}><Icon name="photo" />Try on look</button>}
             </form>
             {duplicate && <p className="quiet small-print">Choose one piece of each kind to try on this look.</p>}
             {missingPhoto && <p className="quiet small-print">One of these items is unavailable for try-on.</p>}
@@ -115,15 +120,15 @@ export function Saved({ message }: { message?: string }) {
         builder.current?.focus({ preventScroll: true });
         builder.current?.scrollIntoView({ block: "start" });
       }}>Review {chosen.length} {chosen.length === 1 ? "piece" : "pieces"} for {price(chosen)}</button>}
-      {ready && saved.length === 0 && (
+      {ready && !savingOffer && saved.length === 0 && (
         <>
           <p className="lead">Nothing here yet. Tap the tag on anything you like and it waits for you here.</p>
-          <Link href="/" className="button main">Find something</Link>
+          <Link tabIndex={0} href="/" className="button main">Find something</Link>
         </>
       )}
       {ready && saved.length > 0 && <ul className="wall saved-pieces">{saved.map(item => {
         const key = offer(item), picked = selected.includes(key);
-        return <Card key={item.id} item={item}>
+        return <Card key={item.id} item={item} showSizes>
           <button className="button small pick-piece" aria-pressed={picked}
             aria-label={`${picked ? "Remove from" : "Add to"} look: ${item.name}`}
             disabled={busy || (!picked && chosen.length === 4)} onClick={() => toggle(key)}>
