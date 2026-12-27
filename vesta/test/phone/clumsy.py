@@ -53,6 +53,27 @@ def search(p,c):
     t('reconnecting and reopening never turn a search into a paid question',len(calls())==2,calls())
     ask(p,'what goes with these?')
     t('Send still asks the stylist',len(calls())==3 and calls()[-1].startswith('POST chat '))
+def shopper_stress(p,c):
+    # Reuse the same chat so stale state from one search can affect the next.
+    shop = p.get_by_role('button',name='Search stores directly without AI')
+    field = p.locator('textarea')
+    for width in (320,384,430):
+        p.set_viewport_size({'width':width,'height':740})
+        for words in ('boots size 8 under $50', 'no red, actually blue', 'jacket + shoes $120 total'):
+            start=len(g('/_log'))
+            before=turns(p)
+            field.fill('  '+words+'  ')
+            shop.evaluate('(b)=>{for(let i=0;i<12;i++) b.click()}')
+            p.wait_for_function('(n)=>document.querySelectorAll(".turn .reply").length>n',arg=before)
+            posts=[x for x in g('/_log')[start:] if x.startswith('POST ')]
+            t('one direct request after twelve taps',len(posts)==1 and posts[0].startswith('POST search ') and
+              json.loads(posts[0].split(' ',2)[2])=={'message':words},len(posts))
+            t('one visible answer per search',turns(p)==before+1)
+            t('composer fits at '+str(width),p.evaluate('document.documentElement.scrollWidth<=innerWidth'))
+        field.fill('    ')
+        t('empty follow-up stays disabled',shop.is_disabled())
+    t('all nine answers remain in this chat',turns(p)==9)
+
 def double(p,c):
     n=len(sent()); p.fill('textarea','slow double tap'); p.locator('button.go').dblclick(); p.wait_for_timeout(300); p.press('textarea','Enter'); p.wait_for_function("!document.querySelector('.turn [role=status]')"); t('double tap sends once',len(sent())==n+1); t('one turn',turns(p)==1); t('one chat',len(titles(p))==1)
 def triple(p,c):
@@ -196,6 +217,6 @@ def nostore(p,c):
 with sync_playwright() as pw:
     IP=os.environ.get('IPHONE'); b=(pw.webkit if IP else pw.chromium).launch(**({'proxy':{'server':os.environ['HTTPS_PROXY'],'bypass':'localhost'}} if os.environ.get('HTTPS_PROXY') else {}))
     only=sys.argv[1:]
-    for f in(upgrade,shared_queue,endless,left,closed,nothing,search,double,triple,back,top,looks,fitsave,names,long,code,typed,switch,overtaken,errors,tunnel,tunnel_closed,files,sheet,tryon,closet,fit,small,history,swipe,many,twotabs,nostore):
+    for f in(upgrade,shared_queue,endless,left,closed,nothing,search,shopper_stress,double,triple,back,top,looks,fitsave,names,long,code,typed,switch,overtaken,errors,tunnel,tunnel_closed,files,sheet,tryon,closet,fit,small,history,swipe,many,twotabs,nostore):
         if not only or f.__name__ in only: part(f.__name__,f)
 print('\nFAILED:',bad or 'nothing')

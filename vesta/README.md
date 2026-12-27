@@ -57,3 +57,28 @@ On the server: nothing. Chats, saved items, closet photos and fit numbers are on
 of closet pieces) and that is dropped once it is answered. A photo is looked at once, for one answer or one picture, and not kept.
 A question with a photo that waits for a connection stays on the phone until it is sent.
 Kept on the server: how much the day's AI has cost, and for the picture limit a signed code of the internet address, for 60 days.
+
+## Laptop offline tests
+
+Run from vesta on the QA laptop with Node 24, the prepared Python Playwright engines,
+Pillow and the local kit in the private Vesta-lab folder. Set VESTA_QA_LAPTOP to
+the verified laptop name for the current process only. The command is
+`python scripts/qa.py all`. This builds locally, checks types, runs the Worker
+tests against fixtures, checks the actual picker and exercises the screens
+headlessly. The mock shopping and AI APIs stay on loopback.
+
+Use `search links prices analysis tryon privacy failure cost` individually after
+the script name to narrow a failure. The phone suites cover queued uploads,
+a stale photo in a second tab, interrupted storage, browser history, and lost
+connections. `budget` runs the Paper visitor test and the installed version's
+cost tests. Missing visitor code counts as missing evidence. AI prices in logs
+come from fixtures. They do not measure a provider invoice.
+
+The Paper commands are `selftest plan controls photos budget`. Run `selected` and
+`extra` for the separate offline private batches, and `markers` for the two-sided
+color check. The saved kit, inputs and run reports stay on the laptop outside
+version control. Only marked controls can verify a side. A pose or a rendered
+preview cannot establish identity. A refusal and an error are different outcomes.
+Exit 1 flags a failure. Exit 2 means incomplete evidence or a safety stop.
+An edited source tree during a run requires a clean replay.
+Use python scripts/qa.py stress for repeated shopping actions and common mistakes in both browser engines.
