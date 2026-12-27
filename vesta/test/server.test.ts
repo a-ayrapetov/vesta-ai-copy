@@ -280,6 +280,12 @@ test("fit: wait for the profile and populate the first editable frame", async ()
   }
 });
 
+test("cross-tab privacy: bring the deletion notice into view for the open conversation only", async () => {
+  const { default: app } = await import("../client/App.tsx?raw");
+  expect(app).toContain('if (path === "/" && removedNote && !chatId)');
+  expect(app).toContain('scrollTo({ top: 0, behavior: "instant" })');
+});
+
 test("cross-tab privacy: retrying the first message preserves the order of unsent questions", async () => {
   const store = await import("../client/store");
   const first = { id: "first", chatId: "test", state: "waiting" };

@@ -114,6 +114,8 @@ def exercise(browser, mode):
             return route.fulfill(json=[])
         if path == "/api/health":
             return route.fulfill(json={"status": "ok"})
+        if path == "/shop/campaign.webp":
+            return route.fulfill(path=DIST / "shop" / "campaign.webp")
         if req.resource_type == "image":
             return route.fulfill(content_type="image/svg+xml", body='<svg xmlns="http://www.w3.org/2000/svg"/>')
         asset = (DIST / path.lstrip("/")).resolve()
@@ -156,6 +158,13 @@ def exercise(browser, mode):
         final = a.evaluate(SNAPSHOT)
         assert not errors and posts == expected and final == DELETED, (mode, errors, posts, final)
         expect(a.get_by_text("Late answer", exact=True)).to_have_count(0)
+        notice = a.get_by_text("This chat was deleted.", exact=True)
+        expect(notice).to_be_visible()
+        bounds = notice.evaluate("""node => {
+            const r = node.getBoundingClientRect(), top = document.querySelector('header.side').getBoundingClientRect().bottom;
+            return [r.top, r.bottom, top, innerHeight];
+        }""")
+        assert bounds[0] >= bounds[2] - 1 and bounds[1] <= bounds[3], (mode, bounds)
         print(browser.browser_type.name, "PASS deleted chat", mode)
     finally:
         ctx.close()

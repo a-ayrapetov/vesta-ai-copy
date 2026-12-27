@@ -273,6 +273,10 @@ function Vesta() {
   };
   // A page begins at its top; the chat scrolls to the newest question by itself
   useEffect(() => { if (path !== "/" || !document.querySelector(".turn")) scrollTo(0, 0); }, [path]);
+  // The former conversation may have scrolled the first line behind the sticky header.
+  useLayoutEffect(() => {
+    if (path === "/" && removedNote && !chatId) window.scrollTo({ top: 0, behavior: "instant" });
+  }, [path, removedNote, chatId]);
   const remove = (id: string) => {
     if (id === chatId) open();
     if (!queueReady) removedWhileOpening.current.add(id);

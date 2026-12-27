@@ -8,6 +8,7 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 | Area | Change |
 |---|---|
 | Past chats | A second tab could restore a deleted chat and send its pending photo. Check the original local chat before dispatch, exclude deleted chats from later writes and ignore replies that arrive after deletion. Only the random id marker survives until Forget clears the workspace. |
+| Chat notice | After a deletion in another tab the alert could appear behind the fixed header. Return the empty conversation to the top and check the full notice against the header and viewport in both phone engines. |
 | Closet | Remove pending questions linked to a deleted piece. Check the piece again just before sending, including after an offline wait. A stale tab reports the removal and leaves unrelated items available. |
 | Offline messages | Update only the changed questions, preserve the order of pending messages and consume expired or interrupted photo notices on the first restore. Test two tabs, late responses, reconnects, a fresh visit and a second reload with intercepted synthetic requests. |
 
