@@ -7,7 +7,7 @@ Owner: Arkadiy Ayrapetov. No coding background. He directs, the AI does the work
 | Fact | Value on 2026-12-26 |
 |---|---|
 | Code | `github.com/a-ayrapetov/vesta-ai-copy` (public), branch `vesta-cloud`, folder `vesta/` |
-| Commit running live | `40eb64f` (2026-12-26 04:08 UTC). Later commits change documents and `test/live/` only |
+| Commit running live | `40eb64f` (2026-12-26 04:08 UTC). Later commits change documents, tests and one build setting for Windows; the app is the same |
 | Live site | `https://vesta.aglitch.workers.dev`, locked by a password in the link |
 | Health | `GET /api/health` is open and returns `{"status":"ok","build":"<time of deploy>"}` |
 | Tests | 198 server tests, about 120 screen checks, GitHub CI green on `40eb64f` |
@@ -36,7 +36,8 @@ A shopper opens the app on a phone, optionally adds a photo of themselves, and s
 | Arkadiy | Has the Android app on his Samsung S23 and tests it. His complaints are the work list |
 | Anisa | Gets a zip from him (apk, code, `What was done.txt`). She tests next, most likely on Android first, maybe iPhone |
 | Her feedback | Not in yet. Expect it to become the next work list |
-| Deploys | Only from his laptop today. Making that permanent is the first open job, section 14 |
+| Deploys | From his laptop, any clean clone, section 14. Without the laptop: open job in the same section |
+| Next owner | Codex in the ChatGPT desktop app on his laptop, from 2026-12-26 evening. First job: `START HERE.md` in the handoff package |
 | Money | Hard stop $5 a day for all AI. Spent so far, nearly all by testing: 12-24 $4.26, 12-25 $1.63, 12-26 $2.14 (days are UTC) |
 
 ## 3. How to work with Arkadiy
@@ -75,11 +76,13 @@ His standing rules, in his words where quoted. Follow them; he has repeated each
 | Code, the one source | GitHub, branch `vesta-cloud`, folder `vesta/` |
 | Every change, decision, fault, fix, test result, open item | `vesta/CHANGES.md`. Add a row for every change you finish, in the same session |
 | How it works, settings, commands | `vesta/README.md` |
+| Cloudflare setup, the cheap AI plan, GitHub, a copy in Anisa's account, connecting an AI, an MCP server of her own | `vesta/CLOUDFLARE.md` |
 | One page for Anisa | `vesta/REVIEW.md` |
 | Rules for an AI coder | `vesta/AGENTS.md`, `vesta/.cursor/rules/*.mdc` |
 | GitHub checks | `.github/workflows/ci.yml` (types, tests, build of `vesta/`), `.github/workflows/android.yml` (opens the apk on an emulated Android 15 when `vesta.apk` or the workflow changes) |
 | Cloudflare | His account (wrangler signed in as `gigadeath@aglitch.com` on the laptop). Worker `vesta`, D1 `vesta` (id `a5e7aab7-50de-4453-8341-e4b9ac4666bc`), R2 `vesta-photos`, Workers AI binding `AI`, rate limiter `LIMITER` |
-| Laptop KAUFWAGON, working copy that deploys | `C:\Users\arkad\Workbench\Projects\Code\Vesta` (`.site-key`, `Link.txt`, `.lab\update.ps1`) |
+| Laptop KAUFWAGON, the project folder | `C:\Users\arkad\Code\Programming\Vesta AI`, to be made by Codex as its first job (`START HERE.md`), with a git clone of `vesta-cloud` in `code\` |
+| Laptop, the old copy that deployed until 2026-12-26 (`.site-key`, `Link.txt`, `.lab\update.ps1`) | `C:\Users\arkad\Workbench\Projects\Code\Vesta`. Not a git clone. Spare way to deploy until the clone has deployed once |
 | Laptop, signing key and his apk | `C:\Users\arkad\Workbench\Projects\Code\Vesta Android` (`vesta.p12`, `vesta-key-password.txt`, `Vesta.apk`, `READ ME.txt`) |
 | Laptop, files for Anisa | `C:\Users\arkad\Workbench\Projects\Code\Vesta for Anisa` |
 | The one-tap link with the password | `Link.txt` on the laptop, and `Link.txt` in the handoff package. Not in the repository |
@@ -183,7 +186,7 @@ Run in `vesta/`. Node 22 or newer.
 
 | Do | Run |
 |---|---|
-| Install | `npm install` |
+| Install | `npm ci` (`npm install` on Windows rewrites `package-lock.json`; do not commit that) |
 | Types | `npm run check` |
 | Server tests: real local SQLite and R2, AI and stores scripted, no account, no cost | `npm test` |
 | App without account and without AI (real stores, rules answer) | `npm run dev:free`, open `http://localhost:8787/?key=test` |
@@ -207,13 +210,21 @@ Working method that every fix followed: reproduce on the live site with the same
 
 ## 14. Deploy
 
-Today a new version goes live only from the laptop KAUFWAGON, because it holds the Cloudflare sign-in and `.site-key`. The running site does not need the laptop.
+A new version goes live from the laptop KAUFWAGON, because the Cloudflare sign-in is there. The sign-in belongs to the Windows user, so any folder works. The running site does not need the laptop.
 
-From the laptop, after the commit is pushed and CI is green:
+From the clone (once Codex has made it), after the commit is pushed and CI is green:
 ```
-powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\arkad\Workbench\Projects\Code\Vesta\.lab\update.ps1" -Sha <full commit sha>
+cd "C:\Users\arkad\Code\Programming\Vesta AI\code\vesta"
+git pull --ff-only
+npm ci
+npm run deploy
 ```
-It downloads that commit from GitHub, mirrors `vesta/` into the working folder (keeping `.site-key`, `Link.txt`, the database id), runs `npm install` and `node scripts/deploy.mjs`, and prints a line starting `VERIFY:` when the new version answers, the bare address is 401 and the link opens. A copy of the script is in the handoff package (`laptop/update.ps1`). Arkadiy can run that one line himself; an AI without access to his laptop asks him to and reads the `VERIFY:` line he pastes back.
+It ends with a line starting `VERIFY:` when the new version answers, the bare address is 401 and the link opens.
+Tried on the laptop in a throwaway clone on 2026-12-26: types, 198 tests, build, `wrangler deploy --dry-run`; the Cloudflare sign-in, the database and both secrets are seen. A real deploy from the clone has not been done; the first one proves it.
+
+Spare way, used for every deploy until now: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\arkad\Workbench\Projects\Code\Vesta\.lab\update.ps1" -Sha <full commit sha>`. It fetches that commit from GitHub and mirrors it over the old folder, so anything else put there is deleted. Retire it after the first good deploy from the clone.
+
+An AI without the laptop asks Arkadiy to run the lines and reads the `VERIFY:` line he pastes back.
 
 `scripts/deploy.mjs` is safe by design: without `.site-key` it leaves the password alone; it refuses to deploy a copy whose database is not in the signed-in account.
 
@@ -308,6 +319,8 @@ The full story with every fault, its cause and its fix is `CHANGES.md`, section 
 | Item | Default until he says otherwise |
 |---|---|
 | Anisa's and his next complaints | They are the work list, before anything below |
+| An MCP server of her own (project memory) | Build and test it on the laptop, `CLOUDFLARE.md` section 8. Goes live in her account when she has one |
+| A full copy of the app in her account | When she asks, `CLOUDFLARE.md` section 5 |
 | Deploys without the laptop | Workers Builds, section 14 |
 | Signing key into 1Password | He does it once |
 | A real iPhone has never run it | Anisa's test will tell; fix what she reports |
@@ -327,12 +340,14 @@ The full story with every fault, its cause and its fix is `CHANGES.md`, section 
 
 ## 21. What you can and cannot reach
 
+Codex on his laptop reaches all of it: GitHub (`gh` is signed in as `a-ayrapetov`), the live site, Cloudflare, the logs. Its sandbox has no network and cannot write `.git`; `git`, `gh`, `npm ci` and `wrangler` therefore ask for approval and run outside it. That is expected, not a fault.
+
 | Thing | An AI with only GitHub and a sandbox | Needs Arkadiy or his laptop |
 |---|---|---|
 | Read and change code, run the 198 tests, run `dev:free`, run the clumsy user | Yes | |
 | Push to `vesta-cloud` | If he connects GitHub with write access | Otherwise he applies a patch |
 | Ask the live site (`test/live/ask.py`, shoppers) | Yes, with the link from `Link.txt`, if the sandbox may reach the internet | Otherwise he runs it and pastes the output |
-| Deploy | No | One PowerShell line, section 14, until Workers Builds is set up |
+| Deploy | No | Section 14, until Workers Builds is set up |
 | Read the Worker's logs, the money counter | No | `npx wrangler tail vesta`, `npx wrangler d1 execute vesta --remote --command "SELECT day,n FROM counters WHERE name='ai_microdollars' ORDER BY day DESC LIMIT 5"` in the laptop folder |
 | Build an apk | Only with the signing key and an Android SDK | Key is on the laptop |
 
@@ -340,8 +355,9 @@ When you cannot run something, give him one exact command, say which lines to pa
 
 ## 22. First actions
 
+0. On his laptop: do job 1 in `START HERE.md` (put the laptop in order) before anything else.
 1. Read `CHANGES.md` (sections "Decisions", "What went wrong on the way", "Open") and `AGENTS.md`.
 2. Check the live site: `/api/health` answers; the bare address answers 401.
-3. Run `npm install`, `npm run check`, `npm test` in `vesta/`: 198 pass.
+3. Run `npm ci`, `npm run check`, `npm test` in `vesta/`: 198 pass.
 4. Ask him for the newest complaints (his and Anisa's). Reproduce each on the live site with the same words and photo, look at the product photos, fix with a test that failed first, deploy, ask again.
 5. Write every finished change into `CHANGES.md`.

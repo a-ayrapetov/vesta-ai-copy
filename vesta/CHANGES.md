@@ -219,6 +219,13 @@ Checked after it: 40 of the 200 shoppers (49 messages), 92% fully right, 97% of 
 
 **Handoff to another AI (12-26).** Arkadiy moves the work to ChatGPT. `HANDOFF.md` rewritten for a reader with no context; `test/live/ask.py` asks the live site and draws the product photos, in place of the scripts that lived only in the Claude sandbox. Unpacked into a folder with a space in its name ("Vesta for Anisa") the server tests could not start: a path was built with `URL.pathname`, which keeps `%20`. Fixed; found by running the package from such a folder.
 
+**Moving to Codex on the laptop (12-26, evening).** A fresh clone was tried on Windows before handing it over.
+| Found | Now |
+|---|---|
+| The build failed in a clone on Windows: Vite climbed out of `vesta/` and took the old version's Tailwind settings. Never seen before, because the laptop copy had no repository around it and GitHub runs Linux | `css.postcss` set in `vite.config.ts`; build and `wrangler deploy --dry-run` pass there |
+| `npm install` on Windows shortens `package-lock.json` | `npm ci` in every instruction |
+| Nothing said how Cloudflare is set up, what AI costs a month, how to copy it or how to give Anisa an MCP server | `CLOUDFLARE.md` |
+
 **A crash after every first message (12-24).** In new Chrome `scrollIntoView` returns a promise, and React took
 it for a clean-up function. *Fixed* in `client/Ask.tsx`.
 

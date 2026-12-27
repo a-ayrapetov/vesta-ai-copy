@@ -10,6 +10,7 @@ Reader: any coding agent (Cursor, Claude Code, Codex). The human steers: she dec
 | How it works, settings, commands | `README.md` |
 | Short overview | `REVIEW.md` |
 | Full handoff: state, deploy, Android, tests, open items | `HANDOFF.md` |
+| Cloudflare setup, a copy in another account, MCP servers | `CLOUDFLARE.md` |
 
 ## Map
 

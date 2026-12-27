@@ -44,6 +44,7 @@ is shown, clef-2 compares it with the original: same person, same hair, not slim
 
 Address: `https://<your site>/mcp`, with the header `Authorization: Bearer <the password>`.
 Tools: `vesta_search_clothes`, `vesta_style_me`, `vesta_clothes_for_body`. They only find clothes; nothing is bought.
+How to add it to ChatGPT, Codex, Claude or Cursor, how the Cloudflare side is set up and how to copy it: `CLOUDFLARE.md`.
 
 ## What is kept about a visitor
 
