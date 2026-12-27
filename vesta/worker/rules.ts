@@ -47,6 +47,37 @@ function topicWords(text: string): string[] {
   return words.filter((w, i) => !FILLER.has(w) && w.length > 1 && words.indexOf(w) === i);
 }
 
+const shirt = /\b(?:t[ -]?)?shirts?\b|\b(?:tees?|blouses?)\b/i;
+const hosiery = /\b(?:stockings|hosiery|tights|pantyhose)\b/i;
+const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
+
+/** An explicit shopping list takes priority over a complete look suggested from a photo.
+ * Keep qualifiers (including band names) on their own piece. Leave open-ended
+ * styling, negations and lists containing other garments to the normal planner. */
+export function requestedSeparates(message: string) {
+  if (!shirt.test(message) && !hosiery.test(message)) return [];
+  if (/\b(?:don't|don’t|not|no|without|except|avoid|instead|wearing|own|closet|outfit|christmas|what|how|style my|my shirt|my stockings)\b/i.test(message)) return [];
+  const parts = message.split(/\s*(?:,|&|\+|\band\b)\s*/i).filter(Boolean);
+  if (!parts.length || parts.length > 2) return [];
+  const pieces = [];
+  for (const part of parts) {
+    if (shirt.test(part) === hosiery.test(part)) return [];
+    const pattern = shirt.test(part) ? shirt : hosiery;
+    const match = pattern.exec(part)!;
+    const suffix = part.slice(match.index + match[0].length).trim();
+    // Never cut a list short at a price, brand, second sentence or recipient.
+    if (suffix && !/^(?:[.?!]|that (?:fit|match|go with)|to (?:fit|match|go with)|in |for |under |over |size |with (?:my|this|her|his)|\$)/i.test(suffix)) return [];
+    if (detectAnchorCategory(part.slice(0, match.index)) !== "unknown" ||
+        (!/^(?:that (?:match|go with)|to (?:match|go with)|with (?:my|this|her|his))/i.test(suffix) && detectAnchorCategory(suffix) !== "unknown")) return [];
+    const prefix = part.slice(0, match.index).split(/\b(?:order|buy|shop|find|show|want|need|get|give|looking for)\b/i).pop()!;
+    const words = topicWords(fold(prefix)).filter(word => word !== "size").slice(-5);
+    const query = [...words, match[0].toLowerCase()].join(" ").slice(0, 90);
+    pieces.push({ label: pattern === shirt ? "Shirts" : "Hosiery", query, matches: (q: string) =>
+      pattern.test(q) && detectAnchorCategory(q.replace(pattern, "")) === "unknown" && words.every(word => fold(q).includes(word)) });
+  }
+  return new Set(pieces.map(p => p.label)).size === pieces.length ? pieces : [];
+}
+
 
 // Tie a qualifier to its own amount. Height and age elsewhere in the message say nothing about the budget.
 const OUTFIT_PRICE = /(?:\$\s*|\busd\s*|\b(?:(?<!air )max(?:imum)?|under|below|up to|at most|budget(?: of| is)?)\s*(?::\s*)?(?:\$\s*)?|\b(?=\d[\d,.]*\s*(?:dollars?|usd|bucks|total|each|apiece)\b))(\d+(?:,\d{3})*(?:\.\d{1,2})?)\b(?:\s*(?:dollars?|usd|bucks)\b)?/gi;
@@ -208,8 +239,8 @@ function choose(found: Item[], s: Search, count: number): Item[] {
 }
 
 /** One rail per garment, searched side by side. */
-async function searchLook(pieces: { label: string; query: string }[], s: Search): Promise<Rail[]> {
-  const results = await Promise.allSettled(pieces.map(({ query }) => searchShops({ query, audience: s.audience, ...s.prices })));
+async function searchLook(pieces: { label: string; query: string }[], s: Search, requestedSize?: string): Promise<Rail[]> {
+  const results = await Promise.allSettled(pieces.map(({ query }) => searchShops({ query, audience: s.audience, requestedSize, ...s.prices })));
   if (results.every((r) => r.status === "rejected")) throw new ShopError("no search answered");
   return results
     .map((r, i) => ({ label: pieces[i].label, items: r.status === "fulfilled" ? choose(r.value, s, 5) : [] }))
@@ -226,7 +257,7 @@ function mostCommon<T extends string>(values: T[]): T | undefined {
   return Array.from(counts).sort((a, b) => b[1] - a[1])[0]?.[0];
 }
 
-export async function answerByRules(r: Pick<Request, "message" | "photo" | "past" | "fit" | "closet" | "used"> & { audience?: ProfileAudience }): Promise<{ reply: string; rails: Rail[] }> {
+export async function answerByRules(r: Pick<Request, "message" | "photo" | "photoIntent" | "past" | "fit" | "closet" | "used"> & { audience?: ProfileAudience }): Promise<{ reply: string; rails: Rail[] }> {
   const { closet } = r;
   const earlier = r.past.map((p: Past) => p.ask).filter(Boolean).reverse(); // newest first
   const message = r.photo ? r.message : priorOutfit(r.message, earlier)?.subject ?? r.message;
@@ -278,6 +309,11 @@ export async function answerByRules(r: Pick<Request, "message" | "photo" | "past
       : { reply: `Nothing in your closet matches that. I go by the name of each piece, so put the color and type in it, like "Black leather jacket".`, rails: [] };
   }
 
+  const requested = requestedSeparates(message);
+  if (requested.length && (r.photoIntent || requested.length > 1 || hosiery.test(message))) {
+    const rails = await searchLook(requested, s, requested.length === 1 ? singleSize(message) : undefined);
+    return { rails, reply: rails.length ? "Here are the pieces I found. Compare the listed sizes with the store’s size chart." : NOTHING };
+  }
   if (/\bwhat size\b|\bmy size\b/i.test(message)) {
     return { reply: "Sizes differ by store, so I will not guess. Open the item, use that store's size chart, and compare it with your numbers on My fit.", rails: [] };
   }

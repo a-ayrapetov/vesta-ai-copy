@@ -234,6 +234,103 @@ test("missing, tiny, incomplete or inseparable selections never fall back to the
 });
 
 const allItems = (data: any) => data.rails.flatMap((r: any) => r.items);
+
+// A picture is context. An explicit shopping request can differ from the coat in it.
+const separatesStore = ({ query }: { query: string }) => {
+  const type = /stockings?|hosiery|tights/i.test(query) ? "Black stockings" : /mot[oö]rhead/i.test(query) ? "Motörhead England Tee" : /shirts?/i.test(query) ? "White cotton shirt" : "Trench coat";
+  const sample = RECORDED.jackets.result.structuredContent.products[0];
+  return { result: { structuredContent: { products: [{ ...sample, id: sample.id + type.length, title: type,
+    variants: sample.variants.map((v: any) => ({ ...v, title: type, price: { amount: 3400, currency: "USD" } })) }] } } };
+};
+const photoShopping = "I want to order her a white shirt and black stockings. Show me things that fit her.";
+const bandLook = "I want motorhead shirts and stockings";
+test("a brand qualifier survives generic backup searches and identical row labels", async () => {
+  const { browser, storeCalls } = await server({ store: separatesStore, ai: good({ plan: {
+    photo_shows: "shopper", asks_for: "one garment", searches: [
+      { label: "Look", query: "Motörhead tee", also: "rock T-shirt", looks: "Motörhead tee" },
+      { label: "Look", query: "black tights", also: "leather jacket", looks: "black tights" },
+    ],
+  } }) });
+  const { data } = await (await browser()).say("I'd like Motörhead shirts and stockings", { photo: PHOTO, photoIntent: "me" });
+  expect(storeCalls.some(c => /rock T-shirt|jacket/.test(c.query))).toBe(false);
+  expect(data.rails.map((r: any) => r.items[0].name)).toEqual(["Motörhead England Tee", "Black stockings"]);
+});
+test.each(["I want a shirt, stockings and a leather jacket", "What goes with my shirt?", "I want boots, not a shirt",
+  "What should I wear with a black shirt?", "Find a shirt for her and boots", "Stockings under $20 and boots",
+  "What looks good with a shirt?", "T-shirts by Motörhead", "Find a shirt. Also boots."])(
+  "a different shopping request keeps its own plan: %s", async message => {
+    const { browser, storeCalls } = await server({ store: separatesStore, ai: good({ plan: {
+      photo_shows:"shopper", searches: [{label:"Boots",query:"leather boots",looks:"boots"}],
+    } }) });
+    await (await browser()).say(message,{photo:PHOTO,photoIntent:"me"});
+    // The $20 request may run the normal nearest-price search too.
+    expect(storeCalls[0].query).toBe("leather boots");
+    expect(storeCalls.every(c => /boots/i.test(c.query))).toBe(true);
+  });
+test.each([true, false])("a named band shirt and stockings keep the print and exclude the unrequested jacket, planner %s", async planned => {
+  const { browser, storeCalls } = await server({ store: separatesStore, ai: planned ? good({ plan: {
+    photo_shows: "shopper", photo_note: "A leather coat.", asks_for: "outfit",
+    searches: [
+      { label: "Tee", query: "Motörhead tee", looks: "Motörhead graphic shirt" },
+      { label: "Legwear", query: "black stockings", looks: "black stockings" },
+      { label: "Jacket", query: "leather jacket", looks: "leather jacket" },
+    ],
+  } }) : undefined });
+  const { data } = await (await browser()).say(bandLook, { photo: PHOTO, photoIntent: "me" });
+  expect(storeCalls.map(c => c.query)).toEqual([expect.stringMatching(/mot[oö]rhead.*(tee|shirt)/i), expect.stringMatching(/stockings/i)]);
+  expect(data.rails.map((r: any) => r.items[0].name)).toEqual(["Motörhead England Tee", "Black stockings"]);
+  if (planned) expect(data.you).toBe(true);
+});
+test.each(["me", "look"])("explicit photo shopping overrides copying the coat (%s)", async photoIntent => {
+  const { browser, storeCalls } = await server({ store: separatesStore, ai: good({ plan: {
+    photo_shows: "model", photo_note: "A trench coat.", copy_look: true, asks_for: "one garment",
+    searches: [{ label: "Coats", query: "tan trench coat", looks: "tan coat" }],
+  } }) });
+  const { data } = await (await browser()).say(photoShopping, { photo: PHOTO, photoIntent });
+  expect(storeCalls.every(c => !c.like && !/coat/i.test(c.query))).toBe(true);
+  expect(data.rails.map((r: any) => r.items[0].name)).toEqual(["White cotton shirt", "Black stockings"]);
+  expect(data.reply).toMatch(/size|measurements/i);
+  if (photoIntent === "look") expect(data.you).toBeUndefined();
+});
+
+test("a checked photo with an empty plan can still shop for a named shirt", async () => {
+  const { browser, storeCalls } = await server({ store: separatesStore, ai: good({ plan: {
+    photo_shows: "shopper", searches: [], reply: "I can't use this.", asks_for: "advice",
+  } }) });
+  const { data } = await (await browser()).say("Order her a white shirt that fits her", { photo: PHOTO, photoIntent: "me" });
+  expect(storeCalls.some(c => /\bshirt/i.test(c.query))).toBe(true);
+  expect(data.rails[0]?.items[0].name).toBe("White cotton shirt");
+  expect(data.reply).not.toContain("can't use");
+});
+
+test.each([
+  [photoShopping, ["white shirt","black stockings"]],
+  ["Show me stockings that fit her", ["stockings"]],
+  ["Buy her a shirt in my size", ["shirt"]],
+  ["Can you find her shirts that match this trench coat?", ["shirts"]],
+] as const)("explicit photo shopping without a planner uses only the named pieces: %s", async (message, queries) => {
+  const { browser, storeCalls } = await server({ store: separatesStore });
+  const { data } = await (await browser()).say(message, { photo: PHOTO, photoIntent: "me" });
+  expect(storeCalls.map(c => c.query)).toEqual(queries);
+  expect(storeCalls.every(c => !c.like)).toBe(true);
+  expect(data.rails).toHaveLength(queries.length);
+  expect(data.you).toBeUndefined();
+  expect(data.seen).toBeUndefined();
+  expect(data.reply).toMatch(/words/i);
+});
+
+test("a refused photo keeps its private plan and bytes out of stores even with named shopping requests", async () => {
+  const { browser, storeCalls } = await server({ store: separatesStore, ai: good({
+    plan:{photo_shows:"body", photo_note:"Private note",reply:"Private reply"},
+    eyes:q=> /18 years or older/.test(q) ? 0.3 : 0.98,
+  }) });
+  const { data } = await (await browser()).say(photoShopping, { photo: PHOTO, photoIntent:"me" });
+  expect(storeCalls).toHaveLength(0);
+  expect(data.rails).toEqual([]);
+  expect(data.reply).toMatch(/adult/i);
+  expect(data.seen).toBeUndefined();
+  expect(data.you).toBeUndefined();
+});
 /** Plans one jacket search, trusts every photo, shows the first three. */
 const good = (over: { plan?: object; eyes?: (q: string, n: number) => number; picks?: number[] } = {}) => (call: AiCall) =>
   isEyes(call) ? sees(over.eyes ?? ((q) => (/very same garment|under 18|underwear/.test(q) ? 0.02 : 0.95)), call.input) : isPlan(call) ? says(plan(over.plan)) : says({ picks: over.picks ?? [1, 2, 3], reply: "Black leather, cut close." });

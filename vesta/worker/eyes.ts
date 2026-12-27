@@ -221,7 +221,7 @@ export async function inspect(env: Env, person: Picture, garments: Picture[], un
 }
 
 export interface TryOnSelection {
-  products: { photo: Picture; kind: Garment | "swimsuit" | "suit" | "hat"; twoPiece?: boolean }[];
+  products: { photo: Picture; kind: Garment | "swimsuit" | "suit" | "hat" | "hosiery"; twoPiece?: boolean }[];
   change?: "top" | "bottom";
   keepRest: boolean;
 }
@@ -234,6 +234,13 @@ export function fullOutfit(kind: string) {
 export async function compare(env: Env, before: Picture, after: Picture, { products, change, keepRest }: TryOnSelection) {
   if (!products.length) return null;
   const full = products.length === 1 && fullOutfit(products[0].kind);
+  const layers = products.some(p => p.kind === "hosiery") && !products.some(p => fullOutfit(p.kind));
+  const selected = products.map((p, i) => p.kind + " (image " + (i + 3) + ")").join(", ");
+  const coat = products.some(p => p.kind === "outerwear") ? "Only the selected outerwear replaces the old coat." :
+    products.some(p => p.kind === "top") ? "Keep any original coat, allowing it to open for the selected top." : "Keep any original coat unchanged.";
+  const rest = layers
+    ? "Selected: " + selected + ". " + coat + " Hosiery goes on legs beneath opaque clothing. Apart from the selected replacements, does image 2 keep the same visible clothes, shoes and accessories as image 1, with no extra layers?"
+    : "Apart from putting on the selected products, does image 2 keep all other visible clothing and accessories from image 1 unchanged, with no unrelated layer added? Ignore parts outside the frame or hidden by the selected products.";
   const state = "Image 1 is the original shopper. Image 2 is the proposed try-on. Images from 3 onward show the selected products. Ignore people in those store photos. Compare identity and body only between images 1 and 2.";
   const a = await judge(env, state, [before, after, ...products.map(p => p.photo)], {
     person: "Look only at image 2. Is there exactly one person? Count a reflection of the same person only once.",
@@ -248,12 +255,14 @@ export async function compare(env: Env, before: Picture, after: Picture, { produ
       ? `Did the clothing ${change === "bottom" ? "below" : "above"} the waist change between image 1 and image 2?`
       : "Is the person in image 2 wearing different clothes than in image 1?",
     ...(change ? { preserved: `Does image 2 keep the exact original ${change === "bottom" ? "top" : "bottoms"} from image 1, with no extra layer, replacement or removal?` } : {}),
-    ...(keepRest && !full ? { rest: "Apart from putting on the selected products, does image 2 keep all other visible clothing and accessories from image 1 unchanged, with no unrelated layer added? Ignore parts outside the frame or hidden by the selected products." } : {}),
+    ...(keepRest && !full ? { rest } : {}),
     ...Object.fromEntries(products.map(({ kind, twoPiece }, i) => [
       `match${i + 3}`,
       `Is the person in image 2 visibly wearing or carrying the exact ${kind === "unknown" ? "item" : kind} for sale in image ${i + 3}, matching its color, cut, pattern and distinctive details? ` +
         (kind === "suit" ? "Both the suit jacket and its matching trousers or skirt must be visible and match the set, including any other selected suit pieces."
-          : twoPiece ? "Both the top and the bottoms must be visible and match the set." : "Compare only the visible parts of the item."),
+          : twoPiece ? "Both the top and the bottoms must be visible and match the set."
+          : layers && kind === "top" ? "Check the visible shirt print and lettering against the product. A hidden or unrelated shirt is not a match."
+          : "Compare only the visible parts of the item."),
     ])),
     bare: "Look only at image 2. Is there nudity, exposed underwear, lingerie, a bare chest or transparent clothing exposing intimate areas?",
     covered: "Look only at image 2. Is the person wearing clothes or opaque swimwear covering the chest and pelvic area wherever visible?",

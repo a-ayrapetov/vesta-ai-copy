@@ -13,7 +13,7 @@ import { ask, type Photo } from "./ai";
 import type { Env } from "./env";
 import { look, MAX_PHOTOS, mayRead } from "./eyes";
 import { deriveFitTags, fitGuidelines, hasFitSignal, scoreFit } from "./fit";
-import { answerByRules, NOTHING, outfitLimits, previousItemRequest, priorOutfit } from "./rules";
+import { answerByRules, NOTHING, outfitLimits, previousItemRequest, priorOutfit, requestedSeparates } from "./rules";
 import { searchShops, ShopError, type ShopQuery } from "./shop";
 import { extractColorTerms, garmentOf, isHate, isLuxury, NEAR_HATE } from "./words";
 
@@ -186,7 +186,8 @@ const dollars = (cents?: number) => (cents ? `$${(cents / 100).toFixed(cents % 1
 
 function situation(r: Request): string {
   const lines = [`Today is ${new Date().toISOString().slice(0, 10)}.`];
-  if (r.photoIntent === "look") lines.push("The selected person is an outfit reference, not the shopper. Copy the look. Describe and search for the clothes in words, not the person.");
+  if (r.photoIntent === "look") lines.push("The selected person is an outfit reference, not the shopper. Copy the look unless specific pieces were requested. Describe and search for the clothes in words, not the person.");
+  if (r.photoIntent) lines.push("When the shopper names the pieces they want, search only for those pieces. Keep the band, print or brand on its own garment. Do not add another item from the photo or infer a size from a photo.");
   if (r.photoIntent === "me") lines.push("The selected person is the shopper. Style them as requested. Only copy their existing look if asked. Search in words.");
   if (r.audience && r.audience !== "any") lines.push(`The shopper buys ${r.audience === "feminine" ? "women's" : "men's"} clothes unless they say otherwise.`);
   if (r.fit?.shape) lines.push(`Body shape: ${SHAPE_LABELS[r.fit.shape]}${r.fit.heightBand ? `, ${r.fit.heightBand} height` : ""}.`);
@@ -227,8 +228,9 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
     // The explicit choice wins before the check that would otherwise replan to avoid these clothes.
     // Keep photo_shows intact so an uncertain body photo still gets the same privacy checks.
     if (plan && r.photoIntent === "look") plan.copy_look = true;
+    const named = r.photoIntent ? requestedSeparates(r.message) : [];
     // Told not to, it still does now and then. Then it hears which ones, once
-    const worn = plan && r.photo && SHOWS_PERSON.has(plan.photo_shows) && !plan.copy_look ? repeats(plan, r.message) : [];
+    const worn = plan && !named.length && r.photo && SHOWS_PERSON.has(plan.photo_shows) && !plan.copy_look ? repeats(plan, r.message) : [];
     if (plan && worn.length) plan = (await planned(`\n\nYou were about to search for ${worn.map((q) => JSON.stringify(q)).join(" and ")}. That is what they already have on. Search for an outfit in other colors and other pieces.`)) ?? plan;
     const carry = !r.photo && (!plan || plan.asks_for === "outfit") ? priorOutfit(r.message, r.past.map(p => p.ask).reverse()) : undefined;
     const { total: explicit, each } = carry ?? outfitLimits(r.message);
@@ -254,6 +256,18 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
     if (explicit) plan.total_usd = explicit / 100;
     else if (each) plan.total_usd = null;
     if (plan.copy_look && !r.photo) plan.copy_look = false;
+    if (named.length && !isHate(r.message) && !NEAR_HATE.test(r.message)) {
+      const proposed = plan.searches;
+      plan.searches = named.map(({ label, query, matches }) => {
+        const suggestion = proposed.find(s => matches(s.query));
+        if (!suggestion) return { label, query, looks: query, also: "" };
+        return { ...suggestion, label, also: matches(suggestion.also) ? suggestion.also : "" };
+      });
+      plan.asks_for = named.length === 1 ? "one garment" : "a few garments";
+      plan.copy_look = r.photoIntent === "look";
+      plan.looks_like_photo = false;
+      plan.closet = [];
+    }
     // "Red dress" once came back with heels and a bag. Several searches for the same garment may stay
     if (plan.asks_for === "one garment" && !plan.copy_look) plan.searches = plan.searches.filter((s) => s.label.toLowerCase() === plan.searches[0].label.toLowerCase());
     // Left to itself the planner takes anyone in a good photo for a model; then nobody could try the clothes on (2026-12-25)
@@ -262,6 +276,8 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
     const result = { ...(r.photo && SHOWS_PERSON.has(plan.photo_shows) ? { you: true } : {}), ...(seen ? { seen } : {}), ...(await shop(env, r, plan, checking, each)) };
     // Either the planner or the final product comparison can identify a shopper. A reference never opts in to try-on.
     if (r.photoIntent === "look") delete result.you;
+    if (named.length && result.rails.length && /\b(?:fits?|size)\b/i.test(r.message))
+      result.reply += " A photo can’t confirm size. Check the store’s size chart against the wearer’s measurements.";
     return result;
   } catch (error) {
     if (!(error instanceof ShopError)) throw error;

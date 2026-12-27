@@ -242,7 +242,7 @@ function suitSet(name: string) {
 }
 
 // A title guides placement only. The separate photo checks decide coverage.
-type ProductKind = Category | "swimsuit" | "suit";
+type ProductKind = Category | "swimsuit" | "suit" | "hosiery";
 function placement(name: string): ProductKind {
   if (swimSet(name)) return "swimsuit";
   if (/\b(?:bikini|swim|swimsuit|bathing suit) tops?\b/i.test(name)) return "top";
@@ -253,6 +253,8 @@ function placement(name: string): ProductKind {
   if (/\b(?:t[- ]?shirt|shirt) dress(?:es)?\b/i.test(name)) return "dress";
   if (/\b(?:denim shorts?|skorts?|joggers?)\b/i.test(name)) return "bottom";
   if (/\bsweatshirts?\b/i.test(name)) return "top";
+  if (/\b(?:stockings|pantyhose|hosiery|tights)\b/i.test(name) &&
+      detectAnchorCategory(name.replace(/\b(?:control|lace|comfort|smooth|silicone)[ -]top\b/gi, "")) === "unknown") return "hosiery";
   return detectAnchorCategory(name);
 }
 
@@ -306,6 +308,24 @@ export function arrange(person: Picture, head: Box, garments: ({ name: string; p
     return {
       pictures, basics: [], change: undefined,
       prompt: `Replace the entire outfit in image 0 including any coat and its belt with the ${label} from image 2: ${garments[0].name}. Edit only the area the new ${kinds[0]} covers, including the visible skin it will cover.${pieces}${fastening} Match the exact color, cut, pattern and details in image 2, including the exact shade. Fully opaque fabric, fully dressed. Face from image 1. Preserve image 0 framing, build, hair, background, stance and accessories. Keep visible hands in place and hidden hands hidden.${personal}${feet}${cropped ? " Keep the original close crop above the waist." : ""}`,
+    };
+  }
+  if (kinds.includes("hosiery") && !kinds.some(fullOutfit)) {
+    // Hosiery is a leg accessory. It never replaces opaque lower-body coverage.
+    const layers = [
+      kinds.includes("top") ? "Change the shirt, matching its exact print, lettering and color." : "",
+      kinds.includes("outerwear") ? "Replace the old outerwear with the selected outerwear." :
+        "Keep the original coat or jacket if present." + (kinds.includes("top") ? " If needed, open only the front enough to show the shirt." : ""),
+      "Apply the selected hosiery to the legs beneath opaque bottoms. Match the exact color and pattern.",
+      kinds.includes("bottom") ? "Use the selected opaque bottoms." : undressed ? "" : "Retain the original opaque lower garment and its hem.",
+      undressed && missing.length ? "Include " + missing.join(" and ") + " for coverage." : "",
+      "Keep all other clothes, shoes and accessories unchanged unless selected. No extra layers. Fully dressed, chest and pelvis covered in opaque fabric.",
+    ].filter(Boolean).join(" ");
+    return {
+      pictures, basics: undressed ? missing : [], change: undefined,
+      prompt: "Edit the shopper in image 0. Use the face in image 1. Selected pieces: " + words.join("; ") +
+        ". Copy only those items, never the catalog models or their other clothes. " + layers +
+        " Preserve identity, hair, body shape and width, pose, hands, camera crop and background exactly. Do not invent limbs or reveal hidden areas.",
     };
   }
   return {
@@ -367,19 +387,19 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   // Nobody wears two pairs of jeans; tops and jackets can be layered
   const worn = new Set<string>();
   // A store model's shoes or hat do not change a known outfit into a footwear or hat order.
-  const shoes = new Set(clothes.filter((c, i) => !fullOutfit(c.kind) && (SHOES.test(c.name) || found.shoes[i])));
-  const hats = new Set(clothes.filter((c, i) => !fullOutfit(c.kind) && found.hat[i]));
+  const shoes = new Set(clothes.filter((c, i) => !fullOutfit(c.kind) && c.kind !== "hosiery" && (SHOES.test(c.name) || found.shoes[i])));
+  const hats = new Set(clothes.filter((c, i) => !fullOutfit(c.kind) && c.kind !== "hosiery" && found.hat[i]));
   const decent = clothes.filter((c, i) => {
     if (!found.wearable[i]) return false;
     const kind = shoes.has(c) ? "shoes" : c.kind;
-    if (["bottom", "dress", "suit", "swimsuit", "shoes", "bag"].includes(kind) && worn.has(kind)) return false;
+    if (["bottom", "dress", "suit", "swimsuit", "shoes", "bag", "hosiery"].includes(kind) && worn.has(kind)) return false;
     return worn.add(kind);
   });
   if (decent.length === 0) throw new HttpError(422, "Choose opaque clothing or swimwear. I can't try on underwear, lingerie or see-through pieces.");
 
   // With shoes in the order, a photo that ends at the thighs would get tiny legs squeezed in; with trousers and a
   // selfie the model made up a whole body and called it hers (2026-12-25). So: only what the photo has room for
-  const below = (g: (typeof clothes)[number]) => shoes.has(g) || ["shoes", "bottom", "bag", "suit", "swimsuit"].includes(g.kind);
+  const below = (g: (typeof clothes)[number]) => shoes.has(g) || ["shoes", "bottom", "bag", "suit", "swimsuit", "hosiery"].includes(g.kind);
   const visible = decent.filter((g) => (body.hips || !below(g)) && (body.feet || !shoes.has(g)));
   if (visible.length === 0) throw new HttpError(422, body.hips || decent.every((g) => shoes.has(g)) ? "For shoes I need a photo with your feet in it." : "Your photo ends above your waist, so there's no room for this. Use one from the knees up. Here's your look, laid out meanwhile.");
   // Some pieces can drop out before framing. Explain partial results without putting store titles into a header.
@@ -387,7 +407,11 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   if (visible.length < garments.length) {
     notes.push(`This preview shows ${visible.length} of ${garments.length} pieces.`);
     if (clothes.length < garments.length) notes.push("A store photo didn't load.");
-    if (found.wearable.some(ok => !ok)) notes.push("I couldn't verify every piece.");
+    if (found.wearable.some(ok => !ok)) {
+      notes.push(clothes.some((g, i) => g.kind === "hosiery" && !found.wearable[i])
+        ? "I couldn't verify the hosiery, so I left it out. Try opaque tights."
+        : "I couldn't verify every piece.");
+    }
     if (decent.length < found.wearable.filter(Boolean).length) notes.push("I left out a second item of the same kind.");
     if (visible.length < decent.length) notes.push(body.hips ? "Your feet aren't in this photo, so the shoes aren't on it."
       : "Your photo ends above your waist, so this is only the top half. Use one from the knees up to see the whole look.");
@@ -443,7 +467,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   // Every picture is looked at before she sees it. Measured on 2026-12-24: good ones score 0.94 and more for the same
   // person, and a woman who came back as the model from the jeans photo scored 0.30
   // With only a bag, shoes or a scarf to add, the clothes are meant to stay. "The Lynn" could be anything, so it counts as clothes
-  const dressing = full || visible.some((g) => !["shoes", "bag", "accessory"].includes(g.kind) && !shoes.has(g) && !hats.has(g) && !WORN_WITH.test(g.name));
+  const dressing = full || visible.some((g) => !["shoes", "bag", "accessory", "hosiery"].includes(g.kind) && !shoes.has(g) && !hats.has(g) && !WORN_WITH.test(g.name));
   let why = "I couldn't get a picture that really looks like you this time. Try again, or use another photo.";
   let tries = 0, made = 0, canReview = false;
   while (tries++ < 3 && made < 2) {
@@ -497,8 +521,10 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       }
       if ((change && seen.preserved < 0.9) || (!full && selection.keepRest && seen.rest < 0.9)) {
         canReview = true;
-        why = "I couldn't keep the rest of your outfit unchanged. Here's the look laid out instead.";
-        prompt += " Important: keep every unselected item exactly as it was. Do not add a layer.";
+        why = "The preview changed clothing you didn’t select. " + (garments.length > 1
+          ? "Try one piece at a time or choose a photo where each piece will be visible."
+          : "Try a photo where the rest of your outfit is clearly visible.");
+        prompt += " Start again from image 0. Keep every unselected item exactly as it was. Add only the selected pieces, no unrelated layers.";
         continue;
       }
       if (hands > 2) {
@@ -616,6 +642,9 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         throw new HttpError(503, "I couldn't confirm the preview allowance. Please try again later.");
       }
     }
+  }
+  if (canReview && visible.length < garments.length) {
+    why = "I could only use " + visible.length + " of " + garments.length + " pieces. " + notes.slice(1).join(" ") + " " + why;
   }
   throw canReview ? new PreviewMismatch(why) : new HttpError(503, why);
 }

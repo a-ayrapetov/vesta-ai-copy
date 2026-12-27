@@ -1,0 +1,11 @@
+.tryon .piece-count { color: var(--wine); font-weight: 600; }
+.fitting-items li.piece-choice {
+  grid-template-columns: min(21%, 4rem) minmax(0, 1fr) 44px;
+  gap: min(.6rem, 12px);
+  padding: .55rem 0;
+}
+.fitting-items .piece-choice img { height: 4.5rem; }
+.fitting-items .piece-choice strong { font-size: 1.25rem; }
+.fitting-items .piece-choice label { display: grid; place-items: center; min-height: 44px; cursor: pointer; }
+.fitting-items .piece-choice input { width: min(1.4rem, 32px); height: min(1.4rem, 32px); margin: 0; accent-color: var(--wine); cursor: inherit; }
+.fitting-items .piece-choice input:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }

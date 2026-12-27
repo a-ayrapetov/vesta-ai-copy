@@ -45,6 +45,67 @@ async function preview(names: string[], results: Scores[], options: { input?: Sc
   return { answer, drawn, checks, aiCalls };
 }
 
+const separates = ["Motörhead England Tee", "Black Celestial Fishnet Tights"];
+test("hosiery is a layer and never passes as opaque bottoms for coverage", async () => {
+  const { answer, checks, aiCalls } = await preview(separates, [{}], { input: { undressed: 0.96, shoes3: 0.97 } });
+  expect(answer.status).toBe(200);
+  expect(answer.headers.get("x-vesta-note")).toMatch(/jeans/);
+  expect(checks[0].questions.match4.instructions).toContain("hosiery");
+  const { body, contentType } = aiCalls.find(isTryOn)!.input.multipart;
+  const form = await new Response(body, { headers: { "content-type": contentType } }).formData();
+  expect(form.get("prompt")).toContain("plain straight blue jeans");
+});
+test("unverified hosiery is disclosed as omitted and isn't sent for generation", async () => {
+  const { answer, checks } = await preview(separates, [{}], { input: { bare3: 0.99 } });
+  expect(answer.headers.get("x-vesta-note")).toMatch(/hosiery/i);
+  expect(checks[0].questions.match4).toBeUndefined();
+});
+test.each([false, true])("shirt and hosiery agree about the selected layers before and after retry, jacket %s", async jacket => {
+  const names = jacket ? [...separates, "Remind Me Later Faux Leather Jacket - Black"] : separates;
+  const { answer, checks, aiCalls } = await preview(names, [{ rest: 0.89 }, { rest: 0.9 }]);
+  expect(answer.status).toBe(200);
+  expect(checks).toHaveLength(2);
+  for (const [attempt, call] of aiCalls.filter(isTryOn).entries()) {
+    const { body, contentType } = call.input.multipart;
+    const form = await new Response(body, { headers: { "content-type": contentType } }).formData();
+    const prompt = String(form.get("prompt"));
+    expect(prompt).toMatch(/opaque bottoms/i);
+    expect(prompt).toMatch(/print/i);
+    expect(prompt).toMatch(jacket ? /replace.*outerwear/i : /keep.*original.*coat/i);
+    expect(prompt).not.toContain("Do not add a layer.");
+    const { match3, match4, rest } = checks[attempt].questions;
+    expect(match3.instructions).toMatch(/print/i);
+    expect(match4.instructions).toContain("exact hosiery for sale in image 4");
+    expect(rest.instructions).toContain("top (image 3)");
+    expect(rest.instructions).toContain("hosiery (image 4)");
+    expect(rest.instructions.includes("outerwear (image 5)")).toBe(jacket);
+  }
+});
+test("hosiery alone never calls for opening a coat or replacing the shirt", async () => {
+  const { answer, checks, aiCalls } = await preview(["Navy pantyhose"], [{changed:0.1}]);
+  expect(answer.status).toBe(200);
+  expect(checks[0].questions.rest.instructions).not.toContain("allowing it to open");
+  const {body,contentType}=aiCalls.find(isTryOn)!.input.multipart;
+  const form = await new Response(body, {headers:{"content-type":contentType}}).formData();
+  expect(form.get("prompt")).not.toContain("open only the front");
+});
+test.each(["Opaque stockings", "Black tights", "Navy pantyhose", "Control-top tights","Lace top stockings"])("hosiery requires legs in the photo: %s", async name => {
+  const { answer, drawn } = await preview([name], [{}], { framing: { hips: false, feet: false } });
+  expect(answer.status).toBe(422);
+  expect(drawn).toBe(0);
+});
+test("an excluded product is explained even if the remaining fitting fails", async () => {
+  const { answer, checks } = await preview(separates, [{ preserved: 0.89 }], { input: { bare3: 0.99 } });
+  expect(answer.status).toBe(503);
+  expect(answer.data.message).toMatch(/1 of 2|one of the pieces/i);
+  expect(answer.data.message).not.toMatch(/Motörhead|Celestial/);
+  expect(checks[0].questions.match4).toBeUndefined();
+});
+test.each([{rest:0.89},{match4:0.84},{covered:0.89},{same:0.1,face:0.1},{minor:0.95}])("tee and hosiery reject an unverified pair %j", async fault => {
+  const { answer } = await preview(separates, [fault]);
+  expect(answer.status).toBe(503);
+});
+
 test("one output check compares four separate products, even when the generator sees two collages", async () => {
   const { answer, checks, aiCalls } = await preview(look, [{ match6: 0.85 }]);
   expect(answer.status).toBe(200);

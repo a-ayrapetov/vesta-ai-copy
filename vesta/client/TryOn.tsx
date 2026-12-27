@@ -5,6 +5,7 @@ import { PhotoButton } from "./PhotoButton";
 import { PersonButton, PersonPicker } from "./PersonPicker";
 import { ANDROID_APP, fileFrom, IPHONE, money, Offline, photoAt, PhotoReviewRequired, shrink, wear } from "./api";
 import * as store from "./store";
+import "./Fitting.css";
 
 /** The shopper's photo as a data URL, kept until the page closes, so nobody has to choose it twice. On the phone for longer only if they say so. */
 let me: string | undefined;
@@ -21,13 +22,16 @@ function sellerFor(item: Item) {
 export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void }) {
   // Previously saved photos may predate the person picker. Review again before sending.
   const [last, setLast] = useState(me);
-  const [allowBasics, setAllowBasics] = useState(false);
-  const [photo, setPhoto] = useState<string>();
+  // Positions are fixed for this open look. Different variants can share a product ID.
+  const [excluded, setExcluded] = useState<number[]>([]);
+  const selected = items.filter((_, index) => !excluded.includes(index));
+  // A send belongs to one confirmed photo and piece list. Editing the list cannot trigger it.
+  const [request, setRequest] = useState<{ photo: string; items: Item[]; allowBasics: boolean }>();
+  const photo = request?.photo;
   const [picture, setPicture] = useState<string>();
   const [made, setMade] = useState<File>();
   const [note, setNote] = useState("");
   const [problem, setProblem] = useState("");
-  const [attempt, setAttempt] = useState(0); // choosing the same photo again is a second try
   const [retry, setRetry] = useState<"offline" | "review">();
   const [solo, setSolo] = useState<{ original: File; preview: string }>();
   const [reading, setReading] = useState(false);
@@ -80,13 +84,13 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
   };
 
   useEffect(() => {
-    if (!photo) return;
+    if (!request) return;
     let gone = false, address = "";
     const stop = new AbortController(); // closing the sheet stops the request, so no picture is made for nobody
     setPicture(undefined);
     setProblem("");
     setRetry(undefined);
-    wear(photo, items, allowBasics, stop.signal).then(
+    wear(request.photo, request.items, request.allowBasics, stop.signal).then(
       (done) => {
         address = done.address;
         if (gone) return URL.revokeObjectURL(address);
@@ -103,14 +107,12 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
       },
     );
     return () => { gone = true; stop.abort(); URL.revokeObjectURL(address); };
-  }, [photo, attempt, allowBasics, items.map((i) => i.id).join()]);
+  }, [request]);
 
   const usePhoto = (preview: string, basics = false) => {
-    setAllowBasics(basics);
     rememberMe(preview);
     setSolo(undefined);
-    setPhoto(preview);
-    setAttempt(n => n + 1);
+    setRequest({ photo: preview, items: selected, allowBasics: basics });
   };
 
   // A replacement may fail to decode or be cancelled. Retire the old request
@@ -118,12 +120,22 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
   const retirePhoto = () => {
     if (!photo) return;
     setLast(me);
-    setPhoto(undefined);
+    setRequest(undefined);
     setPicture(undefined);
     setMade(undefined);
     setProblem("");
     setRetry(undefined);
   };
+  const changePiece = (index: number, include: boolean) => {
+    if (reading || writing || solo || (photo && !problem) || (!include && selected.length === 1)) return;
+    retirePhoto();
+    setExcluded(previous => {
+      if (include) return previous.filter(value => value !== index);
+      if (previous.includes(index) || previous.length >= items.length - 1) return previous;
+      return [...previous, index];
+    });
+  };
+
   const startChoice = () => { if (!picture) retirePhoto(); };
 
   const choose = async (file?: File, confirmed = false, basics = false) => {
@@ -161,13 +173,13 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
   };
 
   const retryOffline = async () => {
-    if (!photo || retry !== "offline" || reading || writing) return;
+    if (!request || retry !== "offline" || reading || writing) return;
     const current = ++version.current;
     setReading(true);
     try {
-      if (!await currentPhoto(photo, current)) return;
+      if (!await currentPhoto(request.photo, current)) return;
       setRetry(undefined);
-      setAttempt(n => n + 1);
+      setRequest({ ...request });
     } catch {
       if (version.current === current) setProblem("I couldn't check this photo. Nothing was sent this time. Try again or choose a photo.");
     } finally {
@@ -205,13 +217,27 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     }
   };
 
-  const finishedLook = !!picture && items.length > 1;
+  const multiple = items.length > 1;
+  const finishedLook = !!picture && multiple;
+  const choosing = multiple && (!photo || !!problem);
+  const pieces = finishedLook && request ? request.items : items;
+  const photoAction = (
+    <>
+      {!photo && last && <button type="button" className="button last-photo" disabled={reading || writing} onClick={() => void reviewPhoto(last)}>
+        <img src={last} alt="" />Review last photo
+      </button>}
+      {retry === "offline" && photo && <button type="button" className="button" disabled={reading || writing}
+        onClick={() => void retryOffline()}>Try again</button>}
+      {retry === "review" && photo && <button type="button" className="button main" disabled={reading || writing}
+        onClick={() => void reviewPhoto(photo)}>Review this photo again</button>}
+    </>
+  );
   return (
     <div className="tryon">
-      <h2 id="sheet-name">{items.length > 1 ? "This look on you" : "Try it on"}</h2>
+      <h2 id="sheet-name">{multiple ? "This look on you" : "Try it on"}</h2>
       {problem && <p role="alert">{problem}</p>}
       {photo && !problem && (picture
-        ? <img className="worn" src={picture} alt={`You wearing ${items.map((i) => i.name).join(", ")}`} />
+        ? <img className="worn" src={picture} alt={`You wearing ${pieces.map((i) => i.name).join(", ")}`} />
         : <div className="dressing">
           <p role="status">Creating and checking your preview. This can take about a minute.</p>
           <div className="dressing-photo"><img src={photo} alt="Your photo" /></div>
@@ -219,14 +245,17 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
       )}
       {picture && note && <p>{note}</p>}
       {picture && <p className="quiet">Made by AI. It shows the style and color, not your size.</p>}
-      {finishedLook && <h3>Shop this look</h3>}
+      {finishedLook && <h3>{pieces.length > 1 ? "Shop this look" : "Shop this piece"}</h3>}
+      {choosing && (retry || (!photo && last)) && <div className="actions">{photoAction}</div>}
+      {choosing && <p className="piece-count" role="status">Choose pieces · {selected.length} of {items.length} selected</p>}
       {(!photo || problem || finishedLook) && (
         <ul className="fitting-items" aria-label={finishedLook ? "Pieces in this look" : "What you’re trying on"}>
-          {items.map(item => {
+          {pieces.map((item, index) => {
+            const included = !excluded.includes(index);
             const seller = finishedLook && sellerFor(item);
             const sizes = item.sizes.length === 1 ? "Listed size " + item.sizes[0]
-              : finishedLook && item.sizes.length ? "Listed sizes " + item.sizes.join(", ") : "";
-            return <li key={item.id}>
+              : multiple && item.sizes.length ? "Listed sizes " + item.sizes.join(", ") : "";
+            return <li key={index} className={choosing ? "piece-choice" : undefined}>
               <img src={photoAt(item.image, 180)} alt="" />
               <div><strong>{item.name}</strong>
                 <span>{[item.priceCents !== undefined ? money(item.priceCents) : "", sizes,
@@ -234,23 +263,22 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
                 {seller && <a tabIndex={0} className="seller-link" href={item.url} target="_blank" rel="noopener noreferrer"
                   aria-label={`View at ${seller}, ${item.name}`}>View at {seller} ↗</a>}
               </div>
+              {choosing && <label>
+                <input type="checkbox" aria-label={`Try on ${item.name}`} checked={included}
+                  disabled={reading || writing || !!solo || (included && selected.length === 1)}
+                  onChange={e => changePiece(index, e.target.checked)} />
+              </label>}
             </li>;
           })}
         </ul>
       )}
       {!photo && <p>Choose a clear photo from head to knees. You’ll review it before sending.</p>}
       <div className="actions">
-        {!photo && last && <button type="button" className="button last-photo" disabled={reading || writing} onClick={() => void reviewPhoto(last)}>
-          <img src={last} alt="" />Review last photo
-        </button>}
+        {!multiple && photoAction}
         {/* On an iPhone a download goes to Files, or nowhere from a Home Screen app; its share sheet has Save Image */}
         {picture && made && !ANDROID_APP && (IPHONE && navigator.canShare?.({ files: [made] })
           ? <button className="button main" onClick={() => void navigator.share({ files: [made] }).catch(() => {})}>Save or share the picture</button>
           : <a tabIndex={0} className="button main" href={picture} download={made.name}>Save the picture</a>)}
-        {retry === "offline" && photo && <button type="button" className="button" disabled={reading || writing}
-          onClick={() => void retryOffline()}>Try again</button>}
-        {retry === "review" && photo && <button type="button" className="button main" disabled={reading || writing}
-          onClick={() => void reviewPhoto(photo)}>Review this photo again</button>}
         <PhotoButton className={photo ? "button" : "button main"} disabled={reading} onFiles={([file]) => void choose(file)}><Icon name="camera" />{photo ? "Use another solo photo" : "Choose a photo of just you"}</PhotoButton>
         <PersonButton mode="tryon" disabled={reading} onStart={startChoice} onPick={(file, _, basics) => void choose(file, true, basics)} />
         {solo && <PersonPicker mode="tryon" file={solo.original} close={() => setSolo(undefined)}
