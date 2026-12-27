@@ -27,7 +27,7 @@ const kept = () => { try { return sessionStorage.getItem(KEPT) ?? undefined; } c
 const keep = (id?: string) => { try { id ? sessionStorage.setItem(KEPT, id) : sessionStorage.removeItem(KEPT); } catch { /* private mode: then it is not kept */ } };
 
 /** A question on its way: being answered, waiting for a connection, or not answered. More than one can wait, also in different chats. */
-interface Question extends Sent { chatId: string; at: number; tries: number; unsent?: boolean; interruptedPhoto?: boolean }
+interface Question extends Sent { chatId: string; at: number; tries: number; unsent?: boolean; interruptedPhoto?: boolean; photoReviewed?: boolean }
 const OUTBOX = "outbox", TRIES = 5, STALE_MS = 12 * 3600_000;
 const WAITING = "No connection. I'll send this by itself as soon as you're back.";
 
@@ -140,6 +140,11 @@ function Vesta() {
     if (!mine.ready) return;
     void store.get<Question[]>("notes", OUTBOX).catch(() => undefined).then((old = []) => {
       if (old.length) change((all) => [...old.map((q): Question => {
+        // Offline status only describes dispatch. Older apps never asked who was in the photo.
+        if (q.request.photo && q.photoReviewed !== true) {
+          return { ...q, request: { message: q.request.message }, lostPhoto: true, state: "failed",
+            message: "This photo needs a fresh review. Add your photo again." };
+        }
         // The older queue used "waiting" even if the original request had already reached the server.
         const unsent = q.state === "waiting" && q.unsent === true && q.tries === 0;
         const tries = unsent ? 0 : Math.max(1, (q.tries ?? 0) + (q.state === "asking" ? 1 : 0));
@@ -170,13 +175,13 @@ function Vesta() {
 
   /** To the chat. Only when it is not open already: every question was a step for the Back button. */
   const toChat = () => { if (location.pathname !== "/") go("/"); };
-  const ask = async (request: QuestionRequest) => {
+  const ask = async ({ photoReviewed, ...request }: QuestionRequest) => {
     toChat();
     const id = now.current.chatId ?? crypto.randomUUID();
     // Three taps before the screen has changed once are one question
     if (now.current.questions.some((q) => q.chatId === id && q.state === "asking")) return;
     now.current.chatId = id;
-    const question: Question = { id: crypto.randomUUID(), chatId: id, request, state: "asking", at: Date.now(), tries: 0 };
+    const question: Question = { id: crypto.randomUUID(), chatId: id, request, photoReviewed, state: "asking", at: Date.now(), tries: 0 };
     const queue = !request.shopOnly && now.current.questions.some((q) => q.chatId === id && q.state === "waiting");
     setChatId(id);
     // Something is waiting in this chat already: it goes first, so the answers come in the order of the questions
@@ -186,7 +191,7 @@ function Vesta() {
   };
   const again = (id: string) => {
     const q = now.current.questions.find((x) => x.id === id);
-    if (q && q.state !== "asking") void send({ ...q, tries: 0 }).then((through) => { if (through) void flush(); });
+    if (q && !q.lostPhoto && q.state !== "asking") void send({ ...q, tries: 0 }).then((through) => { if (through) void flush(); });
   };
 
   const open = (id?: string) => {

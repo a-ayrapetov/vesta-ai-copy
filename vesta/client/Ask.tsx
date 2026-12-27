@@ -10,7 +10,7 @@ import { PhotoButton } from "./PhotoButton";
 import { PersonButton, PersonPicker } from "./PersonPicker";
 import { EmptyRail, Rail, useWear } from "./Rail";
 
-export type QuestionRequest = ChatRequest & { shopOnly?: true };
+export type QuestionRequest = ChatRequest & { shopOnly?: true; photoReviewed?: true };
 export interface Sent { id: string; request: QuestionRequest; state: "asking" | "waiting" | "failed"; labels?: string[]; message?: string; lostPhoto?: boolean }
 /** A photo sent with a question stays on this screen only; it is not stored, so a reopened chat has none. */
 export type ShownTurn = Turn & { photo?: string };
@@ -166,7 +166,9 @@ function Composer({ busy, first, onAsk, box, photo, problem, onPhoto, onDrop }: 
   const send = (item?: Attachment, shopOnly = false) => {
     const message = text.trim() || (item?.photoIntent === "look" ? "Find this look" : item ? "What would suit me?" : "");
     if (!message || busy || (shopOnly && item)) return;
-    onAsk(shopOnly ? { message, shopOnly: true } : { message, photo: item?.photo, photoIntent: item?.photoIntent });
+    onAsk(shopOnly ? { message, shopOnly: true } : {
+      message, photo: item?.photo, photoIntent: item?.photoIntent, photoReviewed: item ? true : undefined,
+    });
     setText("");
     onDrop();
   };

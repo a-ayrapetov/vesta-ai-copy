@@ -1,5 +1,5 @@
 """Offline picker exercise. Actual bundled detector. Only shopping and AI replies are fixtures."""
-from base64 import b64decode
+from base64 import b64decode, b64encode
 from io import BytesIO
 import json
 import os
@@ -56,7 +56,7 @@ def exercise(browser, case="group"):
     ctx = browser.new_context(viewport={"width": 384, "height": 740}, is_mobile=True, has_touch=True,
                               service_workers="block", locale="en-GB", offline=True)
     # The network stays offline. Simulate connectivity only for Vesta's local queue.
-    ctx.add_init_script("Object.defineProperty(navigator, 'onLine', {get: () => true})")
+    ctx.add_init_script("Object.defineProperty(navigator, 'onLine', {get: () => true, configurable: true})")
     page = ctx.new_page()
     page.set_default_timeout(15000)
     external, problems, writes, models = [], [], [], []
@@ -116,6 +116,41 @@ def exercise(browser, case="group"):
         page.locator(".welcome").wait_for()
         duo = fixture(page)
         assert not models
+        if case == "legacy":
+            # The previous app marked offline photos unsent without reviewing any of them.
+            original = "data:image/png;base64," + b64encode(duo["buffer"]).decode()
+            page.evaluate("""async photo => {
+              const db=await new Promise((ok,no)=>{const r=indexedDB.open('vesta'); r.onsuccess=()=>ok(r.result);r.onerror=no});
+              const tx=db.transaction('notes','readwrite');
+              tx.objectStore('notes').put([true,false].map(unsent=>({id:'before-'+unsent,chatId:'before',
+                tries:0,state:'waiting',at:Date.now(),unsent,request:{message:'old group '+unsent,photo}})), 'outbox');
+              await new Promise((ok,no)=>{tx.oncomplete=ok;tx.onabort=no}); db.close();
+            }""", original)
+            page.reload()
+            expect(page.locator(".turn h2")).to_have_count(2)
+            assert not writes and not button("Send it again").count(), "unreviewed legacy group can be replayed"
+            expect(page.locator(".turn [role=alert]")).to_have_count(2)
+            assert not note("outbox") and not problems and not external and not writes
+            print(name, "PASS both unreviewed legacy photos require reattachment", flush=True)
+            return
+        if case == "approved":
+            page.evaluate("Object.defineProperty(navigator,'onLine',{get:()=>false,configurable:true})")
+            select(".welcome", duo)
+            button("Person 2").tap()
+            button("Find this look").tap()
+            page.locator(".attached").wait_for()
+            button("Send").tap()
+            page.locator(".turn [role=alert]").wait_for()
+            queued = note("outbox")
+            assert queued[0].get("photoReviewed") is True and not writes
+            check_pixels(queued[0]["request"]["photo"], "red")
+            page.reload()
+            button("See this look on me").wait_for()
+            assert len(writes) == 1 and writes[0][1]["photoIntent"] == "look"
+            check_pixels(writes[0][1]["photo"], "red")
+            assert not problems and not external
+            print(name, "PASS confirmed offline selection sends only one cutout once", flush=True)
+            return
         if case == "interrupted":
             # WebKit may abort the in-flight fetch just before it tears down a page.
             page.locator(".composer-row input").first.set_input_files(duo)
@@ -158,7 +193,7 @@ def exercise(browser, case="group"):
             assert not writes and not problems and not external
             print(name, "PASS ordinary input, Enter, Send, cancellation, zero uploads", flush=True)
             return
-        if case in ("saved", "drop", "garment"):
+        if case in ("saved", "drop", "garment", "stale"):
             # Mimic a previously saved selfie and a shopper who wants to change it.
             page.evaluate("""async () => {
               const img = new Image(); img.src='/shop/campaign.webp'; await img.decode();
@@ -192,13 +227,39 @@ def exercise(browser, case="group"):
             assert not problems and not external
             print(name, "PASS", case, "clothing search preserved the stored and current photo", flush=True)
             return
-        if case in ("saved", "drop"):
+        if case in ("saved", "drop", "stale"):
             page.locator(".composer textarea").fill("boots")
             button("Send").tap()
             button("See this look on me").tap()
             page.locator(".last-photo, .dressing, .worn").first.wait_for()
             assert len(writes) == 1 and not page.locator(".dressing,.worn").count(), "remembered photo silently sent"
             shot("reuse")
+            if case == "stale":
+                # An older tab must never remove a different photo that someone just chose to keep.
+                other = ctx.new_page()
+                other.goto(ORIGIN)
+                other.locator(".welcome").wait_for()
+                replacement = other.evaluate("""async () => {
+                  const img = new Image(); img.src='/shop/campaign.webp'; await img.decode();
+                  const c=document.createElement('canvas'); c.width=320; c.height=320;
+                  c.getContext('2d').drawImage(img,0,0,320,320);
+                  const next=c.toDataURL('image/jpeg');
+                  const db=await new Promise((ok,no)=>{const r=indexedDB.open('vesta'); r.onsuccess=()=>ok(r.result);r.onerror=no});
+                  const tx=db.transaction('notes','readwrite');
+                  tx.objectStore('notes').put(next,'me');
+                  await new Promise((ok,no)=>{tx.oncomplete=ok;tx.onabort=no}); db.close();
+                  return next;
+                }""")
+                other.close()
+                previous = page.locator(".tryon .last-photo img")
+                assert replacement != previous.get_attribute("src") and saved_photo() == replacement
+                button("Remove saved photo").tap()
+                assert saved_photo() == replacement, "older tab deleted the replacement photo"
+                expect(page.locator(".tryon [role=alert]")).to_contain_text("another tab")
+                expect(previous).to_have_attribute("src", replacement)
+                assert saved_photo() == replacement and len(writes) == 1 and not problems and not external
+                print(name, "PASS stale removal protects another tab's photo", flush=True)
+                return
             button("Review last photo").tap()
             button("Use my solo photo").wait_for()
             shot("solo")
@@ -343,7 +404,7 @@ if __name__ == "__main__":
         for engine in (api.chromium, api.webkit):
             browser = engine.launch()
             try:
-                for case in ("group", "ordinary", "saved", "drop", "garment", "garment_empty", "interrupted"):
+                for case in ("group", "ordinary", "saved", "drop", "stale", "garment", "garment_empty", "interrupted", "legacy", "approved"):
                     exercise(browser, case)
             finally:
                 browser.close()

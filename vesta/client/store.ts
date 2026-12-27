@@ -36,6 +36,27 @@ export const put = (shelf: Shelf, key: string, value: unknown, durability: IDBTr
   run<void>(shelf, "readwrite", (s) => s.put(value, key), (m) => void m.set(key, value), durability);
 export const drop = (shelf: Shelf, key: string) => run<void>(shelf, "readwrite", (s) => s.delete(key), (m) => void m.delete(key));
 
+/** A stale tab must never replace or remove a photo saved in another tab. */
+export async function replacePhoto(expected: string | undefined, next: string | undefined): Promise<boolean> {
+  let matched = false;
+  await run<void>("notes", "readwrite", (s) => {
+    const request = s.get("me");
+    request.onsuccess = () => {
+      if (request.result !== expected) return;
+      if (next === undefined) s.delete("me");
+      else s.put(next, "me");
+      matched = true;
+    };
+    return request;
+  }, (m) => {
+    if (m.get("me") !== expected) return;
+    if (next === undefined) m.delete("me");
+    else m.set("me", next);
+    matched = true;
+  }, "strict");
+  return matched;
+}
+
 /** Two tabs can wake up with the same offline question. Claim its first send in one transaction. */
 export async function claimQueued(id: string, lifetime: number): Promise<boolean> {
   let claimed = false;

@@ -51,6 +51,24 @@ test.each([
   ["boots under $50 all in", { maxPriceCents: 5000 }],
   ["boots under $50 altogether", { maxPriceCents: 5000 }],
   ["boots for under $50 everything included", { maxPriceCents: 5000 }],
+  ["look for black boots under $50 total", { maxPriceCents: 5000 }],
+  ["boots with a vintage look under $50 total", { maxPriceCents: 5000 }],
+  ["boots in both black and white under $50 total", { maxPriceCents: 5000 }],
+  ["boots under $50 - 8 wide", { maxPriceCents: 5000 }],
+  ["boots, EU 43 - $50 max", { maxPriceCents: 5000 }],
+  ["boots UK 9.5 - $50 max", { maxPriceCents: 5000 }],
+  ["boots size 8 - $50 max", { maxPriceCents: 5000 }],
+  ["boots US 9 - $40-50", { minPriceCents: 4000, maxPriceCents: 5000 }],
+  ["boots $40-50", { minPriceCents: 4000, maxPriceCents: 5000 }],
+  ["boots 40 - $50", { minPriceCents: 4000, maxPriceCents: 5000 }],
+  ["look for both a coat and black boots under $50 total", {}],
+  ["boots and a necklace under $50 total", {}],
+  ["boots and a watch under $50 total", {}],
+  ["boots and a backpack under $50 total", {}],
+  ["boots and earrings under $50 total", {}],
+  ["boots and sunglasses under $50 total", {}],
+  ["a complete look for $100 total", {}],
+  ["$80 total for both", {}],
   ["coat and black boots under $50 total", {}],
   ["boots plus a winter coat under $50 total", {}],
   ["boots and black jeans under $50 total", {}],
@@ -70,6 +88,8 @@ test.each([
 test("stripping a price keeps the size on either side of 'and'", () => {
   expect(withoutPrices("boots size 8 and $50 max")).toContain("size 8");
   expect(withoutPrices("boots under $50 and 8 wide")).toContain("8 wide");
+  expect(withoutPrices("boots under $50 - 8 wide")).toContain("8 wide");
+  expect(withoutPrices("boots, EU 43 - $50 max")).toContain("EU 43");
 });
 
 // The store deliberately ignores every filter. Check both what was sent and what a shopper sees.

@@ -10,14 +10,16 @@ const UNIT = /^(?:feet|foot|ft|inch(?:es)?|cm|years?|yrs?|lbs?|kg|pieces?|items?
 const AGE = /\b(?:age[sd]?|people|someone|adults?|kids?|children|boys?|girls?|women|men|teens?)\s+(?:under|over|above|below|at least|at most)$/i;
 const TOGETHER = /\b(?:for everything|whole (?:outfit|look|set|order|wardrobe|ensemble)|insgesamt|zusammen|alles|todo|en tout)\b|всё|вместе|всего/i;
 const TOTAL = /\b(?:total|altogether|together|all in|everything)\b/i;
-const MULTIPLE = /\b(?:outfits?|looks?|ensembles?|both|pieces|items|go(?:es)? with|wear with)\b/i;
+// A complete look can have a shared budget. "Look for", "vintage look" and "both colors" cannot establish one.
+const MULTIPLE = /\b(?:outfits?|(?:complete|entire|full|head.to.toe) looks?|ensembles?|for both(?=$|[.,?!])|pieces|items|go(?:es)? with|wear with)\b/i;
 const PIECE = /\b(?:boots?|shoes?|sneakers?|loafers?|heels?|sandals?|socks?|tops?|shirts?|tees?|blouses?|sweaters?|hoodies?|cardigans?|pants|trousers|jeans|shorts|skirts?|leggings|dress(?:es)?|suits?|coats?|jackets?|blazers?|vests?|bags?|purses?|hats?|caps?|belts?|scarf|scarves|gloves?)\b/i;
+const ACCESSORY = /\b(?:necklaces?|bracelets?|earrings?|rings?|watch(?:es)?|backpacks?|handbags?|totes?|clutch(?:es)?|sunglasses|jewel(?:ry|lery))\b/i;
 
 // Look for products on both sides. "Coat and black boots" is a pair. "Boots in black and white" is one item.
 function sharedBudget(message: string) {
   if (TOGETHER.test(message)) return true;
   if (!TOTAL.test(message)) return false;
-  return MULTIPLE.test(message) || message.split(/\b(?:and|plus)\b|[+&]/i).filter(part => PIECE.test(part)).length > 1;
+  return MULTIPLE.test(message) || message.split(/\b(?:and|plus)\b|[+&]/i).filter(part => PIECE.test(part) || ACCESSORY.test(part)).length > 1;
 }
 
 interface Bounds { minPriceCents?: number; maxPriceCents?: number }
@@ -43,6 +45,8 @@ function priceTokens(message: string, currencyAllowance: number) {
     if (!currency) {
       if (AGE.test(before) || /\bair\s+max$/i.test(before) || UNIT.test(after) || /\p{L}/u.test(message[end] ?? "")) continue;
       if (!upper && !lower) {
+        // A dash can separate a size from the budget, even when one side has a currency sign.
+        if (/\b(?:sizes?|eu|us|uk)\s*:?$/i.test(before) || /^(?:wide|narrow|long|short|regular|tall|petite|[lrsw])\b/i.test(after)) continue;
         const prev = numbers[i - 1], next = numbers[i + 1];
         const to = next && (next[1] || next[3]) && joinsPrices(message, m.index, end, next.index);
         const from = prev && (prev[1] || prev[3]) && joinsPrices(message, prev.index, prev.index + prev[0].length, m.index);

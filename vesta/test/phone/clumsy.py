@@ -168,7 +168,7 @@ def upgrade(p,c):
     }""")
     p.reload(); p.wait_for_selector('.turn .reply:not([role=status])'); p.wait_for_timeout(1200)
     t('upgrade retries ambiguous text without AI',len(attempts)>=1 and attempts[0].get('retryWithoutAI')==True)
-    t('upgrade waits for a tap for old photos and closet requests',len(attempts)==1 and p.get_by_role('button',name='Send it again').count()==2,len(attempts))
+    t('upgrade requires reattaching photos and a tap for closet requests',len(attempts)==1 and p.get_by_role('button',name='Send it again').count()==1 and 'Add your photo again' in p.inner_text('.turn:has-text("old photo")') and not p.locator('.sent-photo').count(),len(attempts))
     p.get_by_role('button',name='Send it again').last.click()
     p.wait_for_function("!document.querySelector('.turn [role=status]')")
     t('a deliberate retry can use the closet',len(attempts)==2 and attempts[-1].get('wardrobeId')=='own-abc' and not attempts[-1].get('retryWithoutAI'))

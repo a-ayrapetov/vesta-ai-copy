@@ -29,6 +29,12 @@ The existing [Clef 2](https://developers.cloudflare.com/workers-ai/models/clef-2
 
 Run the normal checks, build and run `python -B test/phone/people.py` with Playwright, Pillow, Chromium and WebKit. Set `VESTA_PEOPLE_SHOTS` to an existing local folder to inspect screenshots. Both engines at 384 by 740 ran the local model, checked color markers in intercepted requests and blocked uploads on cancellation. Separate offline trials isolated three people in a spaced portrait and declined both people in an overlapping pair. Some edges and accessories were clipped. The 466 automated tests include simulated model replies, no live generation. Next, with permission and a consenting adult, check visual identity, item details, unrelated clothes and false refusals on real phones. Keep live inference off during automated testing.
 
+## Upgrade and two-tab checks, 2026-12-27 UTC
+
+An offline label alone never proves a photo was reviewed. New Ask selections store a local `photoReviewed` flag outside the network request. On upgrade, retain the words and prompt for reattachment if this proof is absent, including for a previously unsent photo. An approved offline selection can still send once. After an interrupted send, preserve the interruption notice for one reload without the photo. Keep the text and closet retry tests in `test/phone/clumsy.py`.
+
+Use `store.replacePhoto` for both saving and removing. It checks the value the shopper saw and writes only if the stored photo still matches, in the same transaction. On conflict, refresh the latest choice and show a warning. Never retry a stale removal automatically. The `stale`, `drop`, `approved`, `legacy` and `interrupted` cases in `test/phone/people.py` use real browser storage and intercepted requests. The independent WebKit run sometimes timed out on a saturated test machine. Isolated reruns passed at the original timeout. Physical phone performance remains unmeasured.
+
 ## Price checks after the fitting room review, 2026-12-27 UTC
 
 In `shared/asked.ts`, keep “size 8 and $50 max” separate from “between 40 and $50”. A total can still cap one product. The outfit planner handles combined budgets separately. Test both the query filter and returned variants, since a store can ignore its filter. Language matching remains approximate. Keep an eye on unusual combinations of sizes, currencies and multiple pieces.

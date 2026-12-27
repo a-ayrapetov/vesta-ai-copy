@@ -47,9 +47,15 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     setWriting(true);
     setStorageIssue("");
     try {
-      if (next) await store.put("notes", "me", next, "strict");
-      else {
-        await store.drop("notes", "me");
+      if (!await store.replacePhoto(saved, next)) {
+        const latest = await store.get<string>("notes", "me");
+        if (me === saved) me = undefined;
+        setSaved(latest);
+        setLast(latest);
+        setStorageIssue("Your saved photo changed in another tab. Nothing was changed here. Check the new choice before trying again.");
+        return;
+      }
+      if (!next) {
         if (me === saved) me = undefined;
         if (last === saved) setLast(undefined);
       }

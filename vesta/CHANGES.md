@@ -318,6 +318,14 @@ The first Android 15 run opened the app twice without crashing. Chrome exposed a
 | A size next to a dollar amount could look like a price range. A single product followed by “total” could lose its limit. All four reported searches admitted a boot one cent over budget. | Keep size numbers out of prices joined by “and” unless the shopper says “between”. Apply a single-product cap while preserving shared outfit budgets. | A simulated store ignored the price filter. Each search kept the size 8 boot at $50 and rejected the one at $50.01, without AI. |
 | The word “whole” in “for the whole day” and color names joined by “and” could lose a ceiling. A coat plus black boots could lose the shared scope of a total. | Check what the description actually groups together. Keep common color and size modifiers with a single item. | Nine failures in 282 offline boundary cases before the change, zero after it. Uncommon garment names remain a limitation. |
 
+## Upgrade and two-tab review, 2026-12-27 UTC
+
+| Reproduced issue | Correction | Coverage |
+|---|---|---|
+| An older tab could remove a replacement selfie it had never displayed. | Compare the stored value with the displayed one in the same transaction before removing or replacing. Show a conflict and refresh the choice on mismatch. | Two tabs with different photos, interrupted storage and deliberate retry. |
+| An old offline queue could send a whole group on reconnect or on manual retry. | Only a reviewed photo may survive as an upload across reloads. Keep the message and require reattachment for old photos. | Old waiting and uncertain entries, deliberate closet retry and one approved offline cutout sent once. |
+| “Look for”, “both colors” and a dash next to a size could distort a single-item price. Some accessory pairs lost their shared budget. | Separate product descriptions and size labels from budget words and include common accessories in shared totals. | Exact caps, real ranges, retained sizes, a single look and pairs of items. |
+
 ## Open
 
 | What | Matters when |
