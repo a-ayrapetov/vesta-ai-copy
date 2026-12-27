@@ -280,6 +280,8 @@ The combined local suite passed 343 tests. Model and merchant responses in these
 | Saved items had no way to assemble a specific outfit. | Choose up to four saved items, review the price, change pieces, save a named look locally and reopen it. Keep real seller links and the existing private try-on checks. | Phone fixtures at 320 and 384 pixels cover a swap from $245.50 to $165.50, larger text, duplicate garments, missing items, update and removal. The photo chooser opens without a paid call. |
 | The Android smoke test still expected the old password page. | Check the storefront and type in its search field on a disposable emulator. Retain launch, browser bar and crash checks. | Local emulator command fixtures reproduced the old failure and tested nine outcomes. The signed package is unchanged. |
 
+The first Android 15 run opened the app twice without crashing. Chrome exposed an empty editable field and placed the label on the adjacent Search stores button. The script now recognizes that pair and still checks the typed word on the editable field itself. The captured UI fixture reproduced the miss and verifies the correction. No runtime or package change.
+
 ## Open
 
 | What | Matters when |

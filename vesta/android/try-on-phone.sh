@@ -9,14 +9,22 @@ mkdir -p screens
 shot() { adb exec-out screencap -p > "screens/$1.png"; echo "screen: $1"; }
 # TalkBack exposes the web search box as an editable node. A title alone is not a usable shop.
 search_box() {
-  local node bounds='bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]"'
+  local node blank=0 bounds='bounds="\[([0-9]+),([0-9]+)\]\[([0-9]+),([0-9]+)\]"'
   while IFS= read -r node; do
+    # Chrome on Android 15 sometimes labels only the adjacent submit button in the UI dump.
+    if [[ $blank == 1 && $node == *'class="android.widget.Button"'* && $node == *'enabled="true"'* && $node == *'text="Search stores"'* ]]; then
+      return 0
+    fi
+    blank=0
     [[ $node == *'class="android.widget.EditText"'* && $node == *'enabled="true"'* && $node != *'password="true"'* ]] || continue
-    [[ $node =~ $2 && $node =~ $bounds ]] || continue
+    [[ $node =~ $bounds ]] || continue
     (( BASH_REMATCH[3] > BASH_REMATCH[1] && BASH_REMATCH[4] > BASH_REMATCH[2] )) || continue
     x=$(( (BASH_REMATCH[1] + BASH_REMATCH[3]) / 2 ))
     y=$(( (BASH_REMATCH[2] + BASH_REMATCH[4]) / 2 ))
-    return 0
+    [[ $node =~ $2 ]] && return 0
+    if [[ $2 == 'Search stores|Black boots under' && $node == *'text=""'* && $node == *'focusable="true"'* ]]; then
+      blank=1
+    fi
   done < <(grep -o '<node [^>]*>' "$1")
   return 1
 }
