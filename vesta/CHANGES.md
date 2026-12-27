@@ -387,6 +387,12 @@ The laptop had the test kit only. Separate visitor spending limits, new storefro
 |---|---|---|
 | Long names lost the garment noun before the framing and placement decisions. A cropped selfie could reach generation for shorts, skorts or joggers. | Retain the full sanitized title for classification. Keep both ends in the 70-character prompt caption. Recognize denim short, skorts, joggers, sweatshirts, shirt dresses and high tops without treating "short sleeve" as shorts. | Eleven failing scenarios reproduced with synthetic images. Both simulated attempts check placement and use the same reference. Five cropped cases stop before rendering. The earlier prompt punctuation check caught an overly short leading fragment. After preserving 50 opening characters, all 41 targeted checks passed. |
 
+## Morning storefront preview, 2026-12-27
+
+| What | Change | Evidence |
+|---|---|---|
+| The campaign led only to jackets. | Open Shop the look for separate searches for a brown bomber, cream tank or pleated trousers. Show the photo first on phones and keep My stylist in the header. | The cover test first found only one query. Edge at 320, 384, 820 and 1440 px opened all three searches and the guest stylist dialog. The preview uses /shop with the existing access rules. |
+
 ## Open
 
 | What | Matters when |

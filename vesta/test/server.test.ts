@@ -2373,3 +2373,11 @@ test("visitor mode stops excessive model reservations inside the global ceiling 
   expect(aiCalls).toHaveLength(3);
   expect(await count()).toBe(4800000);
 });
+
+test("the cover offers three distinct garment searches and a separate stylist entrance", async () => {
+  const { default: page } = await import("../client/public/shop/index.html?raw");
+  const cover = page.split("<aside")[1].split("</aside>")[0];
+  const queries = [...cover.matchAll(/data-query="([^"]+)"/g)].map(match => match[1]);
+  expect(queries).toEqual(["Women's brown leather bomber jacket", "Cream ribbed tank top", "Women's pleated trousers"]);
+  expect(page).toContain('id="studio"');
+});

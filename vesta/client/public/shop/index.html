@@ -31,8 +31,8 @@
     <div class="hero">
       <section class="intro" aria-label="Find fashion">
         <div class="welcome">
-          <h1>Find it. <em>Try it on.</em></h1>
-          <p class="sub">Shop US stores and see a piece on your own photo.<span id="invite-note"> Fittings are by invitation.</span></p>
+          <h1>What are you <em>looking for?</em></h1>
+          <p class="sub">Search by style, size or budget.<span id="invite-note"> Fittings are by invitation.</span></p>
         </div>
         <form id="search" role="search">
           <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10" cy="10" r="7"/><path d="m15 15 6 6"/></svg>
@@ -55,9 +55,14 @@
       </section>
       <aside aria-label="Style inspiration">
         <img src="/shop/campaign.webp" alt="Espresso leather jacket styled with a cream tank and pleated trousers" width="1254" height="1254" fetchpriority="high">
-        <button data-query="Women's brown leather bomber jacket">Find similar jackets
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h17m-7-7 7 7-7 7"/></svg>
-        </button>
+        <details class="look">
+          <summary>Shop the look</summary>
+          <div>
+            <button data-query="Women's brown leather bomber jacket">Espresso leather jacket</button>
+            <button data-query="Cream ribbed tank top">Cream tank</button>
+            <button data-query="Women's pleated trousers">Pleated trousers</button>
+          </div>
+        </details>
       </aside>
     </div>
     <section id="results" aria-label="Search results" hidden>

@@ -35,19 +35,19 @@ nav button:hover, footer button:hover, #home, #reset { text-decoration: underlin
 main { flex: 1; display: flex; flex-direction: column; }
 .hero { flex: 1; display: grid; grid-template-columns: 53% 47%; }
 .intro { padding: 64px var(--gutter); align-self: center; min-width: 0; }
-h1 { font: normal clamp(80px, 8.4vw, 146px)/.91 var(--serif); letter-spacing: -.065em; margin: 0 0 .26em -.03em; }
+h1 { font: normal clamp(60px, 6.95vw, 124px)/.91 var(--serif); letter-spacing: -.065em; margin: 0 0 .26em -.03em; }
 em { display: block; color: var(--wine); letter-spacing: -.052em; }
 .sub { color: var(--muted); font-size: clamp(17px, 1.25vw, 22px); line-height: 1.55; max-width: 22em; }
 #search {
   display: flex; align-items: center; gap: 14px;
   padding: 6px 6px 6px 21px; margin-top: clamp(24px, 2.8vw, 54px);
-  border: 1px solid #917a70; border-radius: 8px; background: white;
+  border: 1px solid #917a70; border-radius: 2px; background: white;
   box-shadow: 0 5px 18px #36211609;
 }
 #search:focus-within { border-color: var(--wine); box-shadow: 0 0 0 2px var(--wine); }
 #query { flex: 1; width: 0; outline: none; font-size: 17px; height: 46px; }
 #query::placeholder { color: #716965; }
-.primary { background: var(--wine); color: white; min-height: 52px; border-radius: 5px; font-weight: 500; padding: 0 24px; }
+.primary { background: var(--wine); color: white; min-height: 52px; border-radius: 1px; font-weight: 500; padding: 0 24px; }
 .primary:hover { background: #511226; color: white; }
 .primary svg { width: 19px; }
 .ideas { flex-wrap: wrap; margin-top: 4px; column-gap: 20px; }
@@ -57,8 +57,41 @@ em { display: block; color: var(--wine); letter-spacing: -.052em; }
 #photo-start:hover, #keep-shopping { text-decoration: underline; text-underline-offset: .22em; }
 aside { position: relative; min-height: min(49vw, 860px); background: #d6b292; }
 aside img { position: absolute; width: 100%; height: 100%; object-fit: cover; object-position: center 12%; }
-aside button { position: absolute; bottom: 6%; left: 7%; font-size: 15px; padding: 3px 23px; background: var(--paper); border-radius: 5px; min-height: 50px; gap: 20px; }
-aside button:hover { background: white; }
+
+.look {
+  position: absolute;
+  left: 6%;
+  bottom: 6%;
+  width: min(88%, 286px);
+  color: var(--ink);
+}
+.look summary {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: fit-content;
+  min-height: 48px;
+  padding: 0 20px;
+  gap: 24px;
+  background: var(--paper);
+  cursor: pointer;
+}
+.look summary::-webkit-details-marker { display: none; }
+.look summary::after { content: "+"; font: 24px/1 var(--serif); }
+.look[open] summary { width: 100%; }
+.look[open] summary::after { content: "−"; }
+.look div { background: var(--paper); padding: 0 20px 6px; }
+.look button {
+  width: 100%;
+  border-top: 1px solid var(--line);
+  justify-content: space-between;
+  text-align: left;
+  font-size: 15px;
+}
+.look button::after { content: "→"; }
+.look summary:focus-visible { outline-offset: -4px; }
+.look summary:hover, .look button:hover { text-decoration: underline; text-underline-offset: 4px; }
 footer { flex-wrap: wrap; column-gap: 10px; color: var(--muted); font-size: 13px; border-top: 1px solid var(--line); min-height: 58px; }
 .shopping #photo-start, .shopping .welcome, .shopping .ideas, .shopping aside { display: none; }
 .shopping .hero { display: block; flex: none; }
@@ -130,8 +163,8 @@ dialog .primary { width: 100%; }
   dialog { overflow-wrap: anywhere; }
   .hero { grid-template-columns: 1fr; }
   .intro { padding-block: 28px 16px; }
-  h1 { font-size: clamp(40px, 11.6vw, 68px); line-height: 1.03; }
-  em { display: inline; }
+  h1 { font-size: clamp(40px, 13.5vw, 78px); line-height: 1.03; }
+  em { display: block; }
   .sub { font-size: 16px; line-height: 1.4; }
   #search { margin-top: 21px; padding: 5px 5px 5px 13px; }
   #query { font-size: 16px; height: 44px; }
@@ -139,8 +172,12 @@ dialog .primary { width: 100%; }
   .ideas { margin-top: 2px; column-gap: 18px; }
   #photo-start { margin-top: 4px; }
   .ideas button { font-size: 14px; }
-  aside { min-height: 94vw; }
-  aside button { min-height: 44px; padding: 0 18px; font-size: 14px; }
+  aside { grid-row: 1; min-height: clamp(264px, 74vw, 440px); }
+  aside img { object-position: center 10%; }
+  .look { left: var(--gutter); bottom: 16px; }
+  .look summary { min-height: 44px; font-size: 14px; padding-inline: 15px; }
+  .intro { padding-top: 22px; }
+
   .shopping .intro { padding-block: 12px; }
   .shopping nav { display: none; }
   .shopping header { padding-bottom: 6px; }
