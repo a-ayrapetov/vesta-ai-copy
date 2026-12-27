@@ -17,7 +17,7 @@ If the head of `vesta-cloud` is not the commit you were told, another session wr
 
 ## Update for 2026-12-27 UTC
 
-The table above and the laptop paths below describe the original handoff. On another machine use the local app instructions. Start from the current vesta-cloud branch. Confirm the deployed version from the Worker deployment history and the build time from /api/health. The original 198 tests passed before changes. This version has 210 passing tests, a clean type check, a production build and a successful deployment preview. Phone fixtures passed in Chromium and WebKit. Real model behavior and physical phones were not retested.
+The table above and the laptop paths below describe the original handoff. On another machine use the local app instructions. Start from the current vesta-cloud branch. Confirm the deployed version from the Worker deployment history and the build time from /api/health. The original 198 tests passed before changes. The budget update passed 210 tests, a clean type check, a production build and a successful deployment preview. Phone fixtures passed in Chromium and WebKit. Real model behavior and physical phones were not retested.
 
 Every text, vision and image call now reserves money first. The D1 counter includes active holds and uncertain costs, so it can be higher than usage on the provider bill. Chat falls back to rules when it cannot reserve a call. With the current full-context allowance that can happen roughly $0.316 before the daily limit. All try-on calls share the 80% ceiling. An incomplete hand or selfie check prevents showing an unchecked picture. No new migration or credentials are required.
 
@@ -218,36 +218,19 @@ Working method that every fix followed: reproduce on the live site with the same
 
 ## 14. Deploy
 
-A new version goes live from the laptop KAUFWAGON, because the Cloudflare sign-in is there. The sign-in belongs to the Windows user, so any folder works. The running site does not need the laptop.
+The live site runs independently of a PC. Check the latest successful GitHub run and the actual Cloudflare deployment history separately. A green test job does not deploy the site.
 
-From the clone (once Codex has made it), after the commit is pushed and CI is green:
-```
-cd "C:\Users\arkad\Code\Programming\Vesta AI\code\vesta"
-git pull --ff-only
-npm ci
-npm run deploy
-```
-It ends with a line starting `VERIFY:` when the new version answers, the bare address is 401 and the link opens.
-Tried on the laptop in a throwaway clone on 2026-12-26: types, 198 tests, build, `wrangler deploy --dry-run`; the Cloudflare sign-in, the database and both secrets are seen. A real deploy from the clone has not been done; the first one proves it.
+The existing site can be updated from a clean, signed-in clone after checks pass. Confirm the account, Worker, storage, migration status and existing secret names first. Keep the site key outside the clone. The original `npm run deploy` also manages infrastructure, so use it only for a reviewed manual release. Never mirror an old laptop folder over the clone.
 
-Spare way, used for every deploy until now: `powershell.exe -NoProfile -ExecutionPolicy Bypass -File "C:\Users\arkad\Workbench\Projects\Code\Vesta\.lab\update.ps1" -Sha <full commit sha>`. It fetches that commit from GitHub and mirrors it over the old folder, so anything else put there is deleted. Retire it after the first good deploy from the clone.
+### Update an existing Worker from GitHub
 
-An AI without the laptop asks Arkadiy to run the lines and reads the `VERIFY:` line he pastes back.
+Use `scripts/release.ts` for the existing Vesta installation only. Run `npm run build` then `node --experimental-strip-types scripts/release.ts --dry-run` from the app folder. This preview validates and packages the Worker locally. It cannot verify deployment rights.
 
-`scripts/deploy.mjs` is safe by design: without `.site-key` it leaves the password alone; it refuses to deploy a copy whose database is not in the signed-in account.
+Only enable a GitHub release job after setting up the branch restriction and secrets in [the deployment guide](CLOUDFLARE.md#3-github). Leave other branches and pull requests without production credentials. Keep the manual route until a release reports `VERIFY:` with the exact commit and build time. A failed check after upload may mean the new version is already serving traffic. Inspect the live version before retrying.
 
-Site changes reach the installed Android app by themselves. Only a change under `android/` needs a new apk.
+Check that the original credential still opens the app using a fresh browser session. Roll back only the Worker to the previous known good version in Vesta's Deployments if necessary. Recheck the build time and both login gates. Never replace the database, bucket or either live secret as part of a rollback.
 
-### Open job: deploys without the laptop
-
-Goal: a push to `vesta-cloud` goes live. Recommended: Cloudflare Workers Builds (Cloudflare watches the GitHub repo). Steps from `developers.cloudflare.com/workers/ci-cd/builds/` (read 2026-12-25), one click per message with him:
-1. Cloudflare dashboard, Workers & Pages, Worker `vesta`, Settings, Builds, Connect. Authorize GitHub, pick `a-ayrapetov/vesta-ai-copy`.
-2. Branch `vesta-cloud`. Root directory `/vesta`. Build command empty. Deploy command `npm run deploy`.
-3. Push a commit. The build log must show `VERIFY:`.
-4. Prove: `/api/health` shows a new build time; the bare address answers 401; the link in `Link.txt` still opens.
-
-Unverified, check on the first build: whether the build service may run `wrangler d1 migrations apply` and `wrangler secret list`. If the log shows a permission error there, use deploy command `npm run build && npx wrangler deploy` (skips database changes; there is one migration and none planned).
-Alternative: a GitHub Action with a Cloudflare API token without end date as a repository secret. One more secret to keep, so second choice.
+Installed Android apps receive site changes automatically. Only a change under `android/` requires a new package.
 
 ## 15. Android app
 
@@ -329,7 +312,7 @@ The full story with every fault, its cause and its fix is `CHANGES.md`, section 
 | Anisa's and his next complaints | They are the work list, before anything below |
 | An MCP server of her own (project memory) | Build and test it on the laptop, `CLOUDFLARE.md` section 8. Goes live in her account when she has one |
 | A full copy of the app in her account | When she asks, `CLOUDFLARE.md` section 5 |
-| Deploys without the laptop | Workers Builds, section 14 |
+| Deploys without the laptop | Use the restricted GitHub release procedure in section 14 after approval and a verified run. |
 | Signing key into 1Password | He does it once |
 | A real iPhone has never run it | Anisa's test will tell; fix what she reports |
 | The apk with the sign-in was not run on a phone by us | His S23 is the test |
@@ -355,7 +338,7 @@ Codex on his laptop reaches all of it: GitHub (`gh` is signed in as `a-ayrapetov
 | Read and change code, run the 198 tests, run `dev:free`, run the clumsy user | Yes | |
 | Push to `vesta-cloud` | If he connects GitHub with write access | Otherwise he applies a patch |
 | Ask the live site (`test/live/ask.py`, shoppers) | Yes, with the link from `Link.txt`, if the sandbox may reach the internet | Otherwise he runs it and pastes the output |
-| Deploy | No | Section 14, until Workers Builds is set up |
+| Deploy | Only through an authorized release job | Otherwise use the signed-in clone as described in section 14 |
 | Read the Worker's logs, the money counter | No | `npx wrangler tail vesta`, `npx wrangler d1 execute vesta --remote --command "SELECT day,n FROM counters WHERE name='ai_microdollars' ORDER BY day DESC LIMIT 5"` in the laptop folder |
 | Build an apk | Only with the signing key and an Android SDK | Key is on the laptop |
 
@@ -363,9 +346,9 @@ When you cannot run something, give him one exact command, say which lines to pa
 
 ## 22. First actions
 
-0. On his laptop: do job 1 in `START HERE.md` (put the laptop in order) before anything else.
-1. Read `CHANGES.md` (sections "Decisions", "What went wrong on the way", "Open") and `AGENTS.md`.
-2. Check the live site: `/api/health` answers; the bare address answers 401.
-3. Run `npm ci`, `npm run check`, `npm test` in `vesta/`: 198 pass.
+0. Read the local app status first. Do not repeat old laptop setup tasks on another computer.
+1. Read `CHANGES.md` and `AGENTS.md`.
+2. Check live health and confirm that signed-out requests to the homepage and MCP return 401.
+3. On a fresh clone run `npm ci` in `vesta/`. Check types, run all tests and build before pushing.
 4. Ask him for the newest complaints (his and Anisa's). Reproduce each on the live site with the same words and photo, look at the product photos, fix with a test that failed first, deploy, ask again.
 5. Write every finished change into `CHANGES.md`.

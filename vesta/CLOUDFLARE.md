@@ -87,9 +87,17 @@ Before changing a model, check [Cloudflare pricing](https://developers.cloudflar
 | Checks on every push | `.github/workflows/ci.yml`: types, tests, build. `android.yml`: opens the apk on an emulator |
 | Rights | `gh` on Arkadiy's laptop is signed in as `a-ayrapetov` and may push |
 
-Everything in the handoff is already pushed; the zip is the same code for reading. Work in a clone, not in the unpacked zip: the zip has no history.
-Order for every change: `npm run check`, `npm test`, `git diff --cached` (no password, link, key or signed-in apk), commit, push, wait for the green check.
-A repository of Anisa's own: she makes an empty private one, then `git push <her address> vesta-cloud:main`. The older branches stay behind.
+Use the current branch in a clone. The handoff archive is historical. For every change run `npm run check`, `npm test` and `npm run build`, inspect the staged diff for private data, then commit and push. Check the result on GitHub.
+
+### Production release setup
+
+Use a GitHub environment named `vesta-production`. Allow only the branch `vesta-cloud` and no tags. Verify that rule before storing secrets. Only the release job after successful tests on a push to this repository may reference that environment. Never run a second automatic deployer alongside it.
+
+After approval, use a [Cloudflare account token](https://developers.cloudflare.com/workers/authorization/workers/) with Editor access only to the existing Worker `vesta`. Leave the expiry blank. This role can also edit this Worker's secrets. Give it no separate storage or other Worker permissions. Store `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID` in the restricted environment. Expose them only to the final release step. The running site and the shopping connector do not use these credentials.
+
+The release script checks the source, account, Worker configuration, existing migration, daily budget and current branch tip. It requires both remote secret names and locked endpoints before deployment. It runs no migrations and writes no secret values. A schema or target change requires separate review. To verify a release, match the commit and UTC marker in the job to the live deployment, confirm ten consecutive matching health replies and check that the site and MCP remain locked. Verify signed-in access separately without putting the site password in GitHub.
+
+Check for a successful release job with `VERIFY:` before relying on automation. Without it the manual procedure below remains available.
 
 ## 4. Go live from the laptop
 
@@ -163,20 +171,10 @@ When someone says "her own MCP server" and does not say which: the project memor
 
 Address `https://vesta.aglitch.workers.dev/mcp`, streamable HTTP, header `Authorization: Bearer <site password>`. Code: `worker/mcp.ts`. Read-only: `vesta_search_clothes`, `vesta_style_me`, `vesta_clothes_for_body`. Checked live 2026-12-26: 401 without the password; with it the three tools are listed and a boot search returns real items. `vesta_style_me` spends from the $5 a day.
 
-Codex and the ChatGPT desktop app, in `~/.codex/config.toml` (keys from `learn.chatgpt.com/docs/extend/mcp`):
-```toml
-[mcp_servers.vesta]
-url = "https://vesta.aglitch.workers.dev/mcp"
-bearer_token_env_var = "VESTA_SITE_KEY"
-```
-The password goes into a Windows user variable, never into the file. Run once in the folder that has `.site-key`, then restart the app:
-```powershell
-[Environment]::SetEnvironmentVariable('VESTA_SITE_KEY', (Get-Content .site-key -Raw).Trim(), 'User')
-```
-Claude Code:
-```
-claude mcp add --transport http vesta https://vesta.aglitch.workers.dev/mcp --header "Authorization: Bearer <site password>"
-```
+For a local Codex project, prefer a project-scoped stdio connector that reads the existing site credential from the operating system's credential manager. Pass it only in the HTTPS Authorization header to this Worker's fixed endpoint. Keep the connector and project settings outside the public clone. Avoid command-line secrets and permanent user-wide environment variables. Require confirmation before sending body measurements or using the paid stylist.
+
+With a trusted project, verify tool discovery and try a store search before using the stylist. The local setup is separate from project memory and from any ChatGPT web connection.
+
 ChatGPT on the web: custom servers there sign in with OAuth or with nothing (`developers.openai.com/api/docs/guides/custom-mcp-server`), not with a fixed password. To use Vesta there, `/mcp` first needs OAuth as in section 8. Never open `/mcp` without a password to get around this: anyone could spend the day's AI money.
 
 ## 8. Her own MCP server: the project memory
