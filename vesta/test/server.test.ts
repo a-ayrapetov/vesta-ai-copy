@@ -540,8 +540,9 @@ test("storefront: canonical folder redirects stay inside the asset binding", asy
   expect(response.text).toBe(shopHTML);
 });
 
-test("storefront: only three exact campaign assets are public, with no forwarded request state", async () => {
-  const urls = new Map([["/shop/store.css", "text/css"], ["/shop/store.js", "application/javascript"], ["/shop/campaign.webp", "image/webp"]]);
+test("storefront: only four exact campaign assets are public, with no forwarded request state", async () => {
+  const urls = new Map([["/shop/store.css", "text/css"], ["/shop/store.js", "application/javascript"],
+    ["/shop/start.js", "text/javascript"], ["/shop/campaign.webp", "image/webp"]]);
   const { browser } = await server({ env: { ASSETS: shopAssets(r => {
     const type = urls.get(new URL(r.url).pathname)!;
     expect(r.headers.has("cookie")).toBe(false);
@@ -559,7 +560,7 @@ test("storefront: only three exact campaign assets are public, with no forwarded
       expect(r.headers.getSetCookie()).toHaveLength(0);
     }
   }
-  for (const path of ["/shop/private.js", "/shop/index.html", "/shop/store.js.map", "/shop/STORE.JS", "/shop/store.css/", "/shop/%73tore.js", "/sw.js", "/vendor/engine.js"]) {
+  for (const path of ["/shop/private.js", "/shop/index.html", "/shop/start.js.map", "/shop/START.JS", "/shop/store.js.map", "/shop/STORE.JS", "/shop/store.css/", "/shop/%73tore.js", "/sw.js", "/vendor/engine.js"]) {
     expect((await b.send("GET", path)).status).toBe(401);
   }
   expect((await b.send("POST", "/shop", {})).status).toBe(405);
@@ -568,7 +569,7 @@ test("storefront: only three exact campaign assets are public, with no forwarded
 test("storefront: missing assets, private SPA fallback and unrelated redirects fail closed", async () => {
   const { browser, env } = await server();
   const b = await browser(false);
-  for (const path of ["/", "/shop", "/shop/store.css", "/shop/store.js", "/shop/campaign.webp"]) {
+  for (const path of ["/", "/shop", "/shop/store.css", "/shop/start.js", "/shop/store.js", "/shop/campaign.webp"]) {
     const fallback = await b.send("GET", path);
     expect(fallback.status).toBe(503);
     expect(fallback.text).not.toContain("<title>Vesta</title>");

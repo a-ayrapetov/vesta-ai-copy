@@ -3,6 +3,13 @@
 Anisa's original is untouched: `AnisaAl/vesta-ai-copy`, and the `main` branch here. Everything below is on
 branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git log -- vesta`.
 
+## 2026-12-27 | First tap on a slow connection
+
+| Area | Change |
+|---|---|
+| Shop | Handle Skip to search immediately. Remember one early tap or submitted search until the shop script is ready. Editing, leaving, canceling or waiting too long drops it. Reload is available if the script fails. |
+| Back | Consume the app photo shortcut before a search changes history. Keep a new draft or search when the old results page is rebuilt and the cover finishes loading late. |
+
 ## 2026-12-27 | Deletion across tabs
 
 | Area | Change |

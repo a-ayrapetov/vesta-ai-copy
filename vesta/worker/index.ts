@@ -186,6 +186,7 @@ async function nameGarment(env: Env, photo: { contentType: string; base64: strin
 const SHOP_PAGE = "/shop/index.html";
 const SHOP_ASSETS = new Map([
   ["/shop/store.css", ["text/css"]],
+  ["/shop/start.js", ["text/javascript", "application/javascript"]],
   ["/shop/store.js", ["text/javascript", "application/javascript"]],
   ["/shop/campaign.webp", ["image/webp"]],
 ]);

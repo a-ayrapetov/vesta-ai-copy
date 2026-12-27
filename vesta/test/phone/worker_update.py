@@ -48,7 +48,7 @@ class LocalShop(BaseHTTPRequestHandler):
         if path == "/shop":
             html = (DIST / "shop/index.html").read_bytes()
             return self.answer(html.replace(b"<html ", b"<html data-visitor-mode ", 1))
-        if path in ("/shop/store.js", "/shop/store.css", "/shop/campaign.webp"):
+        if path in ("/shop/start.js", "/shop/store.js", "/shop/store.css", "/shop/campaign.webp"):
             mime = {".js": "application/javascript", ".css": "text/css", ".webp": "image/webp"}[Path(path).suffix]
             return self.answer((DIST / path[1:]).read_bytes(), mime)
         if path in ("/", "/saved", "/fit"):

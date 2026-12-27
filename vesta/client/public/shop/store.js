@@ -583,9 +583,8 @@ signIn.addEventListener("submit", event => {
 });
 access.addEventListener("close", () => { selected = action = undefined; signIn.reset(); });
 window.addEventListener("pageshow", event => {
-  if (!event.persisted && returning) explainExpiredSearch();
   try { clearChoice(); } catch {}
-  if (access.open) access.close();
+  if (event.persisted && access.open) access.close();
 });
 byId("member").addEventListener("click", () => {
   stopEntry();
@@ -599,6 +598,13 @@ byId("member").addEventListener("click", () => {
 for (const button of document.querySelectorAll("#studio, #photo-start")) {
   button.addEventListener("click", event => enter(event.currentTarget));
 }
+// Clear the app shortcut before an early search can push a new history entry.
+const launchPhoto = nativeApp && walkIn && location.hash === "#find-my-look";
+if (launchPhoto) history.replaceState(history.state, "", location.pathname + location.search);
+// A shopper who typed, canceled or chose another action has superseded the shortcut.
+const earlyAction = window.vestaShopReady?.();
+// A late cover image can delay pageshow until after a shopper has started another search.
+if (returning && !earlyAction && !launchPhoto) explainExpiredSearch();
 // A tap in the signed app opens the same consent flow as the prominent photo button.
 // Consume the fragment before navigating so Back never reopens it.
 if (nativeApp && walkIn) {
@@ -608,5 +614,5 @@ if (nativeApp && walkIn) {
     enter(byId("photo-start"));
   }
   window.addEventListener("hashchange", openStylist);
-  openStylist();
+  if (launchPhoto && !earlyAction) enter(byId("photo-start"));
 }

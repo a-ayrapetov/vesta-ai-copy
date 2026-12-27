@@ -233,6 +233,7 @@ def main():
             "/icon.svg": ("image/svg+xml", (SHOP.parent / "icon.svg").read_bytes()),
             "/shop/store.css": ("text/css", (SHOP / "store.css").read_bytes()),
             "/shop/store.js": ("text/javascript", (SHOP / "store.js").read_bytes()),
+            "/shop/start.js": ("text/javascript", (SHOP / "start.js").read_bytes()),
             "/shop/campaign.webp": ("image/webp", (SHOP / "campaign.webp").read_bytes()),
         }
         Thread(target=server.serve_forever, daemon=True).start()

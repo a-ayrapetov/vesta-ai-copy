@@ -32,7 +32,7 @@ def exercise(browser, width, height):
         if path == "/shop":
             html = (DIST / "shop/index.html").read_text(encoding="utf8")
             return route.fulfill(content_type="text/html", body=html.replace("<html ", "<html data-visitor-mode ", 1))
-        if path in ("/shop/store.css", "/shop/store.js"):
+        if path in ("/shop/store.css", "/shop/start.js", "/shop/store.js"):
             return route.fulfill(path=DIST / path[1:])
         if path in ("/blue", "/red", "/green", "/orange"):
             svg = f'<svg xmlns="http://www.w3.org/2000/svg" width="80" height="100"><rect width="80" height="100" fill="{path[1:]}"/></svg>'

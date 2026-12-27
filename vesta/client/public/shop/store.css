@@ -14,6 +14,10 @@
 }
 * { box-sizing: border-box; }
 [hidden] { display: none !important; }
+#shop-start { position: fixed; z-index: 20; inset: auto 12px max(12px,env(safe-area-inset-bottom)); margin: auto;
+  width: fit-content; max-width: calc(100% - 24px); padding: 10px 18px; border-radius: 20px; background: var(--ink); color: white; }
+#shop-start a, #shop-start a:hover { color: white; text-underline-offset: 3px; }
+#shop-start:has(a[hidden]) { pointer-events: none; }
 body { margin: auto; max-width: 1920px; min-height: 100svh; display: flex; flex-direction: column; -webkit-tap-highlight-color: #70203722; }
 h1, h2, h3, p { margin: 0; }
 button, input, select { font: inherit; color: inherit; min-width: 0; }

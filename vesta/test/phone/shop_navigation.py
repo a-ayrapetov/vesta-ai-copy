@@ -41,7 +41,7 @@ async def exercise(browser, width, scenario):
             return await route.fulfill(path=PUBLIC / "shop/index.html", headers={"cache-control": "no-store"})
         if req.method == "GET" and path in ("/manifest.webmanifest", "/apple-touch-icon.png", "/icon.svg"):
             return await route.fulfill(path=PUBLIC / path[1:])
-        if path in ("/shop/store.js", "/shop/store.css", "/shop/campaign.webp"):
+        if path in ("/shop/start.js", "/shop/store.js", "/shop/store.css", "/shop/campaign.webp"):
             return await route.fulfill(path=PUBLIC / path[1:])
         if path == "/api/store-search":
             words = req.post_data_json["message"]
