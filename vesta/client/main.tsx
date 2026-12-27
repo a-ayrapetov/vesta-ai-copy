@@ -1,5 +1,6 @@
 import { visitorScope } from "./workspace";
 import "./style.css";
+import "./Fitting.css";
 import { createRoot } from "react-dom/client";
 import { App } from "./App";
 

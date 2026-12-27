@@ -9,6 +9,7 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 |---|---|---|
 | Asking for a band shirt and stockings could bring an extra jacket into the fitting or collapse both pieces into one result. | Keep the named shirt and legwear in separate rows, with the band on the shirt. Use the same shopping list when the planner is unavailable. | Offline planner, catalog, budget and photo refusal checks. |
 | An extra suggestion could only be removed by rebuilding the look in Saved. | Check or uncheck pieces before fitting or after an error. Changing the selection retires the old request and requires a fresh confirmation. | Chromium and WebKit at 320 and 384 pixels, including variant selection, interrupted requests and enlarged text. |
+| Importing fitting styles during a component test loaded the old parent project's build settings. | Load the stylesheet at the application entry with the other page styles. | Profile first-render test and production build. |
 | The editor and reviewer lacked directions for a shirt and tights under an existing coat. | Identify hosiery as a leg accessory, preserve opaque coverage and unselected items, and check the print, pattern and selected layers against the original product photos. Explain omitted hosiery. | Simulated model checks include a changed coat, a missing print, omitted pieces and unsafe results. Real rendering quality remains unverified. |
 
 ## 2026-12-27 | Fitting accuracy and photo review

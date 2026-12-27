@@ -5,7 +5,6 @@ import { PhotoButton } from "./PhotoButton";
 import { PersonButton, PersonPicker } from "./PersonPicker";
 import { ANDROID_APP, fileFrom, IPHONE, money, Offline, photoAt, PhotoReviewRequired, shrink, wear } from "./api";
 import * as store from "./store";
-import "./Fitting.css";
 
 /** The shopper's photo as a data URL, kept until the page closes, so nobody has to choose it twice. On the phone for longer only if they say so. */
 let me: string | undefined;
