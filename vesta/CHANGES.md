@@ -3,6 +3,12 @@
 Anisa's original is untouched: `AnisaAl/vesta-ai-copy`, and the `main` branch here. Everything below is on
 branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git log -- vesta`.
 
+## 2026-12-27 | Waiting for a preview
+
+| Problem | Change |
+|---|---|
+| The wait message promised a few seconds and clipped enlarged text on narrow photos. | Explain that generating and checking the preview can take about a minute. Place the announcement above the photo so it can wrap independently of the image. |
+
 ## 2026-12-27 | Fitting a complete outfit
 
 | Problem | Change | Evidence |

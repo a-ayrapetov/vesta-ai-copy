@@ -339,12 +339,13 @@ main { min-width: 0; padding-bottom: var(--bottom); }
 .tryon > .small-print { border-top: 1px solid var(--line); padding-top: 12px; }
 .tryon { display: grid; grid-template-columns: minmax(0, 1fr); gap: .9rem; justify-items: start; }
 .worn, .dressing img { justify-self: center; max-height: 62dvh; border-radius: var(--portrait-radius); }
-.dressing { position: relative; justify-self: center; overflow: hidden; }
+.dressing { display: grid; grid-template-columns: minmax(0, 1fr); gap: .75rem; justify-self: stretch; }
+.dressing-photo { position: relative; justify-self: center; max-width: 100%; overflow: hidden; border-radius: var(--portrait-radius); }
 .dressing img { opacity: .45; }
-.dressing p { position: absolute; inset: auto 0 0; padding: .7rem 1rem; background: var(--ink); color: var(--white); font-weight: 600; }
+.dressing p { margin: 0; color: var(--wine); font-weight: 600; overflow-wrap: anywhere; }
 @media (prefers-reduced-motion: no-preference) {
   /* A strip of light passes down the photo while the picture is made */
-  .dressing::after { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent, var(--tape), transparent) 0 0 / 100% 22% no-repeat; opacity: .75; animation: dress 2.2s ease-in-out infinite alternate; }
+  .dressing-photo::after { content: ""; position: absolute; inset: 0; background: linear-gradient(transparent, var(--tape), transparent) 0 0 / 100% 22% no-repeat; opacity: .75; animation: dress 2.2s ease-in-out infinite alternate; }
   @keyframes dress { from { background-position: 0 -10%; } to { background-position: 0 110%; } }
 }
 

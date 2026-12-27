@@ -248,6 +248,13 @@ const shopHTMLResponse = (html = shopHTML) => new Response(html, { headers: { "c
 const publicSearch = "/api/store-search";
 const allowSearch = { limit: async () => ({ success: true }) } as RateLimit;
 
+test("the fitting wait is announced before the photo, with room for a full quality review", async () => {
+  const { default: panel } = await import("../client/TryOn.tsx?raw");
+  const wait = panel.split('className="dressing"')[1].split("</div>")[0];
+  expect(wait).toMatch(/<p role="status">[^<]*about a minute[^<]*<\/p>\s*<[^>]*>[\s\S]*<img/);
+  expect(wait).not.toContain("a few seconds");
+});
+
 test("the photo stylist is the primary action before text search on the guest storefront", async () => {
   const { default: html } = await import("../client/public/shop/index.html?raw");
   const { browser } = await server({ env: { ...visitorEnv, ASSETS: shopAssets(() => shopHTMLResponse(html)) } });
