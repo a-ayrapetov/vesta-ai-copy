@@ -73,14 +73,19 @@ async function judge(env: Env, state: string, images: Picture[], questions: Reco
   const started = Date.now();
   try {
     // Past the day's limit nobody looks; every caller treats that as "could not look"
-    if (!env.AI || images.length > MAX_PHOTOS || Object.keys(questions).length > MAX_QUESTIONS ||
+    if (!env.AI || started >= (env.fittingDeadline ?? Infinity) || images.length > MAX_PHOTOS || Object.keys(questions).length > MAX_QUESTIONS ||
         images.reduce((sum, p) => sum + imageBytes(p), 0) > MAX_IMAGE_BYTES) return null;
     // clef-2 counts both the images and questions inside its 65,536-token input window.
     const settle = await reserveAI(env.DB, Number(env.AI_DOLLARS_PER_DAY), Math.ceil(MAX_TOKENS * MICRODOLLARS_PER_TOKEN), env.visitLimits);
     if (!settle) return null;
+    const left = Math.min(LOOK_MS, (env.fittingDeadline ?? Infinity) - Date.now());
+    if (left <= 0) {
+      await settle(0);
+      return null;
+    }
     const result: any = await Promise.race([
       env.AI!.run(MODEL as any, { model: "clef-2", state, images, questions: Object.fromEntries(Object.entries(questions).map(([id, instructions]) => [id, { type: "noul", instructions }])) } as any),
-      new Promise((_, no) => setTimeout(() => no(new Error("too slow")), LOOK_MS)),
+      new Promise((_, no) => setTimeout(() => no(new Error("too slow")), left)),
     ]);
     const tokens = result?.usage?.input_tokens;
     if (Number.isSafeInteger(tokens) && tokens > 0 && tokens <= MAX_TOKENS) {

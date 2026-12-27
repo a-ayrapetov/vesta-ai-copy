@@ -3,6 +3,14 @@
 Anisa's original is untouched: `AnisaAl/vesta-ai-copy`, and the `main` branch here. Everything below is on
 branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git log -- vesta`.
 
+## 2026-12-27 | Full outfit editor and review
+
+| Problem | Change | Evidence |
+|---|---|---|
+| Full outfits could copy a catalog model or miss parts of a set. | Try FLUX.2 Dev at 25 steps for a single complete dress, suit or swimsuit when time and allowance permit. Crop the clothing reference for generation. Check the result against the original listing. Use Klein 9B for fallback. | Paid commercial examples produced a verified silk dress and two verified bikini previews. A suit failed the footwear check and its retry missed the item. Real results vary. |
+| A retry could lose the correct garment while fixing an accessory. | Compare shared body landmarks, footwear and accessories. If the garment, person and proportions pass, correct an accessory discrepancy in memory and rerun every check against the originals. | Regressions cover shoes, jewelry, conflicting inventory, extra hands, body changes, failed review and full product matching. |
+| Concurrent draws could consume the allowance needed for review. A stalled generation could consume the remaining time. | Reserve drawing and review funds together under the existing limits. Count actual input and output tiles. Release unused funds before the checks. Charge dispatched draws even on timeout. Allow the faster fallback after a stalled Dev draw when affordable and within the shared deadline. | Tests cover overlapping requests, low balances, unconfirmed writes, deadlines, pre-send cancellation and fallback verification. No changes to price limits, account settings or retention. |
+
 ## 2026-12-27 | Waiting for a preview
 
 | Problem | Change |

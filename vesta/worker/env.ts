@@ -20,6 +20,8 @@ export interface Env {
   VISITOR_MODE?: string;
   /** Set for a single local visitor request by the Worker, never taken from the client. */
   visitLimits?: import("./data").VisitLimits;
+  /** Only a fitting request sets this. Leave time to deliver the result before the phone times out. */
+  fittingDeadline?: number;
 }
 
 /** An answer with a status and a message written for the shopper. */

@@ -29,8 +29,32 @@ const MODELS: Record<string, { in: number; out: number; sees: boolean; options?:
 };
 
 const TIMEOUT_MS = 25_000;
+
+// FLUX.2 dev charges per 512px input and output tile, per step. Reserve in
+// microdollars before generation, including every input even when it is small.
+// https://developers.cloudflare.com/workers-ai/platform/pricing/
+export const outfitEditor = {
+  id: "@cf/black-forest-labs/flux-2-dev",
+  steps: 25,
+  cost(inputs: { width: number; height: number }[], width: number, height: number) {
+    const tiles = (w: number, h: number) => Math.ceil(w / 512) * Math.ceil(h / 512);
+    return this.steps * (210 * inputs.reduce((n, p) => n + tiles(p.width, p.height), 0) + 410 * tiles(width, height));
+  },
+};
 class ModelTimeout extends Error {}
 const CONTEXT_TOKENS = 1_048_576;
+
+/** Hold the drawing price plus one hand count and a parallel Clef check until generation ends.
+ * Only a refused hold permits a cheaper draw. A failed write may already have committed.
+ * Finish once before the checks reserve their own usage. A dispatched draw can still be billed
+ * on timeout, so release the entire hold only when we know the request never left. */
+export async function reserveDrawing(env: Env, cost: number) {
+  const checks = 315_000 + Math.ceil(65_536 * 0.24);
+  if (!Number.isSafeInteger(cost) || cost <= 0 || !Number.isSafeInteger(cost + checks)) throw new RangeError("Invalid drawing price");
+  const settle = await reserveAI(env.DB, Number(env.AI_DOLLARS_PER_DAY), cost + checks, env.visitLimits);
+  if (!settle) return null;
+  return (dispatched: boolean) => settle(dispatched === false ? 0 : cost);
+}
 
 // The Workers AI binding prefixes the message with the provider code. Only 3036
 // exhausts the shared allowance. An HTTP 429 can also mean a single busy model.
@@ -44,7 +68,7 @@ function outOfQuota(error: unknown): boolean {
 export async function ask<T>(env: Env, q: Question<T>): Promise<T | null> {
   if (!env.AI) return null;
   const limit = Number(env.AI_DOLLARS_PER_DAY) || 0;
-  const deadline = Date.now() + TIMEOUT_MS;
+  const deadline = Math.min(Date.now() + TIMEOUT_MS, env.fittingDeadline ?? Infinity);
   const models = new Set((env.AI_MODELS || "").split(",").map((name) => name.trim()).filter(Boolean));
   for (const id of models) {
     const model = MODELS[id];

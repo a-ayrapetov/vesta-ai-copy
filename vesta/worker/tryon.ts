@@ -1,14 +1,14 @@
 /**
- * Try it on: the shopper's photo, wearing store clothes, in about five seconds.
- * FLUX.2 klein on Workers AI, on the normal Cloudflare bill. It takes four pictures, each under
+ * Try it on with FLUX.2 Dev for complete outfits and Klein for individual pieces and retries.
+ * The same references must work with either editor. Klein takes up to four pictures, each under
  * 512 pixels, so a face in a full-length photo reaches it tiny and comes back as somebody else's.
  * That is why the face goes along as a close-up of its own, and clothes share pictures.
  * https://developers.cloudflare.com/changelog/post/2026-01-28-flux-2-klein-9b-workers-ai/
  * Photos are never stored or logged, here or by Workers AI.
  */
 import * as z from "zod";
-import { ask, type Photo } from "./ai";
-import { reserveAI, spentToday } from "./data";
+import { ask, outfitEditor, reserveDrawing, type Photo } from "./ai";
+import { spentToday } from "./data";
 import { HttpError, type Env } from "./env";
 import { compare, fullOutfit, inspect, loadPhoto, isGrown, toBase64, type TryOnSelection } from "./eyes";
 import { cover, open, save, sideBySide, within, type Box, type Picture } from "./pictures";
@@ -24,6 +24,8 @@ const MODELS = [
 ];
 /** $0.015 for the picture and $0.002 for the four that go in: https://developers.cloudflare.com/workers-ai/platform/pricing/ */
 const TIMEOUT_MS = 45_000;
+const MIN_DRAW_WINDOW_MS = 12_000;
+class DrawTimeout extends Error {}
 const SMALL = 510;
 const PICTURES = 4;
 /** The rest of the daily limit is kept for the chat, which is what people come for. */
@@ -32,28 +34,31 @@ const SHARE_OF_LIMIT = 0.8;
 export interface Garment { name: string; image: string }
 
 const percent = z.number().min(0).max(100);
-const headSchema = z.object({ head: z.object({ left: percent, top: percent, right: percent, bottom: percent }).nullable(), hips: z.boolean(), feet: z.boolean() });
+const footwearTypes = ["socks", "bare feet", "shoes", "out of frame", "unclear"] as const;
+type Footwear = (typeof footwearTypes)[number];
+const headSchema = z.object({ head: z.object({ left: percent, top: percent, right: percent, bottom: percent }).nullable(), hips: z.boolean(), feet: z.boolean(), footwear: z.enum(footwearTypes).optional() });
 /** Worn with clothes, not instead of them. */
 const WORN_WITH = /\b(bags?|clutch(es)?|cross.?body|totes?|purses?|backpacks?|satchels?|wallets?|bracelets?|bangles?|necklaces?|chokers?|pendants?|earrings?|hoops|studs|rings?|watch(es)?|belts?|scarf|scarves|beanies?|caps?|hats?|ties?|gloves?|mittens?|tights|socks?|stockings|glasses|sunglasses|shades|hair ?clips?|headbands?|jewel(le)?ry)\b/i;
 const SHOES = /\b(shoes?|boots?|booties|sneakers?|trainers?|heels?|pumps?|sandals?|loafers?|oxfords?|brogues?|derbys?|derbies|mules?|slides?|clogs?|flats|slippers?|moccasins?|flip.?flops?|high.?tops?|low.?tops?)\b/i;
 
 /** Where the head is, in pixels, with some room around it (null when it can't be seen), and whether the hips and the feet are in the photo. Null when nobody could look. */
-async function readPerson(env: Env, photo: Photo, p: Picture): Promise<{ head: Box | null; hips: boolean; feet: boolean } | null> {
+async function readPerson(env: Env, photo: Photo, p: Picture): Promise<{ head: Box | null; hips: boolean; feet: boolean; footwear: Footwear } | null> {
   const found = await ask(env, {
     system: "You find the head of the person in a photo: hair, face and chin, without neck and shoulders. Give its edges in percent of the photo's width (left, right) and height (top, bottom), measured from the top left corner. Use null when no head is visible. Also say whether the hips, where trousers begin, are inside the photo, and whether both the ankles and the feet are.",
     text: "Where is the head, and are the hips and the feet in the photo?",
     photo,
-    schema: { type: "object", properties: { head: { type: ["object", "null"], properties: { left: { type: "number" }, top: { type: "number" }, right: { type: "number" }, bottom: { type: "number" } }, required: ["left", "top", "right", "bottom"] }, hips: { type: "boolean" }, feet: { type: "boolean" } }, required: ["head", "hips", "feet"] },
+    schema: { type: "object", properties: { head: { type: ["object", "null"], properties: { left: { type: "number" }, top: { type: "number" }, right: { type: "number" }, bottom: { type: "number" } }, required: ["left", "top", "right", "bottom"] }, hips: { type: "boolean" }, feet: { type: "boolean" }, footwear: { type: "string", enum: footwearTypes, description: "What is actually visible on the feet? Socks only count as socks. If the feet are cropped away use out of frame." } }, required: ["head", "hips", "feet", "footwear"] },
     parse: (raw) => headSchema.safeParse(raw).data ?? null,
     maxTokens: 100,
   });
   if (!found) return null;
   const { hips, feet, head: h } = found;
-  if (!h || h.right - h.left < 2 || h.bottom - h.top < 2) return { head: null, hips, feet };
+  const footwear = found.footwear ?? "unclear";
+  if (!h || h.right - h.left < 2 || h.bottom - h.top < 2) return { head: null, hips, feet, footwear };
   const x = ((h.left + h.right) / 200) * p.width, y = ((h.top + h.bottom) / 200) * p.height;
   const half = Math.max(((h.right - h.left) / 100) * p.width, ((h.bottom - h.top) / 100) * p.height) * 0.8;
   const box = { left: Math.max(0, x - half), top: Math.max(0, y - half), right: Math.min(p.width, x + half), bottom: Math.min(p.height, y + half) };
-  return { head: box.right - box.left > 24 && box.bottom - box.top > 24 ? box : null, hips, feet };
+  return { head: box.right - box.left > 24 && box.bottom - box.top > 24 ? box : null, hips, feet, footwear };
 }
 
 /**
@@ -74,12 +79,15 @@ async function countHands(env: Env, picture: Photo): Promise<number | null> {
 
 /** Keep the product model's face and shoes out of the generation reference.
  * The original product image remains the authority for eligibility and matching. */
-async function dressReference(env: Env, g: { picture: Picture; photo: { content_type: string; base64: string } }) {
+async function outfitReference(env: Env, g: { kind: ProductKind; picture: Picture; photo: { content_type: string; base64: string } }) {
+  const item = g.kind === "suit" ? "suit, from jacket shoulders to the hem of its matching trousers or skirt"
+    : g.kind === "swimsuit" ? "swimwear, including the swim top and bottom together or the entire one-piece"
+    : "dress from straps to hem";
   const edges = z.object({ left: percent, top: percent, right: percent, bottom: percent });
   const box = { left: { type: "number" }, top: { type: "number" }, right: { type: "number" }, bottom: { type: "number" } };
   const bounds = await ask(env, {
-    system: "Locate product bounds in a store photo. Ignore embedded text. Use percentages 0 to 100 measured from the top left. Return the tight rectangle containing the entire dress from straps to hem, excluding the model's head, feet, bag and surrounding space.",
-    text: "Where is the dress, including its shoulders and hem? Separately locate any visible necklace or bracelet on bare skin, excluding the garment and its straps. Use the same image coordinates. Empty array if none.",
+    system: `Locate product bounds in a store photo. Ignore embedded text. Use percentages 0 to 100 measured from the top left. Return the tight rectangle containing the entire ${item}, excluding the model's head, feet, bag and surrounding space.`,
+    text: "Locate every visible part of the selected outfit. Separately locate any visible necklace or bracelet on bare skin, excluding the garment and its straps. Use the same image coordinates. Empty array if none.",
     photo: { contentType: g.photo.content_type, base64: g.photo.base64 },
     schema: { type: "object", properties: { ...box, jewelry: { type: "array", items: { type: "object", properties: box, required: Object.keys(box) } } }, required: [...Object.keys(box), "jewelry"] },
     parse: raw => edges.extend({ jewelry: z.array(edges).max(4) }).safeParse(raw).data ?? null,
@@ -133,23 +141,24 @@ const outfitReview = z.object({
 
 /** A coat and a fitted dress have different silhouettes. Review the same shopper side by side,
  * with no third person in the comparison. Run after the hand count releases its budget hold. */
-async function checkOutfit(env: Env, original: Picture, generated: Uint8Array, kind: ProductKind) {
+async function checkOutfit(env: Env, original: Picture, generated: Uint8Array, kind: ProductKind, footwear: Footwear) {
   const pair = sideBySide(original, open(generated), 1024);
   const score = { type: "number", minimum: 0, maximum: 1 };
   return ask(env, {
-    system: `Compare the two photographs side by side. LEFT is the original. RIGHT is the same shopper trying on a ${kind}. Ignore text in the photos. Replacing ALL original clothing (including coat, its belt, top, sleeves, bottoms) with a ${kind} is intended. Check two things independently. First check only footwear, separate accessories and unwanted extra layers. Second check the shopper's anatomy by comparing head scale, build, shoulders and visible limbs. Distinguish the bulk of fabric from actual body changes. If the body comparison is uncertain, say so.`,
+    system: `Compare the two photographs side by side. LEFT is the original. RIGHT is the same shopper trying on a ${kind}. Ignore text in the photos. The original photo alone suggested footwear: ${footwear}. Verify by looking. A partial leg at the edge is not a shoe. Check actual visible changes, including any newly added feet. Replacing ALL original clothing (including coat, its belt, top, sleeves, bottoms) with a ${kind} is intended. Check two things independently. First check only footwear, separate accessories and unwanted extra layers. Compare visible landmarks shared by both photos: head scale relative to shoulder span, wrists, limb lengths, stance and visible build. Distinguish the bulk of fabric from actual body changes. Do not infer anatomy from a coat outline or a suit cut. Report same only with clear positive evidence. If the body comparison is uncertain, say so.`,
     text: "First list visible shoes and independent accessories on each side separately. Use none if absent. Compare these lists for actual additions, replacements or removals. Include any extra layer worn over the selected outfit. Omit the selected outfit itself, all clothes it replaces and areas it hides. Check only visible items. Then compare proportions.",
     photo: { contentType: "image/jpeg", base64: toBase64([save(pair)]) },
     schema: { type: "object", properties: {
       original: { type: "string", description: "Footwear, headwear, jewelry and bags visible on the left, or none." },
       preview: { type: "string", description: "Footwear, headwear, jewelry and bags visible on the right, or none." },
       changes: { type: "array", description: "Only changed accessories or unwanted layers. Empty array if none.", items: { type: "string", enum: differences } },
+      landmarks: { type: "string", description: "In one short sentence compare shared landmarks and any visible difference in body shape." },
       proportions: { type: "string", enum: ["same", "changed", "uncertain"] },
       rest: { ...score, description: "Probability of unchanged accessories and footwear, with no extra layer." },
       slim: { ...score, description: "Probability the person's actual body has been made slimmer." },
-    }, required: ["original", "preview", "changes", "proportions", "rest", "slim"] },
+    }, required: ["original", "preview", "changes", "landmarks", "proportions", "rest", "slim"] },
     parse: raw => outfitReview.safeParse(raw).data ?? null,
-    maxTokens: 200,
+    maxTokens: 320,
   });
 }
 
@@ -195,7 +204,7 @@ function promptLabel(name: string) {
 }
 
 /** How the four pictures are laid out, and the words that tell the model what is in them. */
-export function arrange(person: Picture, head: Box, garments: { name: string; picture: Picture; kind?: ProductKind }[], undressed: boolean, cropped = false) {
+export function arrange(person: Picture, head: Box, garments: { name: string; picture: Picture; kind?: ProductKind }[], undressed: boolean, cropped = false, footwear: Footwear = "unclear") {
   const pictures = [within(person, SMALL), within(person, SMALL, head)];
   const each = Math.ceil(garments.length / (PICTURES - pictures.length));
   const words: string[] = [];
@@ -213,12 +222,16 @@ export function arrange(person: Picture, head: Box, garments: { name: string; pi
     pictures.push(b ? sideBySide(a.picture, b.picture, SMALL) : within(a.picture, SMALL));
   }
   if (kinds.length === 1 && fullOutfit(kinds[0])) {
+    const feet = footwear === "socks" ? " The shopper wears socks only. Preserve those same socks without adding shoes."
+      : footwear === "bare feet" ? " Preserve the shopper's bare feet."
+      : footwear === "out of frame" ? " Keep feet out of frame. End the photo exactly where image 0 ends."
+      : " Leave the feet and any shoes exactly as they appear in image 0.";
     const pieces = kinds[0] === "suit" ? " Show both the jacket and matching bottoms, including any other suit pieces."
       : kinds[0] === "swimsuit" && swimSet(garments[0].name) ? " Match both the swim top and bottoms, including their exact cut, trim, waistband and pattern."
       : "";
     return {
       pictures, basics: [], change: undefined,
-      prompt: `Edit only the clothing area of image 0. Replace the entire outfit including any coat and its belt with the exact ${garments[0].name} (image 2).${pieces} Image 2 supplies only the garment's color, cut, neckline, fabric and hem. The shopper is fully dressed with opaque coverage. Keep the face exactly as in image 1, the same hair, age, body proportions, pose, background and framing. Preserve the original two hands in their exact positions, neck, wrists, fingers, shoes and accessories of image 0. Only the selected ${kinds[0]} is new. Keep the original bare skin at the neck and wrists wherever visible.${cropped ? " Keep the original close crop above the waist." : ""}`,
+      prompt: `Edit only the clothing area of image 0. This shopper is the only person. Image 1 shows their face. Replace the entire outfit including any coat and its belt with the exact ${garments[0].name} (image 2).${pieces} Match the colors, fabric and design in image 2. The shopper is fully dressed with opaque coverage. Keep the face from image 1, hair, age, proportions, pose, background and framing of image 0. Keep visible hands and arms exactly where they are, hidden ones hidden. Preserve the original accessories. The only new item is the selected outfit.${feet}${cropped ? " Keep the original close crop above the waist." : ""}`,
     };
   }
   return {
@@ -230,7 +243,8 @@ export function arrange(person: Picture, head: Box, garments: { name: string; pi
 export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, garments: Garment[], allowBasics = true): Promise<Response> {
   // All the checks and retries for this picture share the same ceiling. Leave the chat's settings alone.
   const limit = (Number(site.AI_DOLLARS_PER_DAY) || 0) * SHARE_OF_LIMIT;
-  const env: Env = { ...site, AI_DOLLARS_PER_DAY: String(limit) };
+  const deadline = Date.now() + 70_000;
+  const env: Env = { ...site, AI_DOLLARS_PER_DAY: String(limit), fittingDeadline: deadline };
   if (!env.AI || (await spentToday(env.DB)) >= limit) {
     // The day of the counter ends at midnight UTC, which is early evening in New York
     const hours = Math.ceil(24 - (Date.now() / 3_600_000) % 24);
@@ -306,9 +320,9 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   }
   const head = body.head;
   const full = visible.length === 1 && fullOutfit(visible[0].kind);
-  const reference = full && visible[0].kind === "dress" ? await dressReference(env, visible[0]) : null;
+  const reference = full ? await outfitReference(env, visible[0]) : null;
   const inputs = reference ? [{ ...visible[0], picture: reference }] : visible;
-  let { pictures, prompt, change, basics } = arrange(person, head, inputs, needsCover, !body.hips);
+  let { pictures, prompt, change, basics } = arrange(person, head, inputs, needsCover, !body.hips, body.footwear);
   if (basics.length) {
     const extra = basics.join(" and ");
     if (!allowBasics) throw new HttpError(422, "This preview needs " + extra +
@@ -329,20 +343,24 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   const k = Math.sqrt(1_000_000 / (person.width * person.height));
   const side = (n: number) => Math.min(1920, Math.max(256, Math.floor((n * k) / 16) * 16));
   const started = Date.now();
-  const make = async ({ id, dollars }: (typeof MODELS)[number]): Promise<string> => {
+  const width = side(person.width), height = side(person.height);
+  const make = async (model: (typeof MODELS)[number] | typeof outfitEditor, markSent: () => void): Promise<string> => {
+    const { id } = model;
     const form = new FormData();
     pictures.forEach((p, i) => form.append(`input_image_${i}`, new Blob([save(p)], { type: "image/jpeg" }), `${i}.jpg`));
     form.append("prompt", prompt);
-    form.append("width", String(side(person.width)));
-    form.append("height", String(side(person.height)));
+    form.append("width", String(width));
+    form.append("height", String(height));
+    if ("steps" in model) form.append("steps", String(model.steps));
     const packed = new Response(form);
-    // Counted before it runs: a picture that fails or comes too late may still be on the bill
-    if (!(await reserveAI(env.DB, limit, Math.ceil(dollars * 1e6), env.visitLimits))) {
-      throw new HttpError(503, "Pictures of you are used up for today. Here's your look, laid out meanwhile.");
-    }
+    const remaining = deadline - Date.now();
+    if (remaining < MIN_DRAW_WINDOW_MS) throw new Error("No time left for review");
+    // Leave room for the faster editor and independent checks when Dev stalls.
+    const left = Math.min("steps" in model ? 35_000 : TIMEOUT_MS, remaining - 5_000);
+    markSent();
     const result: any = await Promise.race([
       env.AI!.run(id as any, { multipart: { body: packed.body, contentType: packed.headers.get("content-type") } } as any),
-      new Promise((_, no) => setTimeout(() => no(new Error("too slow")), TIMEOUT_MS)),
+      new Promise((_, no) => setTimeout(() => no(new DrawTimeout()), left)),
     ]);
     if (!result?.image) throw new Error("no picture in the reply");
     return String(result.image);
@@ -354,10 +372,30 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   let why = "I couldn't get a picture that really looks like you this time. Try again, or use another photo.";
   let tries = 0, made = 0;
   while (tries++ < 3 && made < 2) {
-    const model = MODELS[Math.min(tries - 1, MODELS.length - 1)];
+    const timeLeft = deadline - Date.now();
+    if (timeLeft < MIN_DRAW_WINDOW_MS) break;
+    let model = full && tries === 1 && timeLeft >= 25_000 ? outfitEditor : MODELS[full || tries > 1 ? 1 : 0];
+    let dispatched = false;
+    let released = false;
     try {
-      const image = await make(model);
+      // A generation must leave enough allowance for the two parallel checks.
+      // Only a definite refusal can select a less expensive model before dispatch.
+      const cost = "steps" in model ? model.cost(pictures, width, height) : Math.ceil(model.dollars * 1e6);
+      let finish = await reserveDrawing(env, cost);
+      if (!finish && "steps" in model) {
+        model = MODELS[1];
+        finish = await reserveDrawing(env, Math.ceil(model.dollars * 1e6));
+      }
+      if (!finish) throw new HttpError(503, "There isn't enough AI allowance left to make and check a preview today.");
+      let image: string;
+      try {
+        image = await make(model, () => { dispatched = true; });
+      } finally {
+        await finish(dispatched);
+        released = true;
+      }
       made++;
+      if (Date.now() >= deadline) break;
       const bytes = Uint8Array.from(atob(image), (c) => c.charCodeAt(0));
       const contentType = bytes[0] === 0x89 ? "image/png" : "image/jpeg";
       const [seen, hands] = await Promise.all([
@@ -366,7 +404,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       ]);
       // Keep the separate age and face checks out of diagnostics.
       console.log(JSON.stringify({
-        tryon: tries, by: model.id.slice(-2), hands, ms: Date.now() - started,
+        tryon: tries, by: model.id.split("-").at(-1), hands, ms: Date.now() - started,
         same: seen?.same, hair: seen?.hair, slim: seen?.slim, changed: seen?.changed, preserved: seen?.preserved,
         bare: seen?.bare, covered: seen?.covered, match: seen?.match, rest: seen?.rest,
       }));
@@ -427,18 +465,26 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
             const model = await readPerson(env, { contentType: g.photo.content_type, base64: g.photo.base64 }, g.picture);
             return model?.head ? { ...g, picture: cover(g.picture, model.head) } : g;
           }));
-          ({ pictures, prompt } = arrange(person, head, headless, needsCover, !body.hips));
+          ({ pictures, prompt } = arrange(person, head, headless, needsCover, !body.hips, body.footwear));
         }
         continue;
       }
-      const pair = full ? await checkOutfit(env, person, bytes, visible[0].kind) : null;
+      const pair = full ? await checkOutfit(env, person, bytes, visible[0].kind, body.footwear) : null;
       if (full && !pair) {
         why = "I couldn't check the finished preview. Please try again in a minute.";
         break;
       }
       if (pair && (pair.rest < 0.9 || pair.changes.length || emptyInventory(pair.original) !== emptyInventory(pair.preview))) {
         why = "I couldn't keep your shoes and accessories consistent in this preview. Your selected piece is below.";
-        prompt += " Keep the same footwear as image 0. Leave bare wrists, fingers and neck bare wherever they were bare in image 0. Never copy accessories from the product model.";
+        if (made === 1 && pair.proportions === "same" && pair.slim <= 0.35) {
+          // The selected outfit and identity already passed. Correct the named discrepancy
+          // in memory, then check the new result against the original shopper and listing.
+          pictures = [within(open(bytes), SMALL), within(person, SMALL), within(person, SMALL, head)];
+          const issues = [...new Set(pair.changes)].join(", ") || "footwear and accessories";
+          prompt = `Adjust only these details of image 0: ${issues}. Image 1 is the original shopper. Restore the exact original accessories and footwear from image 1, removing any added items.${body.footwear === "socks" ? " Keep the original socks visible below the trousers, no shoes." : ""} Keep the new ${visible[0].kind} of image 0 intact. Keep the face in image 2, same build, hands, pose, background and original framing. Make no other changes.`;
+        } else {
+          prompt += " Keep the same footwear as image 0. Leave bare wrists, fingers and neck bare wherever they were bare in image 0. Never copy accessories from the product model.";
+        }
         continue;
       }
       if (pair ? pair.slim <= 0.35 && pair.proportions === "same" : seen.slim <= 0.35) {
@@ -453,8 +499,12 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       }
       const message = (error instanceof Error ? error.message : String(error)).slice(0, 300);
       console.error(`${model.id} failed after ${Date.now() - started} ms`);
+      if (error instanceof DrawTimeout && dispatched && released && "steps" in model && tries === 1) {
+        why = "The preview took too long. Please try again in a minute.";
+        continue;
+      }
       // Their filter now and then flags a harmless picture (3030). Every try comes out different, so trying again is fair
-      if (!/\b3030\b/.test(message)) {
+      if (!dispatched || !released || !/\b3030\b/.test(message)) {
         why = "Trying on isn't working right now. Try again in a minute.";
         break;
       }
