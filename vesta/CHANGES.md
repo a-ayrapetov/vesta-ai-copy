@@ -357,6 +357,11 @@ The laptop had the test kit only. Separate visitor spending limits, new storefro
 | Reproduced issue | Change | Regression coverage |
 |---|---|---|
 | The model could forget a range when asked for a different color. With the model offline, “more” after “boots between $40 and $50” and “in black” started four unrelated searches. | Short English follow-ups carry the latest item budget back to the store request. The rules also keep the last garment and replace its superseded color. A new subject, explicit correction or a cleared budget takes priority. The code skips outfit totals and new photo searches when applying earlier limits. | Four initial regressions and one currency follow-up failed before correction. Fifteen cases now pass, including a simulated store that ignores prices, a changed budget, color chains, a new garment and no-model recovery. The boot case makes one search and keeps the $45 pair. Type checks, build and 536 tests passed. |
+## Fitting room photo recovery, 2026-12-27 UTC
+
+| What went wrong | Change | Evidence |
+|---|---|---|
+| After a lost connection and an unreadable replacement, Try again sent the previous photo. The save checkbox also pointed to that photo. | Cancel unfinished attempts when a new file is chosen. Clear retry and save for the previous photo. Require a fresh review before reusing it. | The offline test reproduced the duplicate request with identical image bytes. It checks unreadable solo and group replacements, a late failure and another review without sending. |
 
 ## Open
 
