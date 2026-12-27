@@ -42,14 +42,34 @@ function httpsUrl(value: unknown): string | null {
   }
 }
 
-export function toItem(product: any, currency = "USD"): Item | null {
-  // Some valid offers omit inventory. Only a definite no rules an offer out.
+export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "minPriceCents" | "maxPriceCents"> = {}): Item | null {
   if (!Array.isArray(product?.variants)) return null;
-  const variant = product.variants.find((v: any) =>
-    v && v.availability?.available !== false && v.price?.currency === currency &&
-    Number.isInteger(v.price.amount) && v.price.amount > 0 && httpsUrl(v.url));
+  const size = (options: any) => Array.isArray(options) ? options.find(o => /size/i.test(o?.name ?? "")) : undefined;
+  const sizes = size(product.options)?.values;
+  // Search often sends only the featured variant. Keep unreported sizes unless explicitly ruled out.
+  const labels = new Set<string>(), blocked = new Set<string>();
+  for (const option of Array.isArray(sizes) ? sizes : []) {
+    const label = plain(option?.label);
+    if (!label) continue;
+    labels.add(label);
+    if (option.exists === false || option.available === false) blocked.add(label);
+  }
+  const offers = new Map<string, boolean>();
+  let variant;
+  for (const v of product.variants) {
+    const label = plain(size(v?.options)?.label);
+    const amount = v?.price?.amount;
+    const eligible = v?.availability?.available !== false && v?.price?.currency === currency &&
+      Number.isInteger(amount) && amount > 0 && amount >= (bounds.minPriceCents ?? 0) && amount <= (bounds.maxPriceCents ?? Infinity) &&
+      !blocked.has(label) && !!httpsUrl(v.url);
+    if (label) {
+      labels.add(label);
+      offers.set(label, eligible || offers.get(label) === true);
+    }
+    if (eligible && !variant) variant = v;
+  }
   if (!variant) return null;
-  const images = [...(product?.media ?? []), ...(variant?.media ?? [])]
+  const images = [...(variant.media ?? []), ...(product.media ?? [])]
     .filter((m: any) => (m?.type ?? "image") === "image")
     .map((m: any) => httpsUrl(m?.url))
     .filter((u): u is string => Boolean(u));
@@ -58,7 +78,6 @@ export function toItem(product: any, currency = "USD"): Item | null {
   const name = plain(product.title);
   if (!name || isHate(String(product.title)) || isFake(String(product.title), price.amount)) return null;
   const rating = product.rating ?? variant.rating;
-  const sizes = (product.options ?? []).find((o: any) => /size/i.test(o?.name ?? ""))?.values ?? [];
   return {
     id: `shop-${String(product.id).split("/").pop()}`,
     gid: String(product.id),
@@ -69,7 +88,7 @@ export function toItem(product: any, currency = "USD"): Item | null {
     store: plain(variant.seller?.name),
     priceCents: price.amount,
     currency: price.currency,
-    sizes: sizes.map((v: any) => plain(v?.label)).filter(Boolean).slice(0, 20),
+    sizes: [...labels].filter(label => !blocked.has(label) && offers.get(label) !== false).slice(0, 20),
     ...(rating?.count > 0 ? { rating: { value: Math.round(rating.value * 10) / 10, count: rating.count } } : {}),
     about: plain(product.description?.plain).slice(0, 400),
   };
@@ -86,7 +105,7 @@ export function clearShopCache() {
 
 export async function searchShops(asked: ShopQuery): Promise<Item[]> {
   // The store refuses a range that ends below its start; the highest price is the one that matters
-  const q = asked.minPriceCents && asked.maxPriceCents && asked.minPriceCents >= asked.maxPriceCents ? { ...asked, minPriceCents: undefined } : asked;
+  const q = asked.minPriceCents && asked.maxPriceCents && asked.minPriceCents > asked.maxPriceCents ? { ...asked, minPriceCents: undefined } : asked;
   const key = q.image ? "" : JSON.stringify(q);
   const hit = key ? cache.get(key) : undefined;
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.items;
@@ -132,11 +151,8 @@ async function loadItems(q: ShopQuery): Promise<Item[]> {
     if (second) products = [...products, ...second.products];
   }
   const seen = new Set<string>();
-  const items = products.map((p) => toItem(p)).filter((item): item is Item => {
+  const items = products.map((p) => toItem(p, "USD", q)).filter((item): item is Item => {
     if (!item || seen.has(item.name.toLowerCase())) return false;
-    // The store search checks a budget against any variant; the one shown can cost more
-    if (q.maxPriceCents && item.priceCents! > q.maxPriceCents) return false;
-    if (q.minPriceCents && item.priceCents! < q.minPriceCents) return false;
     seen.add(item.name.toLowerCase());
     return true;
   });

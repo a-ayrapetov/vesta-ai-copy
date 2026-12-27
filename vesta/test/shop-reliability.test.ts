@@ -39,6 +39,47 @@ test("only an explicit stock refusal removes a variant and a later offer retains
   expect(toItem({ ...product, variants: [gone, variant] })?.url).toBe(variant.url);
 });
 
+const sized = (label: string, amount = 6900) => ({
+  ...variant, url: variant.url + "?variant=" + label, price: { amount, currency: "USD" },
+  options: [{ name: "Size", label }], media: [{ url: "https://cdn.shopify.com/" + label + ".jpg" }],
+});
+const coat = { ...product, options: [{ name: "Size", values: [{ label: "S" }, { label: "L" }] }] };
+
+test.each([
+  { first: 14000, minPriceCents: 3000, maxPriceCents: 6900 },
+  { first: 4800, minPriceCents: 6900, maxPriceCents: 10000 },
+  { first: 4800, minPriceCents: 6900, maxPriceCents: 6900 },
+])("choose the eligible variant inside $minPriceCents to $maxPriceCents cents", async ({ first, ...bounds }) => {
+  const large = sized("L");
+  send.mockResolvedValueOnce(Response.json({ result: { structuredContent: {
+    products: [{ ...coat, variants: [sized("S", first), large] }],
+  } } }));
+  const items = await searchShops({ query: "coat", ...bounds });
+  expect(items).toMatchObject([{ url: large.url, priceCents: 6900, image: large.media[0].url, sizes: ["L"] }]);
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+test("a sold-out size cannot point to a different offer, and a second offer can restore it", () => {
+  const gone = { ...sized("S"), availability: { available: false } };
+  const large = sized("L");
+  const item = toItem({ ...coat, variants: [gone, large] });
+  expect(item).toMatchObject({ sizes: ["L"], image: large.media[0].url, url: large.url });
+  expect(item?.images).toEqual([large.media[0].url, product.media[0].url]);
+  expect(toItem({ ...coat, variants: [gone, large, sized("S")] })?.sizes).toEqual(["S", "L"]);
+});
+
+test("a featured variant leaves other listed sizes unknown unless Shop rules them out", () => {
+  const options = [{ name: "Size", values: [
+    { label: "XS", exists: false }, { label: "S", available: false }, { label: "M" }, { label: "L", available: true },
+  ] }];
+  expect(toItem({ ...product, options, variants: [sized("L")] })?.sizes).toEqual(["M", "L"]);
+});
+
+test("an option without a size label cannot disqualify a variant of unknown size", () => {
+  const options = [{ name: "Size", values: [{ available: false }, { label: "XL" }] }];
+  expect(toItem({ ...product, options })?.sizes).toEqual(["XL"]);
+});
+
 test.each([
   ["Shop MCP", () => refused("rate_limited", 30)],
   ["legacy Shop text", () => Response.json({ result: { isError: true, content: [{ text: "Shopify Catalog rate-limited search_catalog (HTTP 429). Retry after 30 s." }] } })],
