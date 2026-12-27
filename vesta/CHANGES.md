@@ -369,6 +369,12 @@ The laptop had the test kit only. Separate visitor spending limits, new storefro
 |---|---|---|
 | The bitmap decoder rejected a JPEG that the same browser could display. | For a JPEG or PNG, try the browser's image decoder locally if the bitmap fails. Release the temporary URL, stop on cancellation and run the usual person checks. | The new regression failed before the fix. Chromium and WebKit recovered the rotated public fixture with both people and color markers in place. Neither sent a request outside the offline test. |
 
+## Final photo match review, 2026-12-27 UTC
+
+| Issue | Fix | Evidence |
+|---|---|---|
+| With no strong match, the picker could return products scored at 2%. A missing picker exposed eight. | Enforce the existing 20% minimum on both paths after numbering. Keep unknown scores eligible and retain borderline choices. If every proposed item fails, replace the unsupported endorsement with a no-match response. | Three offline scenarios failed on the previous code. A 25% candidate survived with the correct identity, 2% misses were removed and unscored results still worked. No additional model calls. |
+
 ## Open
 
 | What | Matters when |

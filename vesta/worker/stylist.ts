@@ -470,13 +470,16 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promi
     maxTokens: 900,
   });
 
+  // The picker can ignore its 20% rule or time out. Keep its original numbering,
+  // but never promote an observed mismatch. A missing score is still unknown.
+  const eligible = (item: Item) => (match.get(item.id) ?? 1) >= 0.2;
   const perRail = rails.length === 1 ? 8 : 6;
   const chosen = picked
     ? rails.map((rail, i) => ({
         label: rail.label,
-        items: Array.from(new Set(picked.picks)).map((k) => numbered[k - 1]).filter((c) => c?.rail === i).map((c) => c.item).slice(0, perRail),
+        items: Array.from(new Set(picked.picks)).map((k) => numbered[k - 1]).filter((c) => c?.rail === i).map((c) => c.item).filter(eligible).slice(0, perRail),
       }))
-    : rails.map((rail) => ({ label: rail.label, items: rail.items.slice(0, perRail) }));
+    : rails.map((rail) => ({ label: rail.label, items: rail.items.filter(eligible).slice(0, perRail) }));
   // Nothing picked, while the eyes are sure of some: there is no Jordan 47, but there are Jordans; no shoes for a dollar, but cheap ones
   // Not near hate symbols, and not for a Rolex: what looks like one there is a copy
   if (picked && !nearHate && !isLuxury(r.message) && !chosen.some((c) => c.items.length)) chosen.forEach((c, i) => (c.items = rails[i].items.filter((item) => (match.get(item.id) ?? 0) >= 0.7).slice(0, 4)));
@@ -492,6 +495,9 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promi
     if (!within(chosen, right, cents)) return { reply: overTotal(cents), rails: closetRail, by: "ai", ...unseen(about) };
   }
   const full = chosen.filter((rail) => rail.items.length > 0).map((rail) => ({ ...rail, items: rail.items.map((item) => withFitNote(item, r.fit)) }));
+  if (!full.length && picked?.picks.some(k => numbered[k - 1] && !eligible(numbered[k - 1].item))) {
+    return { reply: NOTHING, rails: closetRail, by: "ai", ...unseen(about) };
+  }
   const warning = nearest && full.length && !plan.total_usd
     ? limits.some(q => q.maxPriceCents) ? "These alternatives are above your price limit." : "These alternatives are below your price range."
     : "";

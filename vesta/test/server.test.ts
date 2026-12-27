@@ -607,6 +607,24 @@ test("when nothing looks right, the stylist hears it instead of getting an empty
   expect(offered(pick)[0]).toMatch(/2% match/);
 });
 
+test.each(["selects everything", "unavailable"])("discard clear photo mismatches even if the final picker is %s", async mode => {
+  const script = good({ eyes: (_q, n) => n === 2 ? 0.25 : 0.02, picks: [1, 2, 2, 3] });
+  const { browser, aiCalls } = await server({
+    ai: call => isPlan(call) || isEyes(call) || mode === "selects everything" ? script(call) : says({}),
+  });
+  const { data } = await (await browser()).say("a black leather jacket");
+  const picker = aiCalls.find(c => !isEyes(c) && !isPlan(c))!;
+  expect(offered(picker)[1]).toMatch(/25% match/);
+  expect(allItems(data).map((item: any) => item.name)).toEqual([offered(picker)[1].split(" | ")[0].replace(/^2[.] /, "")]);
+});
+
+test("when every checked photo is a mismatch, never endorse an invented match", async () => {
+  const { browser } = await server({ ai: good({ eyes: () => 0.02, picks: [1, 2] }) });
+  const { data } = await (await browser()).say("a black leather jacket");
+  expect(allItems(data)).toHaveLength(0);
+  expect(data.reply).not.toContain("Black leather, cut close.");
+});
+
 test("the answer comes without the eyes when photos or the model fail", async () => {
   const blind = await server({ ai: good(), image: () => new Response("no", { status: 404 }) });
   expect(allItems((await (await blind.browser()).say("a black leather jacket")).data)).toHaveLength(3);
