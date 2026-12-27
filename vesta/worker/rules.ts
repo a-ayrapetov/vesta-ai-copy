@@ -5,7 +5,7 @@
  */
 import type { Item, Rail } from "../shared/types";
 import type { FitContext, ProfileAudience } from "../shared/bodyProfile";
-import { FOR_KIDS, KIDS } from "../shared/asked";
+import { FOR_KIDS, KIDS, priceBounds, withoutPrices } from "../shared/asked";
 import { deriveFitTags, detectFitMention, hasFitSignal, mergeFit, scoreFit } from "./fit";
 import { readNamedProduct } from "./namedProducts";
 import { searchShops, ShopError } from "./shop";
@@ -24,7 +24,7 @@ const FILLER = new Set(
   vibe vibes style styles styled clothes clothing clothe piece pieces item items stuff outfit outfits wear wearing garment garments apparel fashion fashionable wardrobe dressed attire gear fit fits
   men men's mens man male guy guys women women's womens woman female lady ladies girl girls boy boys masculine feminine
   today tonight tomorrow monday tuesday wednesday thursday friday saturday sunday weekend week month night evening morning day time event
-  under below over above nothing less than max maximum budget cheap cheaper dollars bucks usd about around
+  under below over above nothing less least most than between max maximum min minimum budget cheap cheaper dollars bucks usd about around
   garbage trash crap shit shitty bullshit suck sucks sucked awful terrible horrible bad worse worst wrong useless damn fuck fucking fucked hell hate dumb stupid ugly
   goes match matches matching pair pairs combine color colors colour colours good best great cool sexy photo picture image pic attached`.split(/\s+/),
 );
@@ -39,28 +39,14 @@ const OFF_TOPIC = /\b(politics|religion|recipe|cook|weather|stocks?|invest|finan
 function topicWords(text: string): string[] {
   const { total, each } = outfitLimits(text);
   if (total || each) text = text.replace(OUTFIT_PRICE, " ").replace(/\b(?:total|altogether|together|all in|whole|entire|each|apiece|per item|per piece|per garment)\b/gi, " ");
-  const words: string[] = text
+  const words: string[] = withoutPrices(text)
     .toLowerCase()
     .replace(IDIOMS, " ")
-    .replace(MONEY_WORDS, " ")
     .replace(/’/g, "'")
     .match(/[a-z0-9][a-z0-9'&-]*/g) ?? ([] as string[]);
   return words.filter((w, i) => !FILLER.has(w) && w.length > 1 && words.indexOf(w) === i);
 }
 
-// "1,200", "1 200" and "80"; with a money sign or word it is a price wherever it stands ("boots $80", "for 80 dollars").
-// A bare number is a price only after words that can mean nothing else, and never before a unit ("under 5 feet").
-// "max" alone is not such a word: Air Max 90 is a shoe.
-const AMOUNT = String.raw`(\d{1,3}(?:[, ]\d{3})+|\d{1,5})`;
-const COIN = String.raw`(?:dollars?|bucks|usd|euros?|eur|pounds?|gbp)`;
-const LIMIT = String.raw`(?:under|below|less than|(?:nothing|not|no more|don'?t go) (?:over|above|than)|at most|up to|budget(?: of| is)?)`;
-const NOT_MONEY = String.raw`(?!\s*(?:feet|foot|ft|inch(?:es)?|in\b|cm|colou?rs?|years?|yrs?|lbs?|kg|pieces?|items?|sizes?|%|'|"))`;
-const PRICES = [
-  new RegExp(String.raw`[$€£]\s*${AMOUNT}\b`, "i"),
-  new RegExp(String.raw`\b${AMOUNT}\s*(?:${COIN}\b|[$€£])`, "i"),
-  new RegExp(String.raw`\b${LIMIT}\s*${AMOUNT}\b${NOT_MONEY}`, "i"),
-];
-const MONEY_WORDS = new RegExp(String.raw`[$€£]\s*\d[\d,]*(?: \d{3})*(?:\.\d+)?|\b\d[\d,]*(?: \d{3})*\s*(?:${COIN}\b|[$€£])|\b(?:under|below|over|less than|up to|at most|budget(?: of| is)?)\s*\d[\d,]*(?: \d{3})*\b${NOT_MONEY}`, "gi");
 
 // Tie a qualifier to its own amount. Height and age elsewhere in the message say nothing about the budget.
 const OUTFIT_PRICE = /(?:\$\s*|\busd\s*|\b(?:(?<!air )max(?:imum)?|under|below|up to|at most|budget(?: of| is)?)\s*(?::\s*)?(?:\$\s*)?|\b(?=\d[\d,.]*\s*(?:dollars?|usd|bucks|total|each|apiece)\b))(\d+(?:,\d{3})*(?:\.\d{1,2})?)\b(?:\s*(?:dollars?|usd|bucks)\b)?/gi;
@@ -86,12 +72,9 @@ export function outfitLimits(text: string): { total?: number; each?: number } {
   return prices.length === 2 && total.length === 1 && each.length === 1 ? { total: total[0].cents, each: each[0].cents } : {};
 }
 
-function maxPrice(text: string): number | undefined {
-  for (const price of PRICES) {
-    const m = text.match(price);
-    if (m) return Number(m[1].replace(/[, ]/g, "")) * 100;
-  }
-  return undefined;
+function itemPrices(text: string) {
+  const { total, each } = outfitLimits(text);
+  return each || total ? { maxPriceCents: each ?? total } : priceBounds(text, 1);
 }
 
 interface Occasion { test: RegExp; name: string; style: string; advice: string }
@@ -159,7 +142,7 @@ export function rankByColor(found: Item[], colors: string[]): Item[] {
   return found.map((item, i) => ({ item, i, t: tier(item) })).sort((a, b) => a.t - b.t || a.i - b.i).map((x) => x.item);
 }
 
-interface Search { audience: Audience; forKids: boolean; maxPriceCents?: number; used: Set<string>; fit?: FitContext | null; colors?: string[] }
+interface Search { audience: Audience; forKids: boolean; prices: ReturnType<typeof priceBounds>; used: Set<string>; fit?: FitContext | null; colors?: string[] }
 
 const forShopper = (items: Item[], s: Search) => s.forKids ? items : items.filter((item) => !KIDS.test(item.name));
 
@@ -180,7 +163,7 @@ function choose(found: Item[], s: Search, count: number): Item[] {
 
 /** One rail per garment, searched side by side. */
 async function searchLook(pieces: { label: string; query: string }[], s: Search): Promise<Rail[]> {
-  const results = await Promise.allSettled(pieces.map(({ query }) => searchShops({ query, audience: s.audience, maxPriceCents: s.maxPriceCents })));
+  const results = await Promise.allSettled(pieces.map(({ query }) => searchShops({ query, audience: s.audience, ...s.prices })));
   if (results.every((r) => r.status === "rejected")) throw new ShopError("no search answered");
   return results
     .map((r, i) => ({ label: pieces[i].label, items: r.status === "fulfilled" ? choose(r.value, s, 5) : [] }))
@@ -208,8 +191,7 @@ export async function answerByRules(r: Pick<Request, "message" | "photo" | "past
   const goesWith = GOES_WITH.test(message);
   const occasion = OCCASIONS.find((o) => o.test.test(message));
   const forKids = [message, ...earlier].some((ask) => FOR_KIDS.test(ask));
-  const { total, each } = outfitLimits(message);
-  const s: Search = { audience, forKids, maxPriceCents: each ?? total ?? maxPrice(message), used: new Set(r.used), fit: mergeFit(r.fit, detectFitMention(message)) };
+  const s: Search = { audience, forKids, prices: itemPrices(message), used: new Set(r.used), fit: mergeFit(r.fit, detectFitMention(message)) };
   const narrow = audience === "any" ? " Say men's or women's and I'll narrow it down." : "";
   const complement = (category: Garment) => NOUNS[audience].filter(([c]) => c !== category && !(c === "dress" || (category === "dress" && (c === "top" || c === "bottom"))));
   const look = (slots: [Garment, string][], queries: string[]) => searchLook(slots.map(([c], i) => ({ label: LABELS[c], query: queries[i] })), s);
@@ -222,7 +204,7 @@ export async function answerByRules(r: Pick<Request, "message" | "photo" | "past
   // The store search recognises the garment by what looks like it
   if (r.photo) {
     // Exclude children's listings before they can influence the inferred garment or color.
-    const similar = forShopper(await searchShops({ image: r.photo, audience }), s);
+    const similar = forShopper(await searchShops({ image: r.photo, audience, ...s.prices }), s);
     if (similar.length === 0) return { reply: "I could not match anything to that photo. Try one with just the garment, laid flat or hanging.", rails: [] };
     const category = garment !== "unknown" ? garment : mostCommon(similar.map((o) => detectAnchorCategory(o.name)).filter((c) => c !== "unknown")) ?? "unknown";
     if (LIKE_THIS.test(message) || !goesWith || category === "unknown") {
@@ -286,7 +268,7 @@ export async function answerByRules(r: Pick<Request, "message" | "photo" | "past
       const found = (w: string) => shownNames.some((name) => name.includes(w.match(MODEL)?.[1] ?? w));
       // A model number that found nothing the first time is not searched again
       topic = [...topic, ...topicWords(before.text).filter((w) => !topic.includes(w) && !(before.named && MODEL.test(w) && shownNames.length > 0 && !found(w)))];
-      s.maxPriceCents ??= maxPrice(last);
+      if (s.prices.minPriceCents === undefined && s.prices.maxPriceCents === undefined) s.prices = itemPrices(last);
     }
   }
   // "boots" right after "heavy metal": the style still counts
@@ -308,7 +290,7 @@ export async function answerByRules(r: Pick<Request, "message" | "photo" | "past
   const kind = garment === "unknown" ? named?.category : undefined;
   let rails: Rail[];
   if (kind || wanted !== "unknown") {
-    const found = await searchShops({ query: words, audience, maxPriceCents: s.maxPriceCents, limit: 20 });
+    const found = await searchShops({ query: words, audience, ...s.prices, limit: 20 });
     rails = single(LABELS[kind ?? wanted], choose(found.filter((o) => !kind || [kind, "unknown"].includes(detectAnchorCategory(o.name))), s, MAX_CARDS));
   } else {
     const slots = NOUNS[audience].slice(0, 4);
@@ -316,7 +298,8 @@ export async function answerByRules(r: Pick<Request, "message" | "photo" | "past
   }
   if (rails.length === 0) return { reply: NOTHING, rails };
   const lead = rejected ? "Fair enough, those were off. A different set" : MORE.test(message) ? "More" : "Here's what stores have";
-  const cap = s.maxPriceCents ? ` under $${s.maxPriceCents / 100}` : "";
+  const { minPriceCents: min, maxPriceCents: max } = s.prices;
+  const cap = min && max ? ` from $${min / 100} to $${max / 100}` : min ? ` from $${min / 100}` : max ? ` under $${max / 100}` : "";
   // A model number that no result carries: say so instead of passing off something else
   const model = named && topic.map((w) => w.match(MODEL)?.[1]).find(Boolean);
   const missing = model && !rails.some((rail) => rail.items.some((o) => o.name.includes(model))) ? ` I found nothing numbered "${model}", so these are the closest.${named?.models ? ` ${named.models}` : ""}` : "";

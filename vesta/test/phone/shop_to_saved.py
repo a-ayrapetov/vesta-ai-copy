@@ -83,6 +83,29 @@ def exercise(browser):
         expect(page.get_by_text("different offer", exact=False)).to_be_visible()
         page.locator(".wall .card-open").tap()
         expect(page.locator("dialog[open] a").first).to_have_attribute("href", ITEM["url"])
+        # The cheap variant is not the one the shopper selected.
+        item = dict(ITEM, id="shop-89", name="Tall ankle boots", sizes=["8", "9"], sizeOffers=[
+            dict(size="8", priceCents=8900, url=ITEM["url"], image=PHOTO, images=[PHOTO], store="Store 8"),
+            dict(size="9", priceCents=14900, url="https://store.example/boots?variant=90",
+                 image=PHOTO, images=[PHOTO], store="Store 9"),
+        ])
+        item.update(url=item["sizeOffers"][1]["url"], priceCents=14900)
+        search()
+        page.locator("#price").select_option("100")
+        expect(page.locator("#products")).to_contain_text("$89")
+        expect(page.locator("#products article a").first).to_have_attribute("href", ITEM["url"])
+        page.locator("#size").select_option("9")
+        expect(page.locator("#products article")).to_have_count(0)
+        page.locator("#price").select_option("")
+        expect(page.locator("#products")).to_contain_text("$149")
+        expect(page.locator("#products")).to_contain_text("Store 9")
+        expect(page.locator("#products article a").first).to_have_attribute("href", item["sizeOffers"][1]["url"])
+        save.tap()
+        expect(page.locator(".wall .card")).to_have_count(2)
+        chosen = page.locator(".wall .card").filter(has_text="Tall ankle boots")
+        expect(chosen).to_contain_text("$149")
+        chosen.locator(".card-open").tap()
+        expect(page.locator("dialog[open] a").first).to_have_attribute("href", item["sizeOffers"][1]["url"])
         search()
         page.evaluate("Object.defineProperty(window,'sessionStorage',{get(){throw Error('unavailable')}})")
         save.tap()

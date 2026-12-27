@@ -6,7 +6,7 @@
  * With no AI available, rules.ts answers from the shopper's own words, for free.
  */
 import * as z from "zod";
-import { FOR_KIDS, KIDS, priceLimit, SIZE } from "../shared/asked";
+import { FOR_KIDS, KIDS, priceBounds, SIZE } from "../shared/asked";
 import type { Item, Rail } from "../shared/types";
 import { SHAPE_LABELS, type FitContext, type ProfileAudience } from "../shared/bodyProfile";
 import { ask, type Photo } from "./ai";
@@ -302,7 +302,8 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promi
   }
 
   // "höchstens 80 Euro": a $120 loafer got through when the planner forgot it
-  const said = outfitLimits(r.message).each ?? priceLimit(r.message);
+  const bounds = priceBounds(r.message);
+  const said = outfitLimits(r.message).each ?? bounds.maxPriceCents;
   const base: ShopQuery = {
     audience: plan.audience !== "any" ? plan.audience : r.audience ?? "any",
     ...(plan.max_price_usd ? { maxPriceCents: Math.round(plan.max_price_usd * 100) } : {}),
@@ -311,7 +312,17 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking): Promi
   const searches: { label: string; looks: string; query: ShopQuery; also?: string }[] = similar
     ? [{ label: "Looks like your photo", looks: "", query: { ...base, image: r.photo } }]
     : plan.searches.map((s) => ({ label: s.label, looks: s.looks || s.query, also: s.also, query: { ...base, ...(s.max_price_usd ? { maxPriceCents: Math.round(s.max_price_usd * 100) } : {}), query: s.query, limit: 20 } }));
-  if (said) for (const s of searches) s.query.maxPriceCents = Math.min(s.query.maxPriceCents ?? said, said);
+  for (const { query } of searches) {
+    if (said) query.maxPriceCents = Math.min(query.maxPriceCents ?? said, said);
+    if (bounds.minPriceCents) {
+      // When the model suggests a disjoint range, use the shopper's range in its entirety.
+      if ((query.maxPriceCents && query.maxPriceCents < bounds.minPriceCents) ||
+          (said && query.minPriceCents && query.minPriceCents > said)) {
+        query.maxPriceCents = said;
+        query.minPriceCents = bounds.minPriceCents;
+      } else query.minPriceCents = Math.max(query.minPriceCents ?? 0, bounds.minPriceCents);
+    }
+  }
   if (plan.photo_shows === "body" && !NOT_CLOTHES.test(r.message)) {
     // What they wear in a body photo is not a wish
     const outfit = searches.filter((s) => !NOT_CLOTHES.test(`${s.label} ${s.query.query}`));

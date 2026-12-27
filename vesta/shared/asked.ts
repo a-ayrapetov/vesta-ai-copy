@@ -3,22 +3,73 @@
 /** They name a size: "54 long", "14 wide", "34x32", "US 9", "Größe 39", "in XL". */
 export const SIZE = /\bsizes?\b|\bgr(?:ö|oe)(?:ß|ss)en?\b|размер|\btallas?\b|\btailles?\b|\b(?:xx?s|xx?l|[2-6]xl)\b|\bw ?\d{2}\b|\b\d{2} ?[x\/] ?\d{2}\b|\b\d{1,2}(?:\.5)? ?(?:wide|narrow|long|short|regular|tall|petite|[lrsw])\b|\b(?:us|uk|eu) ?\d{1,2}\b/i;
 
-const COINS = "(?:\\$|usd|dollars?|bucks|€|euros?|eur|£|pounds?|gbp|долл[а-я]*|евро|dólares|dollari)";
-const UP_TO = "(?:under|below|less than|no more than|max(?:imum|imal|\\.)?|up to|at most|höchstens|unter|bis(?: zu)?|maximal|до|не дороже|дешевле|menos de|hasta|máximo|moins de|jusqu'à|maximum)";
-const LIMIT = new RegExp(`(?:^|[^\\p{L}])${UP_TO}\\s*(?:(\\$|€|£)\\s*(\\d[\\d,.]*)|(\\d[\\d,.]*)\\s*(${COINS}))`, "giu");
+const MONEY = /(?<![\p{L}\d])(?:([$€£]|usd|eur|gbp)\s*)?(\d{1,3}(?:[, .]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)(?:\s*([$€£]|usd|dollars?|bucks|euros?|eur|pounds?|gbp|долл[а-я]*|евро|dólares|dollari)(?!\p{L}|\s*\d))?(?!\d|[.,]\d)/giu;
+const UP_TO = /(?:^|[^\p{L}])(?:under|below|less than|no more than|(?:nothing|not|don'?t go) (?:over|above)|max(?:imum|imal|\.)?|up to|at most|budget(?: of| is)?|höchstens|unter|bis(?: zu)?|до|не дороже|дешевле|menos de|hasta|máximo|moins de|jusqu'à|maximum)\s*:?$/iu;
+const AT_LEAST = /\b(?:at least|no less than|more than|over|above|min(?:imum)?|starting at)\s*:?$/i;
+const UNIT = /^(?:feet|foot|ft|inch(?:es)?|cm|years?|yrs?|lbs?|kg|pieces?|items?|sizes?|colou?rs?|cents?)\b|^in(?:$|[.,]| (?:long|wide|tall)\b)|^['"%]/i;
+const AGE = /\b(?:age[sd]?|people|someone|adults?|kids?|children|boys?|girls?|women|men|teens?)\s+(?:under|over|above|below|at least|at most)$/i;
 const TOGETHER = /\b(total|altogether|together|everyth?i?n?g|whole|all in|insgesamt|zusammen|alles|todo|en tout)\b|всё|вместе|всего/i;
 
-/**
- * The one price limit in a message, in US cents: "höchstens 80 Euro", "under $60". Nothing when there are several, or when it is for
- * everything together. Euros and pounds are let through a quarter higher; the planner knows the rate better.
- */
+interface Bounds { minPriceCents?: number; maxPriceCents?: number }
+
+// Keep the source spans so the free search can remove price tokens without stripping a model number or size.
+function priceTokens(message: string, currencyAllowance: number) {
+  const prices = [];
+  const numbers = Array.from(message.matchAll(MONEY));
+  for (const [i, m] of numbers.entries()) {
+    const before = message.slice(Math.max(0, m.index - 40), m.index).trimEnd();
+    const end = m.index + m[0].length;
+    const after = message.slice(end, end + 24).trimStart();
+    const currency = m[1] ?? m[3];
+    const upper = (UP_TO.test(before) && !/\bno less than$/i.test(before)) || /^(?:or less|max(?:imum)?|at most)\b/i.test(after);
+    const lower = (!upper && AT_LEAST.test(before)) || /^(?:or more|min(?:imum)?|at least)\b/i.test(after);
+    // A size, age, height or model name is not a dollar amount. Require a currency for bare ranges.
+    if (!currency) {
+      if (AGE.test(before) || /\bair\s+max$/i.test(before) || UNIT.test(after) || /\p{L}/u.test(message[end] ?? "")) continue;
+      if (!upper && !lower) {
+        const prev = numbers[i - 1], next = numbers[i + 1];
+        const to = next && (next[1] || next[3]) && /^(?:and|to|through|[-–—])$/i.test(message.slice(end, next.index).trim());
+        const from = prev && (prev[1] || prev[3]) && /^(?:and|to|through|[-–—])$/i.test(message.slice(prev.index + prev[0].length, m.index).trim());
+        if (!to && !from) continue;
+      }
+    }
+    const value = Number(m[2].replace(/[., ](?=\d{3}\b)/g, "").replace(",", "."));
+    const foreign = currency && /€|£|eur|gbp|pound|евро/i.test(currency);
+    const cents = Math.round(value * 100 * (foreign ? currencyAllowance : 1));
+    if (!Number.isSafeInteger(cents)) return [];
+    prices.push({ cents, lower, upper, before, start: m.index, end });
+  }
+  return prices;
+}
+
+export function withoutPrices(message: string): string {
+  const parts = [];
+  let start = 0;
+  for (const token of priceTokens(message, 1)) {
+    parts.push(message.slice(start, token.start));
+    start = token.end;
+  }
+  return [...parts, message.slice(start)].join(" ");
+}
+
+/** One item's limits. The outfit planner handles totals and separate prices for multiple pieces.
+ * Preserve the existing currency allowance for the planner and direct catalog, and exact face value in free mode. */
+export function priceBounds(message: string, currencyAllowance = 1.25): Bounds {
+  if (TOGETHER.test(message)) return {};
+  const prices = priceTokens(message, currencyAllowance);
+  if (prices.length > 2) return {};
+  const [a, b] = prices;
+  if (!a) return {};
+  if (!b) return a.lower ? { minPriceCents: a.cents } : { maxPriceCents: a.cents };
+  const join = message.slice(a.end, b.start).trim();
+  const range = /^(?:to|through|[-–—])$/i.test(join) || (/\bbetween$/i.test(a.before) && /^and$/i.test(join));
+  if (!range && !(a.lower && b.upper) && !(b.lower && a.upper)) return {};
+  const [lo, hi] = b.lower ? [b, a] : [a, b];
+  return lo.cents <= hi.cents ? { minPriceCents: lo.cents, maxPriceCents: hi.cents } : {};
+}
+
 export function priceLimit(message: string): number | undefined {
-  const found = Array.from(message.matchAll(LIMIT));
-  if (found.length !== 1 || TOGETHER.test(message)) return undefined;
-  const [, sign, after, before, word] = found[0];
-  const n = Number((after ?? before).replace(/[.,](?=\d{3}\b)/g, "").replace(",", ".").replace(/\.$/, ""));
-  if (!Number.isFinite(n) || n <= 0) return undefined;
-  return Math.round(n * 100 * (/\$|usd|doll|bucks|долл|dólar/i.test(sign ?? word) ? 1 : 1.25));
+  return priceBounds(message).maxPriceCents;
 }
 
 /** Clothes for small children, by their title. "Baby blue" is a color. */

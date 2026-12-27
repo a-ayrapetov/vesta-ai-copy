@@ -56,11 +56,22 @@ function card(item) {
 }
 
 function render() {
-  const visible = items.filter(item => (!size.value || item.sizes.includes(size.value)) &&
-    (!price.value || item.priceCents <= Number(price.value) * 100));
+  const visible = [];
+  const ceiling = price.value ? Number(price.value) * 100 : Infinity;
+  for (const { sizeOffers, ...item } of items) {
+    if (size.value && !item.sizes.includes(size.value)) continue;
+    if (sizeOffers && (size.value || item.priceCents > ceiling)) {
+      const offer = sizeOffers.find(o => (!size.value || o.size === size.value) && o.priceCents <= ceiling);
+      if (!offer || !secure(offer.url) || !secure(offer.image) || !(offer.priceCents > 0)) continue;
+      // The card, seller link and private save all use this same offer.
+      Object.assign(item, { priceCents: offer.priceCents, url: offer.url, store: offer.store,
+        image: offer.image, images: [offer.image], sizes: [offer.size] });
+    }
+    if (item.priceCents <= ceiling) visible.push(item);
+  }
   if (sort.value) visible.sort((a, b) => (sort.value === "low" ? 1 : -1) * (a.priceCents - b.priceCents));
   statusLine.textContent = visible.length ? visible.length + (visible.length === 1 ? " result" : " results") : "No matches";
-  hint.textContent = visible.length ? "Check sizes, stock and final price in store." :
+  hint.textContent = visible.length ? "Size filters use priced offers. Check other sizes, stock and final price in store." :
     items.length ? "Try another size or reset the filters." : "Try a broader search, like “boots” or “linen shirt”.";
   products.replaceChildren(...visible.map(card));
 }
@@ -77,6 +88,66 @@ function showResults() {
   statusLine.focus({ preventScroll: true });
 }
 
+function showList(view) {
+  const sizes = [...new Set(items.flatMap(item => item.sizes))].filter(Boolean);
+  size.replaceChildren(new Option("All sizes", ""), ...sizes.map(value => new Option(value, value)));
+  size.hidden = !sizes.length;
+  filters.hidden = !items.length;
+  size.value = view?.size || "";
+  price.value = view?.price || "";
+  sort.value = view?.sort || "";
+  render();
+}
+
+// Keep search words, offers and filters in this document only. Browser history gets two numbers.
+const visit = performance.timeOrigin, views = [];
+let position = 0;
+history.replaceState({ visit, position }, "");
+history.scrollRestoration = "manual";
+
+function leaveView() {
+  stopEntry();
+  if (access.open) access.close();
+  if (pending) {
+    pending.abort();
+    pending = undefined;
+    products.removeAttribute("aria-busy");
+    statusLine.textContent = "Search interrupted";
+    hint.textContent = "Try again to search stores.";
+    retry.hidden = false;
+  }
+  views[position] = { current, items, size: size.value, price: price.value, sort: sort.value,
+    status: statusLine.textContent, hint: hint.textContent, retry: !retry.hidden, y: window.scrollY };
+}
+
+function nextView() {
+  leaveView();
+  try {
+    history.pushState({ visit, position: position + 1 }, "");
+    views.length = ++position; // Discard the old Forward branch.
+  } catch { /* Browsers can limit rapid history writes. Keep search usable. */ }
+}
+
+window.addEventListener("pagehide", leaveView);
+window.addEventListener("popstate", ({ state }) => {
+  if (state?.visit !== visit) return;
+  leaveView();
+  position = state.position;
+  const view = views[position];
+  if (!view?.current) return home();
+  query.setCustomValidity("");
+  query.value = current = view.current;
+  items = view.items;
+  retry.hidden = !view.retry;
+  showResults();
+  showList(view);
+  if (!items.length) {
+    statusLine.textContent = view.status;
+    hint.textContent = view.hint;
+  }
+  window.scrollTo(0, view.y);
+});
+
 async function search(words) {
   words = words.trim();
   query.value = words;
@@ -87,10 +158,12 @@ async function search(words) {
   }
   query.setCustomValidity("");
   if (pending && current === words) return;
-  pending?.abort();
+  if (words !== current && !pending) nextView();
+  else leaveView();
   const request = new AbortController();
   pending = request;
   current = words;
+  items = [];
   filters.hidden = retry.hidden = true;
   products.replaceChildren();
   statusLine.textContent = "Searching stores…";
@@ -109,11 +182,7 @@ async function search(words) {
     if (request !== pending) return;
     items = data.items.filter(item => secure(item.url) && item.name &&
       Number.isFinite(item.priceCents) && item.priceCents >= 0 && item.currency === "USD");
-    const sizes = [...new Set(items.flatMap(item => item.sizes))].filter(Boolean);
-    size.replaceChildren(new Option("All sizes", ""), ...sizes.map(value => new Option(value, value)));
-    size.hidden = !sizes.length;
-    filters.hidden = !items.length;
-    reset();
+    showList();
   } catch (error) {
     if (request !== pending) return;
     if (error.message === "400") {
@@ -140,12 +209,15 @@ query.addEventListener("input", () => query.setCustomValidity(""));
 for (const button of document.querySelectorAll("[data-query]")) {
   button.addEventListener("click", () => search(button.dataset.query));
 }
+filters.addEventListener("change", stopEntry);
 filters.addEventListener("change", render);
+byId("reset").addEventListener("click", stopEntry);
 byId("reset").addEventListener("click", reset);
 retry.addEventListener("click", () => search(query.value));
-byId("home").addEventListener("click", () => {
-  pending?.abort();
-  pending = undefined;
+byId("home").addEventListener("click", () => { nextView(); home(); });
+function home() {
+  current = "";
+  items = [];
   results.hidden = true;
   document.body.classList.remove("shopping");
   query.value = "";
@@ -153,13 +225,17 @@ byId("home").addEventListener("click", () => {
   products.replaceChildren();
   query.focus({ preventScroll: true });
   window.scrollTo(0, 0);
-});
+}
 byId("about").addEventListener("click", () => byId("info").showModal());
 // Carry only this catalog offer in the current tab. Private saves happen inside the signed-in app.
 const access = byId("access"), note = byId("access-note"), ordinary = note.textContent;
 const signIn = access.querySelector('form[method="post"]');
 const signInIssue = signIn.querySelector("[role=alert]");
-let selected;
+let selected, checking;
+function stopEntry() {
+  checking?.abort();
+  checking = undefined;
+}
 function carry(item, target) {
   try {
     sessionStorage.setItem("vesta-selection", JSON.stringify({ at: Date.now(), item }));
@@ -173,10 +249,16 @@ function carry(item, target) {
 
 async function enter(button, item, issue) {
   if (button.disabled) return;
+  // A slow response for another card must never change the shopper's latest selection.
+  stopEntry();
+  const request = new AbortController();
+  checking = request;
+  const timer = setTimeout(() => request.abort(), 8000);
   button.disabled = true;
   if (issue) issue.hidden = true;
   try {
-    const check = await fetch("/saved", { method: "HEAD", cache: "no-store", redirect: "error", signal: AbortSignal.timeout(8000) });
+    const check = await fetch("/saved", { method: "HEAD", cache: "no-store", redirect: "error", signal: request.signal });
+    if (checking !== request) return;
     if (check.ok) {
       if (!item || carry(item, issue)) location.assign(item ? "/saved" : "/");
       return;
@@ -188,11 +270,14 @@ async function enter(button, item, issue) {
     signInIssue.hidden = true;
     access.showModal();
   } catch {
+    if (checking !== request) return;
     const target = issue || byId("access-note");
     target.textContent = "Couldn’t reach Vesta. Check your connection and try again.";
     target.hidden = false;
     if (!issue) access.showModal();
   } finally {
+    clearTimeout(timer);
+    if (checking === request) checking = undefined;
     button.disabled = false;
   }
 }

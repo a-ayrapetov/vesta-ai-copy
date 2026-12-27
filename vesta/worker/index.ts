@@ -2,7 +2,7 @@
 import * as z from "zod";
 import { https, itemSchema } from "../shared/offer";
 import { bodyProfileInputSchema } from "../shared/bodyProfile";
-import { FOR_KIDS, KIDS, priceLimit } from "../shared/asked";
+import { FOR_KIDS, KIDS, priceBounds } from "../shared/asked";
 import type { ChatEvent, Item, Turn } from "../shared/types";
 import { ask } from "./ai";
 import * as data from "./data";
@@ -211,9 +211,9 @@ async function storefront(request: Request, env: Env, url: URL): Promise<Respons
   return new Response(request.method === "HEAD" ? null : html, { headers });
 }
 
-async function catalog(message: string) {
+async function catalog(message: string, withSizes = false) {
   if (isHate(message) || NEAR_HATE.test(message)) throw new HttpError(400, "Try a different description.");
-  const matches = await searchShops({ query: message, limit: 10, maxPriceCents: priceLimit(message) });
+  const matches = await searchShops({ query: message, limit: 10, ...priceBounds(message), ...(withSizes ? { sizeOffers: true } : {}) });
   return FOR_KIDS.test(message) ? matches : matches.filter(item => !KIDS.test(item.name));
 }
 
@@ -233,7 +233,7 @@ async function storeSearch(request: Request, env: Env, url: URL): Promise<Respon
     throw new HttpError(429, "Too many searches at once. Try again in a minute.");
   }
   const { message } = await body(request, z.strictObject({ message: z.string().trim().min(2).max(140) }), 1024);
-  const items = (await catalog(message)).slice(0, 10);
+  const items = (await catalog(message, true)).slice(0, 10);
   return Response.json({ items }, { headers: { "cache-control": "no-store" } });
 }
 

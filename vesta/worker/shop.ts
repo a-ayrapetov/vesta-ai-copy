@@ -21,6 +21,8 @@ export interface ShopQuery {
   audience?: Audience;
   minPriceCents?: number;
   maxPriceCents?: number;
+  /** Only the shop screen filters sizes after the search. */
+  sizeOffers?: boolean;
   /** More than ten reads a second page. */
   limit?: number;
 }
@@ -36,13 +38,14 @@ const plain = (html: unknown) =>
 function httpsUrl(value: unknown): string | null {
   try {
     const url = new URL(String(value));
-    return url.protocol === "https:" ? url.toString() : null;
+    return url.protocol === "https:" && !url.username && !url.password ? url.toString() : null;
   } catch {
     return null;
   }
 }
 
-export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "minPriceCents" | "maxPriceCents"> = {}): Item | null {
+type SizeOffer = Pick<Item, "url" | "priceCents" | "store" | "image"> & { size: string };
+export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "minPriceCents" | "maxPriceCents" | "sizeOffers"> = {}): (Item & { sizeOffers?: SizeOffer[] }) | null {
   if (!Array.isArray(product?.variants)) return null;
   const size = (options: any) => Array.isArray(options) ? options.find(o => /size/i.test(o?.name ?? "")) : undefined;
   const sizes = size(product.options)?.values;
@@ -55,6 +58,12 @@ export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "
     if (option.exists === false || option.available === false) blocked.add(label);
   }
   const offers = new Map<string, boolean>();
+  const bySize = new Map<string, SizeOffer>();
+  const pictures = (media: any) => (Array.isArray(media) ? media : [])
+    .filter((m: any) => (m?.type ?? "image") === "image")
+    .map((m: any) => httpsUrl(m?.url))
+    .filter((u): u is string => Boolean(u));
+  const gallery = pictures(product.media);
   let variant;
   for (const v of product.variants) {
     const label = plain(size(v?.options)?.label);
@@ -66,13 +75,18 @@ export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "
       labels.add(label);
       offers.set(label, eligible || offers.get(label) === true);
     }
-    if (eligible && !variant) variant = v;
+    if (!eligible) continue;
+    variant ??= v;
+    // Product option labels alone do not tell us a size's price, image or buy link.
+    if (bounds.sizeOffers && label && label.length <= 60 && bySize.size < 20 && !bySize.has(label)) {
+      const image = pictures(v.media)[0] ?? gallery[0];
+      if (image && !isFake(String(product.title), amount)) bySize.set(label, {
+        size: label, url: httpsUrl(v.url)!, priceCents: amount, store: plain(v.seller?.name), image,
+      });
+    }
   }
   if (!variant) return null;
-  const images = [...(variant.media ?? []), ...(product.media ?? [])]
-    .filter((m: any) => (m?.type ?? "image") === "image")
-    .map((m: any) => httpsUrl(m?.url))
-    .filter((u): u is string => Boolean(u));
+  const images = [...pictures(variant.media), ...gallery];
   if (!images[0]) return null;
   const price = variant.price;
   const name = plain(product.title);
@@ -88,7 +102,9 @@ export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "
     store: plain(variant.seller?.name),
     priceCents: price.amount,
     currency: price.currency,
-    sizes: [...labels].filter(label => !blocked.has(label) && offers.get(label) !== false).slice(0, 20),
+    ...(bounds.sizeOffers
+      ? { sizes: [...bySize.keys()], sizeOffers: [...bySize.values()] }
+      : { sizes: [...labels].filter(label => !blocked.has(label) && offers.get(label) !== false).slice(0, 20) }),
     ...(rating?.count > 0 ? { rating: { value: Math.round(rating.value * 10) / 10, count: rating.count } } : {}),
     about: plain(product.description?.plain).slice(0, 400),
   };

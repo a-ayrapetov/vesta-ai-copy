@@ -237,6 +237,50 @@ test("storefront: price limits, children's clothing and empty results stay in th
   expect(aiCalls).toHaveLength(0);
 });
 
+test("storefront: a selectable size must have its own matching price and URL", async () => {
+  const variant = (label: string, amount: number, available = true) => ({
+    url: "https://shop.example/products/boots?variant=" + label, options: [{ name: "Size", label }],
+    price: { currency: "USD", amount }, availability: { available },
+    seller: { name: "Store " + label }, media: [{ url: "https://cdn.shopify.com/boot-" + label + ".jpg" }],
+  });
+  const product = {
+    title: "Black ankle boots", id: "gid://shopify/Product/42",
+    options: [{ name: "Size", values: ["8", "9", "10", "11"].map(label => ({ label })) }],
+    variants: [variant("8", 8900), variant("9", 14900), variant("10", 4500, false)],
+  };
+  const { browser, aiCalls } = await server({ env: { LIMITER: allowSearch }, store: () => ({ result: { structuredContent: { products: [product] } } }) });
+  const b = await browser(false);
+  const [boots] = (await b.send("POST", publicSearch, { message: "ankle boots" })).data.items;
+  expect(boots.sizes).toEqual(["8", "9"]);
+  expect(boots.sizeOffers).toMatchObject([
+    { size: "8", url: product.variants[0].url, priceCents: 8900 },
+    { size: "9", url: product.variants[1].url, priceCents: 14900, store: "Store 9", image: product.variants[1].media[0].url },
+  ]);
+  const [cheap] = (await b.send("POST", publicSearch, { message: "ankle boots under $100" })).data.items;
+  expect(cheap.sizes).toEqual(["8"]);
+  expect(cheap.sizeOffers).toHaveLength(1);
+  expect(aiCalls).toHaveLength(0);
+});
+
+test.each([
+  ["boots under 50", [2999, 4500, 4999]], ["boots $50 max", [2999, 4500, 4999]],
+  ["boots $50 or less", [2999, 4500, 4999]], ["boots up to USD 50", [2999, 4500, 4999]],
+  ["boots between $40 and $50", [4500, 4999]], ["boots at least $50", [8500, 18500]],
+] as const)("storefront: enforce ordinary shopping budgets for %s", async (message, expected) => {
+  const { browser, aiCalls } = await server({ store: priced({ boots: [29.99, 45, 49.99, 85, 185] }), env: { LIMITER: allowSearch } });
+  const found = await (await browser(false)).send("POST", publicSearch, { message });
+  expect(found.status).toBe(200);
+  expect(found.data.items.map((i: any) => i.priceCents)).toEqual(expected);
+  expect(aiCalls).toHaveLength(0);
+});
+
+test.each([{}, { min_price_usd: 100 }, { max_price_usd: 20 }])("stylist: keep the shopper's lower and upper prices despite the plan %j", async (limits) => {
+  const { browser, storeCalls } = await server({ store: priced({ boots: [30, 45, 85] }),
+    ai: good({ plan: { ...limits, searches: [{ label: "Boots", query: "boots", looks: "boots" }] } }) });
+  await (await browser()).say("boots between $40 and $50");
+  expect(storeCalls[0].filters.price).toEqual({ min: 4000, max: 5000 });
+});
+
 test("storefront: catalog failures never fall back to a paid service", async () => {
   const { browser, aiCalls } = await server({ ai: good(), store: () => ({ error: { message: "unavailable" } }), env: { LIMITER: allowSearch } });
   const r = await (await browser(false)).send("POST", publicSearch, { message: "test shoes" });
