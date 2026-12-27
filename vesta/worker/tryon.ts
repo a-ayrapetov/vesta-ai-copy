@@ -77,7 +77,19 @@ function placement(name: string) {
   if (/\b(?:bikini|swim|swimsuit|bathing suit) tops?\b/i.test(name)) return "top";
   if (/\b(?:(?:bikini|swim|swimsuit|bathing suit) bottoms?|swim trunks?|board ?shorts?)\b/i.test(name)) return "bottom";
   if (/\b(?:swimsuits?|bathing suits?|bikini sets?)\b/i.test(name)) return "swimsuit";
+  if (SHOES.test(name)) return "shoes";
+  if (/\b(?:t[- ]?shirt|shirt) dress(?:es)?\b/i.test(name)) return "dress";
+  if (/\b(?:denim shorts?|skorts?|joggers?)\b/i.test(name)) return "bottom";
+  if (/\bsweatshirts?\b/i.test(name)) return "top";
   return detectAnchorCategory(name);
+}
+
+// Keep the selling name for placement. Only the generator needs a short caption.
+function promptLabel(name: string) {
+  if (name.length <= 70) return name;
+  const start = name.slice(0, 50).trimEnd();
+  const end = name.slice(-17).trimStart();
+  return start + " … " + end;
 }
 
 /** How the four pictures are laid out, and the words that tell the model what is in them. */
@@ -95,7 +107,7 @@ export function arrange(person: Picture, head: Box, garments: { name: string; pi
   for (let i = 0; i < garments.length; i += each) {
     const [a, b] = garments.slice(i, i + each);
     const n = pictures.length;
-    words.push(`${a.name} (image ${n}${b ? ", left" : ""})`, ...(b ? [`${b.name} (image ${n}, right)`] : []));
+    words.push(`${promptLabel(a.name)} (image ${n}${b ? ", left" : ""})`, ...(b ? [`${promptLabel(b.name)} (image ${n}, right)`] : []));
     pictures.push(b ? sideBySide(a.picture, b.picture, SMALL) : within(a.picture, SMALL));
   }
   return {
@@ -123,8 +135,8 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   const loaded = await Promise.all(garments.map(async (g) => {
     const photo = await loadPhoto(g.image, SMALL, SMALL);
     try {
-      // The name goes into the picture model's instructions: letters and digits only, and not many
-      return photo && { name: g.name.replace(/[^\p{L}\p{N} '&-]/gu, " ").replace(/\s+/g, " ").trim().slice(0, 70) || "this piece", photo, picture: open(Uint8Array.from(atob(photo.base64), (c) => c.charCodeAt(0))) };
+      // Keep the complete sanitized title for framing, placement and both product checks.
+      return photo && { name: g.name.replace(/[^\p{L}\p{N} '&-]/gu, " ").replace(/\s+/g, " ").trim() || "this piece", photo, picture: open(Uint8Array.from(atob(photo.base64), (c) => c.charCodeAt(0))) };
     } catch {
       return null; // a kind of picture that can't be opened; the rest of the look goes on
     }
@@ -197,7 +209,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   // Every picture is looked at before she sees it. Measured on 2026-12-24: good ones score 0.94 and more for the same
   // person, and a woman who came back as the model from the jeans photo scored 0.30
   // With only a bag, shoes or a scarf to add, the clothes are meant to stay. "The Lynn" could be anything, so it counts as clothes
-  const dressing = visible.some((g) => !["shoes", "bag", "accessory"].includes(detectAnchorCategory(g.name)) && !shoes.has(g) && !hats.has(g) && !WORN_WITH.test(g.name));
+  const dressing = visible.some((g) => !["shoes", "bag", "accessory"].includes(placement(g.name)) && !shoes.has(g) && !hats.has(g) && !WORN_WITH.test(g.name));
   let why = "I couldn't get a picture that really looks like you this time. Try again, or use another photo.";
   let tries = 0, made = 0;
   while (tries++ < 3 && made < 2) {

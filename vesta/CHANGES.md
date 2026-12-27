@@ -381,6 +381,12 @@ The laptop had the test kit only. Separate visitor spending limits, new storefro
 |---|---|---|
 | When a budget search had no matches, overlapping searches could show one product twice and include its photo twice in the model input. | Reuse the initial product grouping for price alternatives. Deduplicate by product ID before photo scoring, retain previously shown exclusions and respect the original garment filters. Sort the combined rail by price. | Identical, case-varied and different labels all failed before the change. With two nine-item fixture responses the picker sees nine unique products, and the shopper sees a single set and its price warning. No paid calls. |
 
+## Product titles in fitting, 2026-12-27 UTC
+
+| Failure | Fix | Test |
+|---|---|---|
+| Long names lost the garment noun before the framing and placement decisions. A cropped selfie could reach generation for shorts, skorts or joggers. | Retain the full sanitized title for classification. Keep both ends in the 70-character prompt caption. Recognize denim short, skorts, joggers, sweatshirts, shirt dresses and high tops without treating "short sleeve" as shorts. | Eleven failing scenarios reproduced with synthetic images. Both simulated attempts check placement and use the same reference. Five cropped cases stop before rendering. The earlier prompt punctuation check caught an overly short leading fragment. After preserving 50 opening characters, all 41 targeted checks passed. |
+
 ## Open
 
 | What | Matters when |
