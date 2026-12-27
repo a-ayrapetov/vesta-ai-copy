@@ -15,6 +15,26 @@ Owner: Arkadiy Ayrapetov. No coding background. He directs, the AI does the work
 
 If the head of `vesta-cloud` is not the commit you were told, another session wrote in between: read its commits first.
 
+## Shopping and browser storage review, 2026-12-27 UTC
+
+Use `/shop` as the stable public website, including when already signed in. Keep the private destinations, paid models and photos behind the existing sign-in. The Android wrapper and the desktop shortcut open the hosted app. No new installation is needed for a site update.
+
+Catalog search can return one featured offer and more size labels. A label alone cannot establish price, availability or the link for a specific size. The public response limits the size selector to eligible priced offers, carries the chosen seller, image, price and link through saving, and drops the alternate offers before the transfer. Other sizes may exist in the seller's store. See [Shop search](https://shop.dev/docs/search). US price ranges apply in direct search, rules and planning. Caps are inclusive. Other currencies are estimates. Keep the existing separate rules for a whole outfit and for clearly labeled alternatives.
+
+Back and Forward restore in-page search results and filters without reissuing a query. History contains numeric positions only. Reloading or discarding the document loses the snapshots. Switching choices or leaving results invalidates a pending sign-in check.
+
+An unavailable browser database means temporary storage. Warn the shopper and keep the old server copy in place. Every record and the completion marker must finish writing to persistent storage before the existing migration clears its server copy. This does not protect against a later browser reset. Avoid using a real member account for failure tests.
+
+After the usual type, server and build checks, run the following offline tests with the existing Playwright setup. Inspect the phone screenshots too.
+
+| File in `test/phone` | What to verify |
+|---|---|
+| `storefront.py` | Six layouts, filter, retry, double tap and offline behavior |
+| `shop_navigation.py` | Interrupt a search, restore filters offline, change the choice during sign-in |
+| `shop_to_saved.py` | A size 9 offer at $149 never appears as size 8 at $89. Verify the saved link as well as the price |
+| `storage_failure.py` | Denied storage, aborted item and aborted marker send zero simulated deletion requests. Normal storage survives reload |
+| `clumsy.py` and `saved_looks.py` | Run against the local fake server in both Chromium and WebKit |
+
 ## Private try-on, 2026-12-27 UTC
 
 The original broad swimwear check remains in the stylist's photo privacy rules. For private try-on, count one distinct person separately from upper-body visibility. Keep both checks, a visible head and the existing adult thresholds. Reject exposed intimate areas. A clear opaque swimsuit does not need filler clothing. If the body-photo flag is set and swim coverage is uncertain, ask for a clearer photo. The existing dressing behavior remains for confirmed underwear input.

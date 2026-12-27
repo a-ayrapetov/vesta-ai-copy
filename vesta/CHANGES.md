@@ -290,6 +290,15 @@ The first Android 15 run opened the app twice without crashing. Chrome exposed a
 | Every swimsuit was refused and one message conflated a hidden torso with multiple people. | Recognize opaque adult swimwear separately. Check product and output coverage. Require one adult and separate the two framing messages. | 17 of 18 initial cases failed before the fix. Three more cases failed in review. All 21 now pass in the 366-test suite with simulated models. |
 | The Android login smoke result was out of date. | Record the unchanged package opening the public shop, taking search input and reopening on Android 15. | Emulator run 52077565180 passed. Physical phone still open. |
 
+## Shopping and storage review, 2026-12-27 UTC
+
+| Reproduced issue | Change | Regression coverage |
+|---|---|---|
+| A mobile browser with blocked storage said an outfit was saved, then discarded it on reload. The legacy import requested deletion of its only durable copy. | Warn when storage is temporary. Require successful persistent writes and a completion marker before clearing the original. | Both mobile engines with denied storage and two interrupted writes, plus normal reload. All deletion requests were intercepted in tests. No actual customer loss established. |
+| Size 9 showed a size 8 link and price. An expensive featured variant could hide a cheaper one. | Use a size's own priced offer throughout filtering, opening and saving. Exclude sizes without an offer from the filter. | Worker and phone checks with $89 and $149 boots, a $100 ceiling, sold-out and unpriced sizes. |
+| A slow sign-in response could replace a newer product selection. Back could leave the site. | Cancel stale attempts and restore same-tab searches and filters from memory. | Twelve browser cases including offline Back and Forward, interrupted requests and rapid selection. |
+| Common budget phrases lost price limits, cents or the lower end of a range. A photo lookup could skip the cap. | Share price parsing, keep age and measurements separate, and prioritize explicit shopper bounds over conflicting model suggestions. | Free catalog, simulated stylist and rules tests plus follow-up colors and garment photo queries. |
+
 ## Open
 
 | What | Matters when |
