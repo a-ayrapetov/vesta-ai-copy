@@ -55,7 +55,7 @@ function Vesta() {
       : "You saved a different offer for this piece. Remove the old one first to switch offers.");
     else {
       mine.toggleSaved(item);
-      setShopNote(item.name + " added to Saved.");
+      setShopNote(item.name + (mine.temporary ? " added for this tab only." : " added to Saved."));
     }
     if (location.pathname !== "/saved") go("/saved", { replace: true });
   }, [mine.ready]);
@@ -241,6 +241,9 @@ function Vesta() {
           </header>
           <main>
             <OfflineNote />
+            {mine.temporary && <p role="alert" className="problem" style={{ margin: "0 var(--gutter)" }}>
+              Temporary storage. New changes disappear when you reload or close this tab.
+            </p>}
             <Switch>
               <Route path="/fit"><Fit /></Route>
               <Route path="/closet"><Closet onAsk={ask} busy={busy} /></Route>

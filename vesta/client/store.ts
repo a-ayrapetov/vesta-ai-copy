@@ -16,21 +16,24 @@ const opened: Promise<IDBDatabase | null> = new Promise((done) => {
   }
 });
 
-async function run<T>(shelf: Shelf, mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDBRequest<any>, without: (m: Map<string, unknown>) => T): Promise<T> {
+export const temporary = opened.then((db) => db === null);
+export class StorageError extends Error {}
+
+async function run<T>(shelf: Shelf, mode: IDBTransactionMode, work: (s: IDBObjectStore) => IDBRequest<any>, without: (m: Map<string, unknown>) => T, durability: IDBTransactionDurability = "relaxed"): Promise<T> {
   const db = await opened;
   if (!db) return without(memory.get(shelf)!);
   return new Promise((done, fail) => {
-    // Relaxed: written at once, not after waiting for the disk; the page can be gone in the next second
-    const all = db.transaction(shelf, mode, { durability: "relaxed" });
+    const all = db.transaction(shelf, mode, { durability });
     const request = work(all.objectStore(shelf));
     all.oncomplete = () => done(request.result);
-    all.onerror = all.onabort = () => fail(all.error?.name === "QuotaExceededError" ? new Error("This phone is out of space, so that could not be kept.") : new Error("This phone could not keep that."));
+    all.onerror = all.onabort = () => fail(new StorageError(all.error?.name === "QuotaExceededError" ? "This phone is out of space, so that could not be kept." : "This phone could not keep that."));
   });
 }
 
 export const all = <T,>(shelf: Shelf) => run<T[]>(shelf, "readonly", (s) => s.getAll(), (m) => Array.from(m.values()) as T[]);
 export const get = <T,>(shelf: Shelf, key: string) => run<T | undefined>(shelf, "readonly", (s) => s.get(key), (m) => m.get(key) as T | undefined);
-export const put = (shelf: Shelf, key: string, value: unknown) => run<void>(shelf, "readwrite", (s) => s.put(value, key), (m) => void m.set(key, value));
+export const put = (shelf: Shelf, key: string, value: unknown, durability: IDBTransactionDurability = "relaxed") =>
+  run<void>(shelf, "readwrite", (s) => s.put(value, key), (m) => void m.set(key, value), durability);
 export const drop = (shelf: Shelf, key: string) => run<void>(shelf, "readwrite", (s) => s.delete(key), (m) => void m.delete(key));
 
 /** Two tabs can wake up with the same offline question. Claim its first send in one transaction. */

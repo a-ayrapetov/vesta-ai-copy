@@ -17,7 +17,7 @@ const price = (items: Item[]) => items.every(item => item.priceCents !== undefin
   ? money(items.reduce((sum, item) => sum + item.priceCents!, 0)) : "Check prices";
 
 export function Saved({ message }: { message?: string }) {
-  const { ready, saved, problem } = useMine();
+  const { ready, saved, problem, temporary } = useMine();
   const open = useOpenItem(), wear = useWear();
   const builder = useRef<HTMLElement>(null);
   const [looks, setLooks] = useState<Look[]>();
@@ -59,7 +59,8 @@ export function Saved({ message }: { message?: string }) {
       await store.put("notes", LOOKS, next);
       setLooks(next);
       edit(remove ? undefined : entry);
-      setNotice(remove ? "Look removed. Your pieces are still saved." : active ? "Look updated." : "Look saved on this device.");
+      setNotice(temporary ? (remove ? "Look removed from this tab." : "Look kept in this tab until you reload or close it.")
+        : remove ? "Look removed. Your pieces are still saved." : active ? "Look updated." : "Look saved on this device.");
     } catch (error) {
       setNotice((error as Error).message);
     } finally {

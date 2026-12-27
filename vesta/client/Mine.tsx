@@ -15,6 +15,7 @@ interface SavedItem { item: Item; at: number }
 
 interface Mine {
   ready: boolean;
+  temporary: boolean;
   chats: Chat[]; turnsOf: (id?: string) => Turn[]; addTurn: (id: string, title: string, turn: Turn) => void; dropChat: (id: string) => void;
   saved: Item[]; isSaved: (id: string) => boolean; toggleSaved: (item: Item) => void;
   closet: Item[]; addPiece: (photo: Blob, name: string) => Promise<string>; renamePiece: (id: string, name: string) => void; dropPiece: (id: string) => void; pieceFile: (id: string) => Blob | undefined;
@@ -33,24 +34,29 @@ async function moveIn(): Promise<boolean> {
   if (await store.get("notes", "moved")) return false;
   const [chats, saved, closet, fit] = await Promise.all([api<ChatSummary[]>("GET", "chats"), api<Item[]>("GET", "saved"), api<Item[]>("GET", "closet"), api<BodyProfileInput | null>("GET", "fit")]);
   const now = Date.now();
-  for (const c of chats) await store.put("chats", c.id, { ...c, turns: await api<Turn[]>("GET", `chats/${c.id}`) } satisfies Chat);
-  for (const [i, item] of saved.entries()) await store.put("saved", item.id, { item, at: now - i } satisfies SavedItem);
+  // The server may hold the last copy. Request a disk flush before acknowledging each import.
+  const copy = (shelf: store.Shelf, id: string, value: unknown) => store.put(shelf, id, value, "strict");
+  for (const c of chats) await copy("chats", c.id, { ...c, turns: await api<Turn[]>("GET", `chats/${c.id}`) } satisfies Chat);
+  for (const [i, item] of saved.entries()) await copy("saved", item.id, { item, at: now - i } satisfies SavedItem);
   for (const [i, p] of closet.entries()) {
     const file = await fetch(p.image);
     if (!file.ok) throw new Error("a closet photo did not arrive");
-    await store.put("closet", p.id, { id: p.id, name: p.name, photo: await packed(await file.blob()), at: now - i } satisfies Piece);
+    await copy("closet", p.id, { id: p.id, name: p.name, photo: await packed(await file.blob()), at: now - i } satisfies Piece);
   }
   if (fit) {
     const { audience, shape, heightCm, measurements, verticalProportion, fitPreference } = fit; // the server's answer has more in it than the profile
-    await store.put("notes", "fit", { audience, shape, heightCm, measurements, verticalProportion, fitPreference });
+    await copy("notes", "fit", { audience, shape, heightCm, measurements, verticalProportion, fitPreference });
   }
-  await store.put("notes", "moved", true);
-  await api("DELETE", "me").catch(() => {}); // what is left behind there goes after a year at the latest
-  return chats.length + saved.length + closet.length > 0 || Boolean(fit);
+  await copy("notes", "moved", true);
+  const came = chats.length + saved.length + closet.length > 0 || Boolean(fit);
+  // The in-memory marker avoids importing twice in this tab. It cannot authorize deleting the originals.
+  if (came && !(await store.temporary)) await api("DELETE", "me").catch(() => {});
+  return came;
 }
 
 export function MineProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
+  const [temporary, setTemporary] = useState(false);
   const [chats, showChats] = useState<Chat[]>([]);
   /** The chats as they are now: an answer can arrive when other chats have come and gone since it was asked. */
   const shelf = useRef<Chat[]>([]);
@@ -66,8 +72,13 @@ export function MineProvider({ children }: { children: ReactNode }) {
     setChats(newest(c)); setSaved(newest(s)); setPieces(newest(p)); setFit(f ?? null);
   };
   useEffect(() => {
+    void store.temporary.then(setTemporary);
     load().catch((e: Error) => setProblem(e.message)).finally(() => setReady(true));
-    const move = () => void moveIn().then((came) => (came ? load() : undefined), () => {}); // no connection: the next time
+    const move = () => void moveIn().then((came) => {
+      if (came) void load().catch((e: Error) => setProblem(e.message));
+    }, (e) => {
+      if (e instanceof store.StorageError) setProblem(e.message + " Your original items are still on the server.");
+    });
     move();
     addEventListener("online", move);
     return () => removeEventListener("online", move);
@@ -85,7 +96,7 @@ export function MineProvider({ children }: { children: ReactNode }) {
   };
 
   const mine = useMemo<Mine>(() => ({
-    ready, problem, fit,
+    ready, temporary, problem, fit,
     chats,
     turnsOf: (id) => shelf.current.find((c) => c.id === id)?.turns ?? [],
     addTurn: (id, title, turn) => {
@@ -125,7 +136,7 @@ export function MineProvider({ children }: { children: ReactNode }) {
       await store.put("notes", "moved", true);
       await api("DELETE", "me").catch(() => {});
     },
-  }), [ready, problem, chats, saved, pieces, fit]);
+  }), [ready, temporary, problem, chats, saved, pieces, fit]);
   return <Context.Provider value={mine}>{children}</Context.Provider>;
 }
 

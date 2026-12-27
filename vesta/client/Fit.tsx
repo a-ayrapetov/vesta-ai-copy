@@ -93,7 +93,8 @@ export function Fit() {
       }
       await mine.keepFit(checked.data);
       setNote("");
-      setSaveNote({ text: height || bust || waist || hips || shape ? "Saved." : "Saved. Add your height and measurements, and I can tell you which cuts suit you." });
+      setSaveNote({ text: mine.temporary ? "Fit kept in this tab until you reload or close it."
+        : height || bust || waist || hips || shape ? "Saved." : "Saved. Add your height and measurements, and I can tell you which cuts suit you." });
       requestAnimationFrame(() => result.current?.scrollIntoView({ block: "start" }));
     } catch (e) {
       setSaveNote({ text: (e as Error).message, bad: true });
@@ -170,7 +171,7 @@ export function Fit() {
           {picks?.map((rail) => <Rail key={rail.label} {...rail} />)}
         </section>
       )}
-      <p className="quiet small-print">Your numbers, chats, closet and saved things are kept on this phone and nowhere else. If you clear Chrome's or Safari's data for Vesta, they are gone.</p>
+      {!mine.temporary && <p className="quiet small-print">Your numbers, chats, closet and saved things are kept on this phone and nowhere else. If you clear Chrome's or Safari's data for Vesta, they are gone.</p>}
       <p className="forget"><button className="link" onClick={forget}>Delete everything Vesta knows about me</button></p>
     </div>
   );
