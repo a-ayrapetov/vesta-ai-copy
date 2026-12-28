@@ -3,6 +3,9 @@
 ## 2026-12-28 | Compare and revise in Ask
 
 Price comparisons open locally on the latest eligible result. Exact repeated offers appear once, different colors and sellers keep their own rows, and unknown or mixed prices suppress the comparison. Edit my search returns the earlier text to an empty composer. A late idea from another department keeps its own focus target. Missing labels and rapid offline taps have regression coverage. The app retains its six-answer history window for requests. Test with chat_compare.py, style_starts.py and ask_recovery.py using offline replies in Chromium and WebKit.
+## 2026-12-28 | Require the requested garment on a sized search
+
+A different product in the right size could end a search on page one. Direct searches for jackets, jeans, dresses and coats now keep the garment check with and without a size label. A repair patch, a belt sold for jeans, a dress shirt or a hanger cannot replace the requested item. Keep patch pockets, cap sleeves and included belts eligible. The existing two-page limit and exact offer checks remain in place.
 
 ## 2026-12-28 | Keep Saved edits intact while an outfit is being written
 
