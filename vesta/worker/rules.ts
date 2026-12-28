@@ -148,8 +148,8 @@ export function requestedSeparates(message: string) {
     };
     const strict = excluded.length > 0 || (!soft && colors.length > 0) || /\bunisex\b/i.test(part);
     pieces.push({ label: category, query, audience, requestedSize: singleSize(part), prices: itemPrices(part), strict, colors,
-      accepts, matches: (q: string) =>
-      pattern.test(q) && detectAnchorCategory(q.replace(pattern, "")) === "unknown" && words.every(word => fold(q).includes(word)) &&
+      accepts, matches: (q: string, label = "") =>
+      pattern.test(q) && detectAnchorCategory(q.replace(pattern, "")) === "unknown" && words.every(word => fold(q + " " + label).includes(word)) &&
       (department(q) === "any" || department(q) === audience) && (pattern !== swim || q.toLowerCase() === query) });
   }
   return new Set(pieces.map(p => p.label)).size === pieces.length ? pieces : [];
