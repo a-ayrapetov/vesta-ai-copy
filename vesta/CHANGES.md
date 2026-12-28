@@ -8,6 +8,10 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 
 
 
+## 2026-12-27 | A question has one live owner through saving
+
+Six of eight controlled, offline three-tab recoveries duplicated the request when an automatic or manual attempt overlapped a held response. Hold the same browser lock for the random question ID across every attempt and answer write, release on close and bound the older-browser lease. A competing tab does not rewrite the outbox. Recheck age even for deliberate resends of an interrupted photo. Stamp measurement edits locally to invalidate delayed answers after clearing and re-entering identical values. Hide measurements and the measuring action after a form conflict. Preserve temporary edits only in local form state. Offline regression in test/server.test.ts and CPU headless cross-tab probes. No personal pictures.
+
 ## 2026-12-27 | A comma before a total is not another garment
 
 Offline review with an independent simulated store found that only the planning path respected the hosiery limit. The rules path applied it to boots too. Suppress inherited per-row bounds in the fallback, keep whole-look accounting and intersect explicit caps. Red 8/20 before, green 20/20 after including $74 exact, $73 refused, incomplete and aligned plans and local fallback.

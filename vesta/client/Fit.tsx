@@ -6,6 +6,7 @@ import type { Rail as RailData } from "../shared/types";
 import { fitView } from "../worker/fit";
 import { ANDROID_APP, fitResults, Offline } from "./api";
 import { useMine } from "./Mine";
+import { FitConflict, withFit } from "./store";
 import { Choice, SHOP_FOR } from "./Choice";
 import { PhotoButton } from "./PhotoButton";
 import { PersonButton } from "./PersonPicker";
@@ -51,7 +52,8 @@ function Tape({ tape, unit, value, onChange }: { tape: (typeof TAPES)[number] | 
 
 export function Fit() {
   const mine = useMine();
-  const saved = useMemo(() => fitView(mine.fit), [mine.fit]);
+  const [stale, setStale] = useState(false);
+  const saved = useMemo(() => stale ? null : fitView(mine.fit), [mine.fit, stale]);
   const [unit, setUnit] = useState<Unit>(() => (navigator.language === "en-US" ? "in" : "cm"));
   // A late profile import can fill untouched fields without erasing this visit's edits.
   const [chosenAudience, setAudience] = useState<ProfileAudience>();
@@ -59,34 +61,59 @@ export function Fit() {
   const [chosenPreference, setPreference] = useState<FitPreference>();
   const [chosenShape, setShape] = useState<BodyShape | "">();
   const audience = chosenAudience ?? mine.fit?.audience ?? "any";
-  const numbers = { height: mine.fit?.heightCm ?? undefined, ...mine.fit?.measurements, ...measurements };
+  // Mask inherited numbers without erasing the shopper's local unsaved edits.
+  const numbers: Numbers = stale ? {} : { height: mine.fit?.heightCm ?? undefined, ...mine.fit?.measurements, ...measurements };
   const preference = chosenPreference ?? mine.fit?.fitPreference ?? "regular";
   const shape = chosenShape ?? mine.fit?.shape ?? "";
   const [picks, setPicks] = useState<RailData[] | null>(null);
   const [reading, setReading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [preview, setPreview] = useState<{ height: number; estimate: PhotoMeasurements }>();
-  const estimate = preview?.height === numbers.height ? preview?.estimate : undefined;
+  const estimate = !stale && preview?.height === numbers.height ? preview?.estimate : undefined;
   const [problem, setProblem] = useState("");
   /** Beside the Save button: up at the photo nobody saw it. */
   const [saveNote, setSaveNote] = useState<{ text: string; bad?: boolean } | null>(null);
   const result = useRef<HTMLElement>(null);
 
+  const conflict = (error: unknown) => {
+    if (!(error instanceof FitConflict)) return false;
+    setStale(true);
+    setPicks([]);
+    setPreview(undefined);
+    setSaveNote({ text: error.message, bad: true });
+    return true;
+  };
+  useEffect(() => {
+    if (!mine.fit || stale) return;
+    let active = true;
+    const check = () => {
+      if (!document.hidden) void withFit(mine.fit, async () => {}).catch(error => { if (active) conflict(error); });
+    };
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", check);
+      document.removeEventListener("visibilitychange", check);
+    };
+  }, [mine.fit, stale]);
+
   useEffect(() => {
     setPicks(null);
-    if (!mine.fit) return;
+    if (!mine.fit || stale) return;
     let active = true;
     fitResults<RailData[]>("picks", mine.fit).then(value => {
       if (active) setPicks(value);
     }, (e: Error) => {
-      if (!active) return;
+      if (!active || conflict(e)) return;
       setPicks([]);
       if (!(e instanceof Offline)) setProblem(e.message);
     });
     return () => { active = false; };
-  }, [mine.fit]);
+  }, [mine.fit, stale]);
 
   const save = async () => {
+    if (stale) return;
     setSaving(true);
     setProblem("");
     setSaveNote(null);
@@ -108,7 +135,7 @@ export function Fit() {
         : height || bust || waist || hips || shape ? "Saved." : "Saved. Add your height and measurements, and I can tell you which cuts suit you." });
       requestAnimationFrame(() => result.current?.scrollIntoView({ block: "start" }));
     } catch (e) {
-      setSaveNote({ text: (e as Error).message, bad: true });
+      if (!conflict(e)) setSaveNote({ text: (e as Error).message, bad: true });
     }
     setSaving(false);
   };
@@ -144,10 +171,11 @@ export function Fit() {
     <div className="page fit">
       <h1>My <em>fit</em></h1>
       <p className="lead">Add your measurements for advice on sizes and cuts.</p>
+      {stale && <p role="alert" className="problem">My fit changed in another tab. Old measurements are hidden. <button type="button" className="link" onClick={() => location.reload()}>Reload my fit</button></p>}
       <form onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <Choice legend="I shop for" value={audience} options={SHOP_FOR} onChange={setAudience} />
         <Choice legend="Measure in" value={unit} options={[["cm", "Centimetres"], ["in", "Inches"]]} onChange={setUnit} />
-        <Tape tape={HEIGHT} unit={unit} value={numbers.height} onChange={(height) => { setPreview(undefined); setNumbers(old => ({ ...old, height })); }} />
+        <Tape key={String(stale)} tape={HEIGHT} unit={unit} value={numbers.height} onChange={(height) => { setPreview(undefined); setNumbers(old => ({ ...old, height })); }} />
 
         <div className="from-photo">
           <h2>No tape measure? Use a photo</h2>
@@ -168,7 +196,7 @@ export function Fit() {
         </section>}
         {problem && <p role="alert" className="problem">{problem}</p>}
 
-        {TAPES.map((tape) => <Tape key={tape.key} tape={tape} unit={unit} value={numbers[tape.key]} onChange={(v) => setNumbers(old => ({ ...old, [tape.key]: v }))} />)}
+        {TAPES.map((tape) => <Tape key={tape.key + String(stale)} tape={tape} unit={unit} value={numbers[tape.key]} onChange={(v) => setNumbers(old => ({ ...old, [tape.key]: v }))} />)}
         <Choice legend="I like my clothes" value={preference} options={[["fitted", "Close"], ["regular", "Regular"], ["relaxed", "Loose"]]} onChange={setPreference} />
         <label className="shape">Body shape
           <select value={shape} onChange={(e) => setShape(e.target.value as BodyShape | "")}>
@@ -176,7 +204,7 @@ export function Fit() {
             {BODY_SHAPES.map((s) => <option key={s} value={s}>{SHAPE_LABELS[s]}</option>)}
           </select>
         </label>
-        <button className="button main" disabled={saving}>{saving ? "Saving" : "Save my fit"}</button>
+        <button className="button main" disabled={saving} aria-disabled={stale}>{saving ? "Saving" : "Save my fit"}</button>
         {saveNote && <p role={saveNote.bad ? "alert" : "status"} className={saveNote.bad ? "problem" : "note"}>{saveNote.text}</p>}
       </form>
 

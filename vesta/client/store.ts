@@ -87,8 +87,10 @@ export function sameFit(expected: BodyProfileInput | null, stored?: BodyProfileI
   return JSON.stringify(expected ?? null) === JSON.stringify(stored ?? null);
 }
 
-const OTHER_FIT = "My fit changed in another tab. Reload before saving or using measurements.";
-
+const FIT_EDIT = "fit-edit";
+export class FitConflict extends StorageError {
+  constructor() { super("My fit changed in another tab. Reload before saving or using measurements."); }
+}
 /** Compare and put in one transaction so an old form cannot restore cleared numbers. */
 export async function saveFit(expected: BodyProfileInput | null, next: BodyProfileInput) {
   let saved = false;
@@ -97,40 +99,51 @@ export async function saveFit(expected: BodyProfileInput | null, next: BodyProfi
     read.onsuccess = () => {
       if (!sameFit(expected, read.result)) return;
       notes.put(next, "fit");
+      notes.put(crypto.randomUUID(), FIT_EDIT);
       saved = true;
     };
     return read;
   }, notes => {
     if (!sameFit(expected, notes.get("fit") as BodyProfileInput | undefined)) return;
     notes.set("fit", next);
+    notes.set(FIT_EDIT, crypto.randomUUID());
     saved = true;
   }, "strict");
-  if (!saved) throw new StorageError(OTHER_FIT);
+  if (!saved) throw new FitConflict();
 }
 
 /** Dispatch synchronously in the final read, while edits are still serialized. */
-export async function withFit<T>(expected: BodyProfileInput | null, start: () => Promise<T>): Promise<T> {
+export async function withFit<T>(expected: BodyProfileInput | null, start: (stamp?: string) => Promise<T>): Promise<T> {
   const db = await opened;
   const epoch = await revision;
-  const begin = (current?: BodyProfileInput) => {
-    if (forgotten || !sameFit(expected, current)) throw new StorageError(OTHER_FIT);
-    return start();
+  const begin = (current?: BodyProfileInput, stamp?: string) => {
+    if (forgotten || !sameFit(expected, current)) throw new FitConflict();
+    return start(stamp);
   };
   if (!db) {
-    if (!await isCurrentPage()) throw new StorageError(OTHER_FIT);
-    return begin(memory.get("notes")!.get("fit") as BodyProfileInput | undefined);
+    if (!await isCurrentPage()) throw new FitConflict();
+    return begin(memory.get("notes")!.get("fit") as BodyProfileInput | undefined, memory.get("notes")!.get(FIT_EDIT) as string | undefined);
   }
   return new Promise((resolve, reject) => {
     const tx = db.transaction("notes", "readonly");
     const notes = tx.objectStore("notes");
     const marker = notes.get(RESET);
+    const stamp = notes.get(FIT_EDIT);
     const fit = notes.get("fit");
-    tx.onabort = () => reject(new StorageError(OTHER_FIT));
+    tx.onabort = () => reject(new FitConflict());
     fit.onsuccess = () => {
       if (marker.result !== epoch) retire(true);
-      try { resolve(begin(fit.result)); }
+      try { resolve(begin(fit.result, stamp.result)); }
       catch (error) { reject(error); }
     };
+  });
+}
+
+/** Re-entering identical values after clearing cannot revive an old response. */
+export function reviewedFit<T>(expected: BodyProfileInput | null, stamp: string | undefined, value: T) {
+  return withFit(expected, async current => {
+    if (current !== stamp) throw new FitConflict();
+    return value;
   });
 }
 
@@ -230,18 +243,18 @@ export async function removePiece(id: string) {
 }
 
 /** Start the fetch from the final read callback, never after a separate await. */
-export async function withQuestion<T>(chatId: string, pieceId: string | undefined, start: (pieces: Set<IDBValidKey>, fit: BodyProfileInput | null) => Promise<T>, questionId?: string): Promise<T> {
+export async function withQuestion<T>(chatId: string, pieceId: string | undefined, start: (pieces: Set<IDBValidKey>, fit: BodyProfileInput | null, stamp?: string) => Promise<T>, questionId?: string): Promise<T> {
   const db = await opened;
   const original = await revision;
-  const check = (deleted: boolean, pieces: Set<IDBValidKey>, fit: BodyProfileInput | undefined, ledger: unknown) => {
+  const check = (deleted: boolean, pieces: Set<IDBValidKey>, fit: BodyProfileInput | undefined, ledger: unknown, stamp?: string) => {
     if (forgotten || deleted) throw new RemovedSource();
     if (pieceId && !pieces.has(pieceId)) throw new RemovedSource(pieceId);
     if (questionId && currentReceipts(ledger).some(r => r.id === questionId)) throw new AnsweredElsewhere();
-    return start(pieces, fit ?? null);
+    return start(pieces, fit ?? null, stamp);
   };
   if (!db) {
     if (!await isCurrentPage()) throw new RemovedSource();
-    return check(memory.get("notes")!.has(deletedKey(chatId)), new Set(memory.get("closet")!.keys()), memory.get("notes")!.get("fit") as BodyProfileInput | undefined, memory.get("notes")!.get(FINISHED));
+    return check(memory.get("notes")!.has(deletedKey(chatId)), new Set(memory.get("closet")!.keys()), memory.get("notes")!.get("fit") as BodyProfileInput | undefined, memory.get("notes")!.get(FINISHED), memory.get("notes")!.get(FIT_EDIT) as string | undefined);
   }
   return new Promise((resolve, reject) => {
     const tx = db.transaction(["notes", "closet"], "readonly");
@@ -249,12 +262,13 @@ export async function withQuestion<T>(chatId: string, pieceId: string | undefine
     const marker = notes.get(RESET);
     const deleted = notes.get(deletedKey(chatId));
     const ledger = notes.get(FINISHED);
+    const stamp = notes.get(FIT_EDIT);
     const fit = notes.get("fit");
     const pieces = tx.objectStore("closet").getAllKeys();
     tx.onabort = () => reject(new StorageError("This phone could not check your question."));
     pieces.onsuccess = () => {
       if (marker.result !== original) retire(true);
-      try { resolve(check(Boolean(deleted.result), new Set(pieces.result), fit.result, ledger.result)); }
+      try { resolve(check(Boolean(deleted.result), new Set(pieces.result), fit.result, ledger.result, stamp.result)); }
       catch (error) { reject(error); }
     };
   });
@@ -545,4 +559,39 @@ export async function empty() {
   retire(false);
   try { localStorage.setItem(RESET, next); } catch { /* The database and live notice still work. */ }
   resets?.postMessage(next);
+}
+
+/** A retry counter belongs to a tab. A live send belongs to the whole origin.
+ * Hold this through answer persistence, including for a deliberate retry. A
+ * closed document releases the lock. Older engines use a bounded local lease. */
+export async function ownQuestion<T>(id: string, send: () => Promise<T>): Promise<T> {
+  const name = localKey("vesta-send-" + id);
+  if (navigator.locks) {
+    return navigator.locks.request(name, { ifAvailable: true }, lock => {
+      if (!lock) throw new AnsweredElsewhere();
+      return send();
+    });
+  }
+  // Older engines: one writer can reserve the row for longer than fetch's
+  // 45-second deadline. No message, fitting data or token leaves this browser.
+  const owner = crypto.randomUUID();
+  let acquired = false;
+  await run("notes", "readwrite", notes => {
+    const read = notes.get(name);
+    read.onsuccess = () => {
+      if (read.result?.until > Date.now()) return;
+      notes.put({ owner, until: Date.now() + 90_000 }, name);
+      acquired = true;
+    };
+    return read;
+  }, () => { acquired = true; }); // The temporary in-memory outbox is private to the page.
+  if (!acquired) throw new AnsweredElsewhere();
+  try { return await send(); }
+  finally {
+    await run("notes", "readwrite", notes => {
+      const read = notes.get(name);
+      read.onsuccess = () => { if (read.result?.owner === owner) notes.delete(name); };
+      return read;
+    }, () => {}).catch(() => {});
+  }
 }

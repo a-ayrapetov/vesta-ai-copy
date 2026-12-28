@@ -632,6 +632,24 @@ test("a suspended tab cannot revive a completed retry by writing its previous qu
   expect(launch).not.toHaveBeenCalled();
 });
 
+test("clearing then re-entering the same values cannot restore an older recommendation", async () => {
+  const store = await import("../client/store");
+  const before = await store.get("notes", "fit");
+  const initial = { heightCm: 172 };
+  const blank = { measurements: {} };
+  try {
+    await store.put("notes", "fit", initial);
+    const stamp = await store.withFit(initial, async token => token);
+    await expect(store.reviewedFit(initial, stamp, "fresh")).resolves.toBe("fresh");
+    await store.saveFit(initial, blank);
+    await store.saveFit(blank, initial);
+    await expect(store.reviewedFit(initial, stamp, "stale")).rejects.toThrow("another tab");
+  } finally {
+    if (before === undefined) await store.drop("notes", "fit");
+    else await store.put("notes", "fit", before);
+  }
+});
+
 test("chat: recording an answer consumes exactly its own outbox entry, even across Back", async () => {
   const store = await import("../client/store");
   const chat = { id: "blue", turns: [{ ask: "Jacket", reply: "A blue one" }] };

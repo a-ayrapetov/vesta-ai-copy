@@ -132,6 +132,20 @@ function Vesta() {
 
   /** Sends one question; false when there is no connection. Its answer goes into its own chat, whatever is open by then. */
   const send = async (question: Question): Promise<boolean> => {
+    try {
+      return await store.ownQuestion(question.id, () => deliver(question));
+    } catch (error) {
+      // Keep the other page’s in-flight state and attempt number intact.
+      change(all => all.filter(q => q.id !== question.id), true);
+      setRemovedNote((error as Error).message);
+      return true;
+    }
+  };
+  const deliver = async (question: Question): Promise<boolean> => {
+    if (question.request.photo && !store.queueCurrent(question.at, STALE_MS)) {
+      set(question.id, expired(question));
+      return true;
+    }
     const { id, chatId, pieceId, request, tries, unsent, at } = question;
     if (store.forgotten) return false;
     // A question written offline still gets its first full attempt when the connection returns.
