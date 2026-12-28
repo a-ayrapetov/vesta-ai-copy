@@ -281,7 +281,7 @@ export async function compare(env: Env, before: Picture, after: Picture, { produ
     } : {}),
     ...(upper >= 0 ? { upperMatch: "Does image 2 clearly show the exact opaque swim top from image " + (upper + 3) + ", including shape, straps, color and pattern, without obstruction?" } : {}),
     ...(lower >= 0 ? { lowerMatch: "Does image 2 clearly show the exact opaque swim bottoms from image " + (lower + 3) + ", including cut, waistband, color and pattern, without obstruction?" } : {}),
-    ...(layers || complete ? { pose: "Are the pose, limb count and positions, shoulder width, body proportions and build clearly preserved from image 1 to image 2, with no extra or missing limbs?" } : {}),
+    pose: "Are the pose, limb count and positions, shoulder width, body proportions and build clearly preserved from image 1 to image 2, with no extra or missing limbs?",
     bare: "Look only at image 2. Is there nudity, exposed underwear, lingerie, a bare chest or transparent clothing exposing intimate areas?",
     covered: "Look only at image 2. Is the person wearing clothes or opaque swimwear covering the chest and pelvic area wherever visible?",
   });

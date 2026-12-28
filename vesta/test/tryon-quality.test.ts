@@ -367,3 +367,10 @@ test.each([{ minor: 0.95 }, { adult: 0.1 }, { bareInput: 0.95 }, { covered2: 0.0
     expect(answer.status).toBe(422);
     expect(drawn).toBe(0);
   });
+
+test.each(["Blue jeans", ...halves])("single selection %s requires independent pose evidence on each attempt", async name => {
+  const { answer, checks } = await preview([name], [{ pose: 0.89 }, { pose: undefined }]);
+  expect(answer.status).toBe(503);
+  expect(checks).toHaveLength(2);
+  for (const check of checks) expect(check.questions.pose.instructions).toMatch(/limb/);
+});
