@@ -338,7 +338,7 @@ export function arrange(person: Picture, head: Box, garments: ({ name: string; p
   };
 }
 
-export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, garments: Garment[], allowBasics = true): Promise<Response> {
+export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, garments: Garment[], allowBasics = false): Promise<Response> {
   // All the checks and retries for this picture share the same ceiling. Leave the chat's settings alone.
   const limit = (Number(site.AI_DOLLARS_PER_DAY) || 0) * SHARE_OF_LIMIT;
   const deadline = Date.now() + 70_000;
@@ -364,8 +364,15 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       return null; // The selected item cannot be inspected. Stop before drawing.
     }
   }));
-  const listings = loaded.filter((c) => c !== null).map(c => ({ ...c, kind: placement(c.name) }));
-  if (listings.length === 0) throw new HttpError(502, "The store's picture didn't load. Try another piece.");
+  // Product inspection and body analysis both consume allowance. A missing
+  // reference invalidates this choice before either needs the shopper photo.
+  const unavailable = loaded.flatMap((product, i) => product ? [] : [i + 1]);
+  if (unavailable.length) {
+    const label = unavailable.length === 1 ? "Piece " : "Pieces ";
+    throw new PreviewMismatch(label + unavailable.join(", ") +
+      " unavailable. A store photo didn't load. Choose a different piece or uncheck it and review your selection again.", 422);
+  }
+  const listings = loaded.filter(c => c !== null).map(c => ({ ...c, kind: placement(c.name) }));
 
   const [found, body] = await Promise.all([
     inspect(env, { content_type: photo.contentType, base64: photo.base64 }, listings.map(c => c.photo), listings.map(c => c.kind === "unknown")),
@@ -417,7 +424,6 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
     const ready = new Set(visible.map(g => g.position));
     const blocked = garments.flatMap((_, index) => ready.has(index) ? [] : [index + 1]);
     const reasons: string[] = [];
-    if (clothes.length < garments.length) reasons.push("A store photo didn't load.");
     if (found.wearable.some(ok => !ok)) {
       reasons.push(clothes.some((g, i) => g.kind === "hosiery" && !found.wearable[i])
         ? "I couldn't verify the hosiery. Try opaque tights."

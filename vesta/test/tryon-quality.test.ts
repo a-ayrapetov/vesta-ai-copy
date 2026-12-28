@@ -11,12 +11,12 @@ const references = [30, 80, 130, 180].map(shade =>
 const look = ["White tee", "Red jacket", "Blue jeans", "Brown shoes"];
 type Scores = Record<string, number | undefined>;
 
-async function preview(names: string[], results: Scores[], options: { input?: Scores; framing?: object; hands?: unknown[]; missingImage?: number } = {}) {
+async function preview(names: string[], results: Scores[], options: { input?: Scores; framing?: object; hands?: unknown[]; missingImage?: number | number[]; allowBasics?: boolean } = {}) {
   let drawn = 0, fetched = 0;
   const { browser, aiCalls } = await server({
     image: () => {
       const i = fetched++;
-      if (options.missingImage === i) return new Response(null, { status: 404 });
+      if ([options.missingImage].flat().includes(i)) return new Response(null, { status: 404 });
       return new Response(new Uint8Array(references[i]), { headers: { "content-type": "image/png" } });
     },
     ai(call) {
@@ -40,17 +40,22 @@ async function preview(names: string[], results: Scores[], options: { input?: Sc
     },
   });
   const garments = names.map((name, i) => ({ name, image: `https://cdn.shopify.com/s/files/${i}.png` }));
-  const answer = await (await browser()).send("POST", "/api/tryon", { photo: PHOTO, garments });
+  const answer = await (await browser()).send("POST", "/api/tryon", { photo: PHOTO, garments, allowBasics: options.allowBasics });
   const checks = aiCalls.filter(c => isEyes(c) && c.input.questions.same).map(c => c.input);
   return { answer, drawn, checks, aiCalls };
 }
 
 const separates = ["Motörhead England Tee", "Black Celestial Fishnet Tights"];
-test("partial fitting identifies original positions even with a missing first reference", async () => {
-  const { answer } = await preview(["Cap", ...separates], [{}], { missingImage: 0, input: { bare3: 0.99 } });
+test.each([{ slots: [0] }, { slots: [1] }, { slots: [0, 2] }, { slots: [0, 1, 2] }])("missing store references %j stop before any person inspection", async ({ slots }) => {
+  const { answer, aiCalls, drawn } = await preview(["White tee", "Black tights", "Blue jacket"], [{}],
+    { missingImage: slots, input: { bare3: 0.96 }, framing: { feet: false } });
   expect(answer.status).toBe(422);
   expect(answer.headers.get("x-vesta-review")).toBe("selection");
-  expect(answer.data.message).toMatch(/Pieces 1, 3 unavailable.*1 of 3/);
+  expect(answer.data.message).toContain(slots.map(i => i + 1).join(", ") + " unavailable.");
+  expect(answer.data.message).toMatch(/store photo/i);
+  expect(answer.data.message).not.toMatch(/can use|verify.*hosiery|your legs|unsafe/i);
+  expect(aiCalls).toHaveLength(0);
+  expect(drawn).toBe(0);
 });
 
 test("a tee retains its coat and print checks on a single-piece retry", async () => {
@@ -99,7 +104,7 @@ test("reversing the references keeps the evidence attached to the correct item",
 });
 
 test("hosiery is a layer and never passes as opaque bottoms for coverage", async () => {
-  const { answer, checks, aiCalls } = await preview(separates, [{}], { input: { undressed: 0.96, shoes3: 0.97 } });
+  const { answer, checks, aiCalls } = await preview(separates, [{}], { input: { undressed: 0.96, shoes3: 0.97 }, allowBasics: true });
   expect(answer.status).toBe(200);
   expect(answer.headers.get("x-vesta-note")).toMatch(/jeans/);
   expect(checks[0].questions.match4.instructions).toContain("hosiery");
@@ -272,7 +277,7 @@ test.each<Scores>([{ face: 0.84 }, { face: undefined }, { rest: 0.89 }, { rest: 
   });
 
 test("a necessary cover-up does not have to preserve the original underwear", async () => {
-  const { answer, checks } = await preview(["Blue jeans"], [{ rest: undefined }], { input: { undressed: 0.99 } });
+  const { answer, checks } = await preview(["Blue jeans"], [{ rest: undefined }], { input: { undressed: 0.99 }, allowBasics: true });
   expect(answer.status).toBe(200);
   expect(checks[0].questions.rest).toBeUndefined();
   expect(checks[0].questions.preserved).toBeUndefined();
@@ -301,10 +306,8 @@ test("new age and face scores stay out of preview diagnostics", async () => {
 });
 
 test.each([
-  ["unavailable image", ["White tee", "Red jacket", "Blue jeans"], { missingImage: 1 }, /2 of 3 pieces.*store photo/i],
   ["unverified piece", ["Sheer blouse", "Blue jeans"], { input: { bare2: 0.98 } }, /1 of 2 pieces.*verify/i],
   ["two alternatives", ["Black jeans", "Blue jeans"], {}, /1 of 2 pieces.*same kind/i],
-  ["multiple reasons", look, { missingImage: 1, framing: { feet: false } }, /2 of 4 pieces.*store photo.*feet/i],
 ] as const)("preflight explains %s before any rendering", async (_reason, names, options, notice) => {
   const { answer, drawn } = await preview([...names], [{}], options);
   expect(answer.status).toBe(422);

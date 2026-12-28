@@ -2035,6 +2035,7 @@ test("missing store reference requires a fresh selection", async () => {
   expect(answer.status).toBe(422);
   expect(answer.data.message).toMatch(/store photo/i);
   expect(aiCalls.some(isTryOn)).toBe(false);
+  expect(aiCalls).toHaveLength(0);
 });
 
 // Seen live on 2026-12-24: a shirtless photo that ended at the neck came back as a completely different man
@@ -2063,11 +2064,19 @@ test.each([
   [["Red midi dress"], false, false],
 ])("a body photo in underwear, wearing %j: only what is missing is added", async (names, tee, jeans) => {
   const { browser, aiCalls } = await server({ ai: dresser({ undressed: 0.98 }) });
-  await (await browser()).send("POST", "/api/tryon", wear({ garments: names.map(garment) }));
+  await (await browser()).send("POST", "/api/tryon", wear({ garments: names.map(garment), allowBasics: true }));
   const prompt = String((await sentForm(aiCalls.find(isTryOn)!)).get("prompt"));
   expect(prompt).toMatch(/fully dressed/);
   expect(/plain white t-shirt/.test(prompt)).toBe(tee);
   expect(/plain straight blue jeans/.test(prompt)).toBe(jeans);
+});
+
+test("a legacy request without a coverage choice never authorizes extra clothes", async () => {
+  const { browser, aiCalls } = await server({ ai: dresser({ undressed: 0.98 }) });
+  const answer = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment("White tee")] }));
+  expect(answer.status).toBe(422);
+  expect(answer.data.message).toMatch(/allow basics/i);
+  expect(aiCalls.some(isTryOn)).toBe(false);
 });
 
 test.each([

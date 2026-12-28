@@ -4,6 +4,13 @@ Anisa's original is untouched: `AnisaAl/vesta-ai-copy`, and the `main` branch he
 branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git log -- vesta`.
 
 
+## 2026-12-27 | Product references and extra clothing
+
+| Shopper problem | Change | Evidence |
+|---|---|---|
+| One unavailable catalog photo still triggered paid inspection of the shopper and remaining pieces. | Report all unavailable reference numbers before any provider call. Leave the other products unevaluated until a new selection is confirmed. | Six failing cases on c613308. Worker tests check positions, zero AI and zero renders for individual, mixed and complete download failures. |
+| Older clients could omit the extra clothing decision and receive an unselected basic layer. | Only an explicit yes permits additional coverage. Maintain every opacity and age check. | Missing or false consent blocks the draw when extra coverage is required. Confirmed coverage, covered swimwear and fully dressed controls remain separate. |
+
 ## 2026-12-27 | Queue and framing
 
 | Shopper problem | Change | Evidence |
