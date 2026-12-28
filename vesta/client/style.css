@@ -124,6 +124,18 @@ main { min-width: 0; padding-bottom: var(--bottom); }
 .eyebrow::before { content: ""; width: 2.3em; height: 1px; background: currentColor; }
 .stylist-intro h1 { font-size: clamp(2.45rem, 13.5vw, 5rem); line-height: .92; margin-block: .2em .24em; }
 .stylist-intro em { display: block; color: var(--wine); }
+.follow-actions { margin-inline: var(--gutter); max-width: 42rem; }
+.follow-controls { display: flex; flex-wrap: wrap; gap: 8px; }
+.follow-controls button { min-height: 44px; color: var(--wine); }
+.price-notes { background: var(--white); border: 1px solid var(--line); border-radius: 18px; margin-top: .8rem; padding: 1rem; }
+.price-notes h3 { font-size: 1.6rem; margin-bottom: .35rem; }
+.price-notes ul { margin-top: .65rem; }
+.price-notes li { border-top: 1px solid var(--line); }
+.price-notes button { display: flex; flex-wrap: wrap; align-items: center; text-align: left; gap: .45rem; padding: .7rem 0; width: 100%; min-height: 48px; }
+.price-notes button span { flex: 1 1 9rem; min-width: 0; }
+.price-notes small { display: block; color: var(--quiet); font-size: .875rem; }
+.price-notes strong { color: var(--wine); font-variant-numeric: tabular-nums; }
+.price-notes button:is(:hover,:focus-visible) span { text-decoration: underline; text-underline-offset: .22em; }
 .style-start { padding-block: .35rem; min-width: 0; }
 .style-start h2 { font-size: 1.65rem; margin-bottom: .55rem; }
 .style-start > div { display: flex; flex-wrap: wrap; gap: 7px; }

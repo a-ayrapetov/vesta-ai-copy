@@ -11,7 +11,7 @@ import * as store from "./store";
 import { Icon } from "./icons";
 import { PhotoButton } from "./PhotoButton";
 import { PersonButton, PersonPicker } from "./PersonPicker";
-import { EmptyRail, Rail, useWear } from "./Rail";
+import { EmptyRail, Rail, useOpenItem, useWear } from "./Rail";
 import { offerName } from "./Offers";
 import "./PhotoDraft.css";
 import { PhotoPrivacy } from "./PhotoPrivacy";
@@ -82,6 +82,12 @@ export function Ask({ turns, questions, opening, busy, onAsk, onAgain }: AskProp
           <p className="reply" lang={lang(turn.reply)}>{turn.reply}</p>
           {!turn.photo && <WearLook turn={turn} />}
           {turn.rails.map((rail) => <Rail key={rail.label} {...rail} />)}
+          {i === turns.length - 1 && !questions.length && !opening && !turn.photo && !turn.seen &&
+            <FollowUp key={JSON.stringify([turn.ask, turn.rails.flatMap(rail => rail.items.map(offerKey))])} turn={turn} edit={text || photo || busy || attaching ? undefined : () => {
+              setText(turn.ask);
+              box.current?.focus();
+              box.current?.scrollIntoView({ block: "nearest" });
+            }} />}
         </article>
       ))}
       {questions.map(({ id, request, state, labels, message, lostPhoto }, i) => (
@@ -104,6 +110,39 @@ export function Ask({ turns, questions, opening, busy, onAsk, onAgain }: AskProp
       <Composer text={text} setText={setText} busy={busy || attaching} first={!started} onAsk={onAsk} box={box} photo={photo} problem={problem} onPhoto={attach} onDrop={() => attach()} />
     </div>
   );
+}
+
+/** Only compare offers visible in this answer. There is no new search or upload. */
+function FollowUp({ turn, edit }: { turn: Turn; edit?: () => void }) {
+  const [expanded, setExpanded] = useState(false);
+  const open = useOpenItem();
+  const region = useId();
+  const products = turn.rails.flatMap(row => row.items).filter(item => !item.owned);
+  if (!products.length) return null;
+  const ranked = products.filter((item): item is Item & { priceCents: number } =>
+    item.currency === "USD" && item.priceCents !== undefined && Number.isSafeInteger(item.priceCents) && item.priceCents > 0
+  ).sort((a, b) => a.priceCents - b.priceCents);
+  const compare = ranked.length >= 2 && ranked.length === products.length;
+  const lowest = ranked[0]?.priceCents;
+  const gap = compare ? ranked[ranked.length - 1].priceCents - lowest : 0;
+  if (!compare && !edit) return null;
+  return <div className="follow-actions">
+    <div className="follow-controls">
+      {compare && <button type="button" className="button small" aria-expanded={expanded}
+        aria-controls={region} onClick={() => setExpanded(current => !current)}>Compare prices</button>}
+      {edit && <button type="button" className="button small" onClick={edit}>Edit my search</button>}
+    </div>
+    {compare && expanded && <section className="price-notes" id={region} aria-label="Prices from this reply">
+      <h3>{gap ? `Price gap · ${money(gap)}` : "All have the same price"}</h3>
+      <p className="quiet small-print">Listed prices before tax and shipping. Tap an item for details.</p>
+      <ul>{ranked.map((item, i) => <li key={i}>
+        <button type="button" onClick={() => open(item)}>
+          <span>{offerName(item)}<small>{[item.store, offerSizes(item, true)].filter(Boolean).join(" · ")}</small></span>
+          <strong>{money(item.priceCents)}</strong>
+        </button>
+      </li>)}</ul>
+    </section>}
+  </div>;
 }
 
 export function firstLook(rails: ProductRail[]) {
@@ -216,7 +255,7 @@ const starters = [
 function Welcome({ busy, onAsk, onPhoto, onStart }: {
   busy: boolean; onAsk: (r: ChatRequest) => void; onPhoto: Attach; onStart?: (message: string) => void;
 }) {
-  const [ideas, setIdeas] = useState<Idea[] | null>(null);
+  const [ideas, setIdeas] = useState<(Idea & { sourceKey: string })[] | null>(null);
   const { ready, fit, keepAudience } = useMine();
   const who = fit?.audience ?? "feminine";
   // The looks from last time at once, today's when they arrive
@@ -224,15 +263,25 @@ function Welcome({ busy, onAsk, onPhoto, onStart }: {
     if (!ready) return;
     let active = true;
     const groups = who === "any" ? ["feminine", "masculine"] : [who];
-    const rows = new Map<string, Idea[]>();
+    const rows = new Map<string, (Idea & { sourceKey: string })[]>();
     setIdeas(null);
     const update = (group: string, list: Idea[]) => {
       if (!active) return;
-      rows.set(group, list);
+      // A later department can insert rows ahead of a focused button. Keep
+      // the key with the request and the actual offers, even for identical titles.
+      const seen = new Set<string>();
+      const keyed = [];
+      for (const idea of list) {
+        const sourceKey = JSON.stringify([group, idea.title, idea.ask, idea.items.map(offerKey)]);
+        if (seen.has(sourceKey)) continue;
+        seen.add(sourceKey);
+        keyed.push({ ...idea, sourceKey });
+      }
+      rows.set(group, keyed);
       const lists = groups.map(key => rows.get(key) ?? []);
       const count = Math.max(...lists.map(list => list.length));
       // Interleave both departments, including the longer list’s remaining looks.
-      const ideas: Idea[] = [];
+      const ideas: (Idea & { sourceKey: string })[] = [];
       for (let i = 0; i < count; i++) {
         for (const list of lists) if (list[i]) ideas.push(list[i]);
       }
@@ -278,8 +327,8 @@ function Welcome({ busy, onAsk, onPhoto, onStart }: {
         <AppleGuide />
       </div>
       {ideas === null && <EmptyRail />}
-      {ideas?.map((idea, index) => (
-        <div className="idea" key={JSON.stringify([who, idea.title, index])}>
+      {ideas?.map(idea => (
+        <div className="idea" key={idea.sourceKey}>
           <Rail label={idea.title} items={idea.items} level={2} />
           <button className="button small" disabled={busy} onClick={() => onAsk({ message: idea.ask })}>Style this for me</button>
         </div>
