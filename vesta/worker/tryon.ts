@@ -12,7 +12,7 @@ import { ask, outfitEditor, reserveDrawing, type Photo } from "./ai";
 import { spentToday } from "./data";
 import { HttpError, type Env } from "./env";
 import { compare, fullOutfit, inspect, loadPhoto, isGrown, toBase64, type TryOnSelection } from "./eyes";
-import { cover, open, save, sideBySide, within, type Box, type Picture } from "./pictures";
+import { cover, open, save, sideBySide, studioFrames, within, type Box, type Picture } from "./pictures";
 import { garmentOf, soldName, type Garment as Category } from "./words";
 
 /**
@@ -94,6 +94,7 @@ const jacketFront = z.enum(["single breasted", "double breasted", "unclear"]);
 const suitLower = z.enum(["trousers", "skirt", "shorts", "unclear"]);
 type ReferenceDetails = {
   listedColor?: string;
+  frame?: Box;
   color?: GarmentColor;
   front?: z.infer<typeof jacketFront>;
   lower?: z.infer<typeof suitLower>;
@@ -288,7 +289,7 @@ export function arrange(person: Picture, head: Box, garments: ({ name: string; p
     const [a, b] = garments.slice(i, i + each);
     const n = pictures.length;
     words.push(`${promptLabel(a.name)}${colorCue(a)} (image ${n}${b ? ", left" : ""})`, ...(b ? [`${promptLabel(b.name)}${colorCue(b)} (image ${n}, right)`] : []));
-    pictures.push(b ? sideBySide(a.picture, b.picture, SMALL) : within(a.picture, SMALL));
+    pictures.push(b ? sideBySide(a.picture, b.picture, SMALL) : within(a.picture, SMALL, a.frame));
   }
   if (pair || (kinds.length > 1 && kinds.includes("swimsuit"))) {
     return {
@@ -496,7 +497,11 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   const full = single || complete;
   const outfit = complete ? "swimsuit" : visible[0].kind;
   const reference = single ? await outfitReference(env, visible[0]) : null;
-  const inputs = reference ? [{ ...visible[0], ...reference }] : visible;
+  // Only individual, ordinary top/hosiery references can use their own focused
+  // slots. Never crop the shopper, a collage, or the evidence used for review.
+  const frames = visible.map(g => !full && visible.length <= 2 && !g.part && !shoes.has(g) && !hats.has(g)
+    && (g.kind === "top" || g.kind === "hosiery") ? studioFrames(g.picture) : undefined);
+  const inputs = reference ? [{ ...visible[0], ...reference }] : visible.map((g, i) => ({ ...g, frame: frames[i]?.standard }));
   let { pictures, prompt, change, basics } = arrange(person, head, inputs, needsCover, !body.hips, body.footwear, body.jewelry, body.belt);
   if (full && body.necklace === "none" && body.jewelry !== "none") prompt += " Leave the neckline free of jewelry.";
   if (basics.length) {
@@ -550,7 +555,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   // With only a bag, shoes or a scarf to add, the clothes are meant to stay. "The Lynn" could be anything, so it counts as clothes
   const dressing = full || visible.some((g) => !["shoes", "bag", "accessory", "hosiery"].includes(g.kind) && !shoes.has(g) && !hats.has(g) && !WORN_WITH.test(g.name));
   let why = "I couldn't get a picture that really looks like you this time. Try again, or use another photo.";
-  let tries = 0, made = 0, canReview = false;
+  let tries = 0, made = 0, canReview = false, refocus = false;
   while (tries++ < 3 && made < 2) {
     const timeLeft = deadline - Date.now();
     if (timeLeft < MIN_DRAW_WINDOW_MS) break;
@@ -558,7 +563,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
     // In repeated dress trials Klein kept the selected shape and fabric better.
     // Dev did better on coordinated sets. Both routes check against the original listing.
     const useDev = single && visible[0].kind !== "dress" && tries === 1 && timeLeft >= 40_000;
-    let model = useDev ? outfitEditor : MODELS[full || tries > 1 ? 1 : 0];
+    let model = useDev ? outfitEditor : MODELS[full || (tries > 1 && !refocus) ? 1 : 0];
     let dispatched = false;
     let finish: Awaited<ReturnType<typeof reserveDrawing>> = null;
     try {
@@ -639,6 +644,18 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         why = seen.print < 0.85
           ? "I couldn't verify the shirt design. Try a photo where the front of the shirt is visible."
           : "I couldn't verify the hosiery pattern. Try a photo with more of your legs visible.";
+        // Use the existing second attempt at 4B prices only for an isolated
+        // detail miss with a better crop. Never use a failed preview as input.
+        const kind = seen.print < 0.85 ? "top" : "hosiery";
+        const index = visible.findIndex(g => g.kind === kind);
+        const focus = frames[index];
+        if (made === 1 && focus && body.hips && !needsCover && visible.filter(g => g.kind === kind).length === 1 &&
+            (seen.print >= 0.85 || seen.legs >= 0.85) && seen.match >= 0.85 && seen.slim <= 0.35 &&
+            seen.face >= 0.85 && seen.same >= 0.85 && seen.hair >= 0.75) {
+          refocus = true;
+          pictures[index + 2] = within(visible[index].picture, SMALL, focus.detail);
+          prompt += ` Copy the ${kind === "top" ? "shirt design and lettering" : "hosiery pattern"} detail in image ${index + 2} exactly.`;
+        }
         prompt += " Show the exact product details without moving unselected clothing or changing body shape.";
         continue;
       }

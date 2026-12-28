@@ -208,12 +208,12 @@ function shoppingClauses(text: string) {
 /** An explicit shopping list takes priority over a complete look suggested from a photo.
  * Keep qualifiers (including band names) on their own piece. Leave open-ended
  * styling, negations and lists containing other garments to the normal planner. */
-export function requestedSeparates(message: string) {
+export function requestedSeparates(message: string, includeSingleAccessory = false) {
   const original = message.trim().replace(/[!?.]+$/, "");
   const requestText = shoppingClauses(original);
   const hasContext = requestText !== original;
   const limitedBoots = /^boots?\s+(?:under|up to|at most|below)\b/i.test(message);
-  if (!limitedBoots && !hasContext && !categories.some(c => c.pattern.test(message))) return [];
+  if (!limitedBoots && !hasContext && !categories.some(c => c.pattern.test(message)) && !(includeSingleAccessory && extras.some(c => c.pattern.test(message)))) return [];
   // Move a trailing artist to the same slot as an artist before the noun.
   const direct = requestText.replace(/\s*,?\s+please$/i, "")
     .replace(/\b((?:t[ -]?)?shirts?|tees?)\s+by\s+([^,!?]+?)(?=\s+(?:and|under|up to|size)\b|[,!?]|$)/i, "$2 $1")
@@ -502,6 +502,11 @@ function pieceQueries(slots: [Garment, string][], pair: string[] | undefined): s
 const MODEL = /^(\d{3,4})[a-z]?$/;
 export const NOTHING = "I searched and found nothing new for that. Try other words: a garment (jacket, boots), a band, a color or a price.";
 
+// No matching offer in a limited search is not evidence of sellout.
+export function noMatchingOffer(size?: string) {
+  return size ? `I couldn’t confirm a new match in size ${size.toUpperCase()} with those filters. Try another color or price range.` : NOTHING;
+}
+
 /** The color asked for first, then items that name no color, then other colors. */
 export function rankByColor(found: Item[], colors: string[]): Item[] {
   if (colors.length === 0) return found;
@@ -534,11 +539,11 @@ function choose(found: Item[], s: Search, count: number): Item[] {
 
 /** One rail per garment, searched side by side. */
 type SearchPiece = { label: string; query: string; audience?: Audience; accepts?: (title: string, listedColor?: string) => boolean; colors?: string[];
-  requestedSize?: string; offerColors?: OfferColors; prices?: ReturnType<typeof priceBounds> };
+  requestedSize?: string; requirePricedSize?: boolean; offerColors?: OfferColors; prices?: ReturnType<typeof priceBounds> };
 
 async function searchLook(pieces: SearchPiece[], s: Search): Promise<Rail[]> {
-  const results = await Promise.allSettled(pieces.map(({ query, audience = s.audience, requestedSize, offerColors, prices }) =>
-    searchShops({ query, audience, requestedSize, offerColors, ...s.prices, ...prices,
+  const results = await Promise.allSettled(pieces.map(({ query, audience = s.audience, requestedSize, requirePricedSize, offerColors, prices }) =>
+    searchShops({ query, audience, requestedSize, requirePricedSize, offerColors, ...s.prices, ...prices,
       ...(prices?.maxPriceCents && s.prices.maxPriceCents
         ? { maxPriceCents: Math.min(prices.maxPriceCents, s.prices.maxPriceCents) } : {}) })));
   if (results.every((r) => r.status === "rejected")) throw new ShopError("no search answered");
@@ -591,7 +596,7 @@ export async function answerByRules(r: Pick<Request, "message" | "photo" | "phot
     const shared = each ?? total;
     const scoped = requested.length > 1 ? { ...s, prices: shared ? { maxPriceCents: shared } : {} } : s;
     const rails = await searchLook(requested, scoped);
-    if (!rails.length) return { rails, reply: NOTHING };
+    if (!rails.length) return { rails, reply: noMatchingOffer(requested.length === 1 ? requested[0].requestedSize : undefined) };
     const found = missingSeparate(requested, rails) || "Here are the pieces I found.";
     return { rails, reply: found + " Compare the listed sizes with the store’s size chart." };
   }
@@ -658,7 +663,7 @@ export async function answerByRules(r: Pick<Request, "message" | "photo" | "phot
     const slots = NOUNS[audience].slice(0, 4);
     rails = await look(slots, slots.map(([, noun]) => `${words} ${noun}`));
   }
-  if (rails.length === 0) return { reply: NOTHING, rails };
+  if (rails.length === 0) return { reply: noMatchingOffer(singleSize(message) ?? previous?.requestedSize), rails };
   const lead = rejected ? "Fair enough, those were off. A different set" : MORE.test(message) ? "More" : "Here's what stores have";
   const { minPriceCents: min, maxPriceCents: max } = s.prices;
   const cap = min && max ? ` from $${min / 100} to $${max / 100}` : min ? ` from $${min / 100}` : max ? ` under $${max / 100}` : "";

@@ -9,6 +9,7 @@ import { createHash } from "node:crypto";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { setTimeout as wait } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
+import { productionModels } from "../worker/modelOrder.ts";
 
 const repo = "a-ayrapetov/vesta-ai-copy";
 const branch = "refs/heads/vesta-cloud";
@@ -33,6 +34,7 @@ export function assertTarget(c: ReturnType<typeof readConfig>, source: Source) {
   assert(c.assets.binding === "ASSETS" && c.assets.directory === "./dist" &&
     c.assets.run_worker_first === true, "The Worker must gate private assets");
   assert(c.vars.AI_DOLLARS_PER_DAY === "5" && c.ai.binding === "AI", "Review the budget or AI binding");
+  assert(c.vars.AI_MODELS === productionModels, "Review and test any change to the chat models");
   assert(Object.keys(c.vars).every(k => ["AI_MODELS", "AI_DOLLARS_PER_DAY"].includes(k)), "Unexpected plain variable");
   assert.deepEqual(c.r2_buckets, [{ binding: "PHOTOS", bucket_name: "vesta-photos" }]);
   const db = c.d1_databases[0];

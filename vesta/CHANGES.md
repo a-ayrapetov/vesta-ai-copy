@@ -24,6 +24,12 @@ An Oxford shirt needs a visible front and a matching design. The fitting service
 
 A request for a black band shirt can match a tee whose seller lists Black separately from its name. Vesta keeps familiar color-bearing artist names and quoted designs together. It checks the requested color independently and ignores the artist as evidence of the shirt color when the option is missing. Tests cover alternate sellers, unavailable colors and the same searches paired with stockings.
 
+## 2026-12-28 | Read both shopping options above the follow-up field
+
+On a 320 by 640 phone the input area covered both boot names and sellers, and the bottom tabs clipped Add to look after saving. Compact chat spacing now gives the product details more room. On shorter phones the two secondary actions share a row when both are available. Saved uses the existing compact spacing for short phones. Touch targets, photos, product data and consent steps stay intact.
+
+After building, run `python -B test/phone/chat_results.py`. The same fixture failed in Chromium and WebKit before the change. Both now show the prices, a listed size, an unknown size and both sellers at 320, 384, 430 and 1280 pixels. At 320 the first saved piece can be added to a look for the displayed $68. These checks use offline stores and browser viewports.
+
 ## 2026-12-28 | Match a shirt design without relying on capitalization
 
 Shoppers often type an artist’s name in lowercase. Vesta preserves the full phrase before dropping common words or interpreting a color. It still checks a single color request and a separate color in front of the name against the selected variant. The tests use four multiword artist names and deliberately misleading alternatives across both search paths, with and without stockings.
@@ -31,6 +37,14 @@ Shoppers often type an artist’s name in lowercase. Vesta preserves the full ph
 ## 2026-12-28 | Separate a design name from the garment color
 
 Vesta keeps a quoted or title-cased multiword design such as Green Day together. A separate shirt color still filters actual variants. A tour poster graphic on a T-shirt can qualify. A paper poster, phone case, downloadable design, quilt, doll accessory or knitting pattern cannot stand in for the requested garment. Tests use controlled listings with the right item, a misleading item, or both. A product title alone cannot verify printing or live availability.
+
+## 2026-12-28 | Compare two offers and explain missing sizes
+
+Six of fifteen conversations failed in a separate shopper replay. Price comparisons now compute the difference in cents between two displayed listings. A waterproofing question distinguishes what the seller calls the item from what the evidence can confirm. A request to change only the color preserves the original size and price cap. If a search cannot confirm the requested size, say which size and suggest changing another filter. Two missing-size checks and fourteen comparison and correction checks failed before the changes.
+
+## 2026-12-28 | Preserve the seller's selected color during a correction
+
+When the product title describes the default red jeans, switching to navy needs the actual seller's navy offer in the requested size. Both search paths dropped that offer while combining chat corrections with variant selection. Pass the selected color through the garment check. The new regression tests require the exact seller, color, image, price, size and link. Try-on keeps the selected color cue when a product reference is framed more tightly.
 
 ## 2026-12-28 | Apply the same catalog checks to one shirt or one pair of stockings
 
@@ -51,6 +65,17 @@ Two sellers can offer the same listed size in different colors. Vesta checks the
 ## 2026-12-28 | Respect the shopper’s list and price limits
 
 Vesta separates items already owned from new purchases before splitting a list. Advice-only requests skip store searches. Vesta uses the stated garment and question to give offline guidance on care, measuring, sizing and styling. A restriction on expensive products or an excluded color still allows matching products. When keeping a piece from the last answer, the quoted price can distinguish two similar listings. An unclear match asks for a name or color before calculating the remaining budget.
+## 2026-12-27 | Cloud chat and virtual fitting candidate
+
+| Change | Reason and evidence |
+|---|---|
+| Use one DeepSeek ID and a different backup for text and photos | The prior names can resolve to the same model. The old first text fallback required a hold larger than a guest's allowance. Normalize the alias, use GPT-OSS 120B for text and Qwen 3.8 27B for photos, and check the list during release. Server tests cover the original list, unavailable models, guest limits and usage accounting. Synthetic Cloudflare calls returned a shopping result through each text route with a simulated catalog. |
+| Answer questions about the displayed listings | Use the displayed prices and size labels for clear follow-ups. Do not infer fit or current stock. The phone includes size labels for clear size questions. Tests cover missing evidence, ties, sizes, price comparisons and no provider calls. |
+| Keep a single garment and its limits through corrections | A short correction could lose the item or return the wrong size link. Carry the item's constraints through follow-ups in both search paths. Revisit a product when the size changes and require a priced offer for explicit or inherited sizes. Tests cover stale model guesses, follow-up questions, unavailable variants, repeat requests and price caps. |
+| Show more of the garment to the renderer | Trim only broad white margins around eligible individual references. For an isolated print or hosiery miss, use the existing retry with a closer 4B view when possible. Keep original evidence for every check. Tests cover pale fabric, sparse prints, ambiguous backgrounds, layer order, failures and reservations. |
+| Check visible legs and space for hosiery separately | A general visibility question missed both full-length shorts examples in a synthetic comparison. Require both checks at 0.90 in the existing inspection call. Four failing regression cases cover the boundary, disagreement and a missing answer. Closed coats, covered legs and crops remain subject to the same protections. |
+
+This candidate keeps the daily ceiling and photo handling unchanged. Passing synthetic checks does not establish accuracy on a customer's photo.
 
 ## 2026-12-27 | Stop a blocked model response before reading its answer
 

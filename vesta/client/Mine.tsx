@@ -3,6 +3,7 @@ import { offerKey } from "../shared/offerKey";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { BodyProfileInput, ProfileAudience } from "../shared/bodyProfile";
 import { SIZE } from "../shared/asked";
+import { listingSizeQuestion } from "../shared/listingQuestion";
 import type { ChatSummary, Item, Turn } from "../shared/types";
 import { api } from "./api";
 import * as store from "./store";
@@ -221,7 +222,7 @@ export function MineProvider({ children }: { children: ReactNode }) {
 /** What a question takes along, so the server needs to keep nothing. */
 export function luggage(turns: Turn[], mine: Pick<Mine, "fit" | "closet">, message = "") {
   // "Which of these come in 54 long?": then the sizes come along
-  const sized = SIZE.test(message);
+  const sized = SIZE.test(message) || !!listingSizeQuestion(message);
   const price = (i: Item) => `${i.name.slice(0, 90)}${i.priceCents ? ` $${i.priceCents / 100}` : ""}${sized && i.sizes.length ? ` [sizes ${i.sizes.join(", ")}]` : ""}`.slice(0, 250);
   return {
     past: turns.slice(-6).map((t) => ({ ask: t.ask.slice(0, 2000), reply: t.reply.slice(0, 1500), ...(t.seen ? { seen: t.seen.slice(0, 800) } : {}), shown: t.rails.flatMap((r) => r.items.map(price)).slice(0, 60) })),

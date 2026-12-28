@@ -221,7 +221,8 @@ export async function inspect(env: Env, person: Picture, garments: Picture[], un
     upperBody: "Look only at image 1. Can you clearly see the person's upper body?",
     ...ABOUT_THEM,
     visibleFront: "Look at image 1. Is the central front of the torso clearly in view from chest to waist? Answer no if a fastened coat, hands, a bag or another obstruction would hide a shirt design. Do not assume anything under a coat.",
-    visibleLegs: "Are both knees or visible sections of both lower legs showing in this picture, without long trousers covering them?",
+    visibleLegs: "Look at the person in image 1. Can you clearly see BOTH lower legs from the knees or hem to the ankles, bare or in tights? Answer no if trousers, boots, a coat or a crop hides the calves, or if uncertain.",
+    visibleCalves: "Are both calves clearly visible below a skirt, dress or shorts, leaving room for a visible pattern on both legs without lifting or moving any clothing? Do not count legs covered by trousers, a long coat or tall boots.",
     ...(keepBottoms ? {
       opaqueBase: "Is there clear visible evidence of an opaque skirt, dress, shorts or opaque swim bottoms covering the pelvis, with the lower edge visible and space below for legwear? Reject underwear, hosiery alone, a coat hiding the garment, exposed skin in intimate areas or uncertainty.",
     } : {}),
@@ -243,7 +244,8 @@ export async function inspect(env: Env, person: Picture, garments: Picture[], un
   const [wearer, a] = await Promise.all([subject, catalog]);
   if (!wearer || !a) return null;
   return {
-    person: wearer.person, upperBody: wearer.upperBody, visibleFront: wearer.visibleFront >= 0.9, visibleLegs: wearer.visibleLegs >= 0.9, adult: wearer.adult, minor: wearer.minor,
+    person: wearer.person, upperBody: wearer.upperBody, visibleFront: wearer.visibleFront >= 0.9,
+    visibleLegs: wearer.visibleLegs >= 0.9 && wearer.visibleCalves >= 0.9, adult: wearer.adult, minor: wearer.minor,
     opaqueBase: !keepBottoms || wearer.opaqueBase >= 0.9,
     undressed: wearer.undressed, swim: wearer.swim, bareInput: wearer.bareInput,
     garmentSide: garments.map((_, i): "top" | "bottom" | undefined => {
