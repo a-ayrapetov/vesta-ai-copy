@@ -5,6 +5,8 @@
 | Change | Reason and evidence |
 |---|---|
 | Use one DeepSeek ID and a different backup for text and photos | The prior names can resolve to the same model. The old first text fallback required a hold larger than a guest's allowance. Normalize the alias, use GPT-OSS 120B for text and Qwen 3.8 27B for photos, and check the list during release. Server tests cover the original list, unavailable models, guest limits and usage accounting. Synthetic Cloudflare calls returned a shopping result through each text route with a simulated catalog. |
+| Answer questions about the displayed listings | Use the displayed prices and size labels for clear follow-ups. Do not infer fit or current stock. The phone includes size labels for clear size questions. Tests cover missing evidence, ties, sizes, price comparisons and no provider calls. |
+| Keep a single garment and its limits through corrections | A short correction could lose the item or return the wrong size link. Carry the item's constraints through follow-ups in both search paths. Revisit a product when the size changes and require a priced offer for explicit or inherited sizes. Tests cover stale model guesses, follow-up questions, unavailable variants, repeat requests and price caps. |
 
 This candidate keeps the daily ceiling and photo handling unchanged. Passing synthetic checks does not establish accuracy on a customer's photo.
 

@@ -43,11 +43,11 @@ See [CLOUDFLARE.md](CLOUDFLARE.md) before deploying. Keep existing site credenti
 
 ## How the stylist makes an answer
 
-1. **Plan.** DeepSeek V4.1 reads the message, the chat so far, the photo and the closet, and writes store searches.
+1. **Plan.** DeepSeek V4.1 Flash reads the message, recent chat, and any selected photo or closet items. It writes store searches. A question like “Which is cheapest?” or “Do these come in M?” can use the last displayed listings directly, without a new search or AI charge.
 2. **Search.** Shopify's store search returns live items with prices and links. Anything over budget is dropped here.
 3. **Look.** Cloudflare's clef-2 looks at up to 32 product photos, 64 for an outfit, and says how surely each shows what was asked. With a photo of the shopper it also drops what they already have on.
    What nobody finds under one name is searched once more under its other name.
-4. **Pick.** DeepSeek chooses, and writes one or two sentences.
+4. **Pick.** The stylist chooses and writes one or two sentences. For a clear change like “Actually, navy in XL”, the original garment and budget carry over. Current stock and fit still need checking at the store.
 
 Try it on uses FLUX.2 klein 4B first and 9B for a retry. Clef-2 checks for one clearly visible adult and suitable clothing, including opaque swimwear.
 Underwear, lingerie and transparent garments are excluded. A close-up helps retain the face. Before showing a result Vesta checks identity, hair, proportions,

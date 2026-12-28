@@ -10,6 +10,7 @@ import { FOR_KIDS, KIDS, singleSize, priceBounds, SIZE } from "../shared/asked";
 import type { ChatRequest, Item, Rail } from "../shared/types";
 import { SHAPE_LABELS, type FitContext, type ProfileAudience } from "../shared/bodyProfile";
 import { ask, type Photo } from "./ai";
+import { listingReply, revisedPiece } from "./chatFollowup";
 import type { Env } from "./env";
 import { look, MAX_PHOTOS, mayRead } from "./eyes";
 import { deriveFitTags, fitGuidelines, hasFitSignal, scoreFit } from "./fit";
@@ -232,6 +233,8 @@ function addingToLook(message: string, past: Past[]) {
 }
 
 export async function answer(env: Env, r: Request): Promise<Answer> {
+  const listed = !r.photo && listingReply(r.message, r.past);
+  if (listed) return { by: "rules", reply: listed, rails: [] };
   // Every photo is measured, whatever the planner makes of it and whatever the answer is
   const checking: Checking = r.photo ? mayRead(env, { content_type: r.photo.contentType, base64: r.photo.base64 }) : Promise.resolve(undefined);
   try {
@@ -259,7 +262,16 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
     const canName = !plan?.under_18 && !isHate(r.message) && !NEAR_HATE.test(r.message);
     const keep = !r.photo && canName ? addingToLook(r.message, r.past) : undefined;
     if (keep && !keep.extra) return { by: plan ? "ai" : "rules", reply: keep.note, rails: [] };
-    const pieces = canName ? requestedSeparates(keep?.extra ?? r.message) : [];
+    const revision = canName && !r.photo && !keep ? revisedPiece(r.message, r.past) : undefined;
+    // Product IDs span sizes. Recheck an earlier product only for an explicitly
+    // changed size with a priced offer. Keep the original exclusion set for “more”.
+    if (revision?.sizeChanged) r = { ...r, used: new Set() };
+    const pieces = revision ? [revision] : canName ? requestedSeparates(keep?.extra ?? r.message) : [];
+    if (revision && plan) {
+      // A correction requests a fresh offer. The shopper's own limits replace stale model guesses.
+      plan.show_again = null;
+      plan.max_price_usd = plan.min_price_usd = plan.total_usd = null;
+    }
     if (keep && pieces.length !== 1) return { by: plan ? "ai" : "rules", reply: "Name a single piece to add so I can check the budget.", rails: [] };
     if (keep) {
       pieces[0].prices.maxPriceCents = keep.cap;
@@ -293,7 +305,7 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
         return { by: "rules", reply: unread + " Describe the clothes or the occasion and I'll search by your words.", rails: [] };
       }
       const byRules = await answerByRules({ ...r, message: keep?.extra ?? r.message, photo: undefined,
-        ...(keep ? { requested: pieces } : {}) });
+        ...(keep || revision ? { requested: pieces } : {}) });
       if (keep?.note) byRules.reply = keep.note + " " + byRules.reply;
       if (r.photo) byRules.reply = unread + " I went by your words. " + byRules.reply;
       if (explicit && byRules.rails.length && !byRules.rails.some(rail => rail.items.some(item => item.owned))) {
@@ -306,7 +318,7 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
     else if (each) plan.total_usd = null;
     if (plan.copy_look && !r.photo) plan.copy_look = false;
     if (named.length) {
-      const proposed = plan.searches;
+      const proposed = revision ? [] : plan.searches;
       // Keep a single matching display label without moving the actual search
       // or weakening any of the shopper's constraints on the row.
       if (named.length === 1 && plan.asks_for === "one garment") {
@@ -375,7 +387,7 @@ function repeats(plan: Plan, message: string): string[] {
 
 type Checking = Promise<Awaited<ReturnType<typeof mayRead>> | undefined>;
 
-type RequestedPieces = ReturnType<typeof requestedSeparates>;
+type RequestedPieces = (ReturnType<typeof requestedSeparates>[number] & Pick<ShopQuery, "requirePricedSize">)[];
 async function shop(env: Env, r: Request, plan: Plan, checking: Checking, named: RequestedPieces,
     each?: number, strict?: RequestedPieces[number]): Promise<Answer> {
   const own = plan.closet.map((n) => r.closet[n - 1]).filter(Boolean);
@@ -419,6 +431,7 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking, named:
     if (piece) {
       query.audience = piece.audience;
       if (piece.requestedSize) query.requestedSize = piece.requestedSize;
+      if (piece.requirePricedSize) query.requirePricedSize = true;
       const cap = piece.prices.maxPriceCents;
       if (cap) query.maxPriceCents = Math.min(query.maxPriceCents ?? cap, cap);
       const floor = piece.prices.minPriceCents;

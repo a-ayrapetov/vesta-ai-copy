@@ -24,6 +24,8 @@ export interface ShopQuery {
   sizeOffers?: boolean;
   /** One explicitly requested label. Never guess a conversion between sizing systems. */
   requestedSize?: string;
+  /** A corrected size needs a new priced link, not the product's original offer. */
+  requirePricedSize?: boolean;
   /** More than ten reads a second page. */
   limit?: number;
 }
@@ -52,11 +54,11 @@ function identity(variant: any) {
   const id = (value: unknown) => typeof value === "string" && value.length <= 200 && value.trim() ? value : undefined;
   return { variantId: id(variant.id), sellerId: id(variant.seller?.id) };
 }
-export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "minPriceCents" | "maxPriceCents" | "sizeOffers" | "requestedSize"> = {}): CatalogItem | null {
+export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "minPriceCents" | "maxPriceCents" | "sizeOffers" | "requestedSize" | "requirePricedSize"> = {}): CatalogItem | null {
   if (!Array.isArray(product?.variants)) return null;
   const size = (options: any) => Array.isArray(options) ? options.find(o => /size/i.test(o?.name ?? "")) : undefined;
   const sizes = size(product.options)?.values;
-  const sizeKey = (label: string) => bounds.sizeOffers ? label.toLowerCase() : label;
+  const sizeKey = (label: string) => bounds.sizeOffers || bounds.requirePricedSize ? label.toLowerCase() : label;
   // Search often sends only the featured variant. Keep unreported sizes unless explicitly ruled out.
   const labels = new Set<string>(), blocked = new Set<string>();
   for (const option of Array.isArray(sizes) ? sizes : []) {
@@ -113,7 +115,7 @@ export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "
   // variant is still useful evidence, as long as it was not explicitly ruled out.
   if (wanted) {
     const unpriced = [...labels].some(label => label.toLowerCase() === wanted && !blocked.has(sizeKey(label)) && !offers.has(label));
-    if (bounds.sizeOffers || (labels.size && !unpriced)) variant = selected;
+    if (bounds.sizeOffers || bounds.requirePricedSize || (labels.size && !unpriced)) variant = selected;
   }
   if (!variant) return null;
   const images = [...(photos.get(variant) ?? []), ...gallery];
