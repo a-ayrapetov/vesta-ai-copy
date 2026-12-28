@@ -40,7 +40,7 @@ async function discover(message: string, audience: "masculine" | "feminine", pla
     const dept = filters.attributes?.[0].values[0] ?? "any";
     calls.push({ query, audience: dept, ceiling: filters.price?.max });
     const available = options.stock ? options.stock.includes(query)
-      : /dress|bikini|swimsuit|shirt|tights|stockings|jeans|clothing|jacket|coat/.test(query);
+      : /dress|bikini|swimsuit|shirt|tights|stockings|jeans|boots|clothing|jacket|coat/.test(query);
     const products = !available ? [] : [{
       id: query.replace(/\W/g, ""), title: options.title ?? query,
       variants: options.offers ?? (options.added ? [variant(8, "M", options.added)] : [variant(1, "L", 2100), variant(2, "M", 10500), variant(3, "M", 4500), variant(4, "M", 1400, false),
@@ -364,3 +364,20 @@ test("an excluded garment must survive neither fallback wording nor a mixed prod
   expect(result.calls.map(c => c.query)).toEqual(["red dress", "black bag"]);
   expect(result.items).toEqual([]);
 });
+
+
+for (const intent of [true, false]) for (const available of [true, false]) {
+  const shoes = intent ? "leather boots" : "boots";
+  test.each(["Find a shirt for her and boots", "Stockings under $20 and boots"])(
+    "direct list %s keeps the second piece with photo " + intent + " and inventory " + available, async message => {
+      const first = message.startsWith("Find") ? "shirt" : "stockings";
+      const result = await discover(message, "masculine", true, intent, {
+        plan: { asks_for: "one garment", searches: [{label: "Boots", query: "leather boots", looks: "boots"}] },
+        stock: available ? [first, shoes] : [shoes], added: 1500,
+      });
+      expect(result.calls.map(row => row.query)).toEqual([first, shoes]);
+      expect(result.calls.map(row => row.ceiling)).toEqual([first === "shirt" ? undefined : 2000, undefined]);
+      expect(result.items.map(item => item.name)).toEqual(available ? [first, shoes] : [shoes]);
+      if (!available) expect(result.reply.toLowerCase()).toContain(first);
+    });
+}

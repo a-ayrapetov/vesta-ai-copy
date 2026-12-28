@@ -281,14 +281,13 @@ test("a brand qualifier survives generic backup searches and identical row label
   expect(data.rails.map((r: any) => r.items[0].name)).toEqual(["Motörhead England Tee", "Black stockings"]);
 });
 test.each(["I want a shirt, stockings and a leather jacket", "What goes with my shirt?", "I want boots, not a shirt",
-  "What should I wear with a black shirt?", "Find a shirt for her and boots", "Stockings under $20 and boots",
+  "What should I wear with a black shirt?", "Boots that match my shirt", "Boots to go with my stockings",
   "What looks good with a shirt?", "T-shirts by Motörhead", "Find a shirt. Also boots."])(
   "a different shopping request keeps its own plan: %s", async message => {
     const { browser, storeCalls } = await server({ store: separatesStore, ai: good({ plan: {
       photo_shows:"shopper", searches: [{label:"Boots",query:"leather boots",looks:"boots"}],
     } }) });
     await (await browser()).say(message,{photo:PHOTO,photoIntent:"me"});
-    // The $20 request may run the normal nearest-price search too.
     expect(storeCalls[0].query).toBe("leather boots");
     expect(storeCalls.every(c => /boots/i.test(c.query))).toBe(true);
   });

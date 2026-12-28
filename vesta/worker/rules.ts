@@ -69,6 +69,7 @@ const swim = /\b(?:bikinis?|swimsuits?|bathing suits?|swim)(?:\s+(?:sets?|tops?|
 const swimTop = /\b(?:bikini|swim|swimsuit|bathing suit) tops?\b/i;
 const swimBottom = /\b(?:bikini|swim|swimsuit|bathing suit) bottoms?\b/i;
 const swimPair = /\btops? (?:and|&) (?:matching )?bottoms? sets?\b/i;
+const boots = /\bboots?\b/i;
 const bag = /\b(?:bags?|handbags?|purses?|totes?|clutch(?:es)?)\b/i;
 const heels = /\b(?:heels?|pumps?|stilettos?)\b/i;
 const shoes = /\b(?:shoes?|sandals?|boots?|sneakers?|footwear)\b/i;
@@ -85,7 +86,7 @@ const categories = [
 function matchesPiece(pattern: RegExp, query: string, title: string) {
   if (pattern === jacket) return jacket.test(title) || /\bbombers?\b/i.test(title);
   if (pattern === coat) return coat.test(title);
-  if (pattern === jeans) return jeans.test(title);
+  if (pattern === jeans || pattern === boots) return pattern.test(title);
   if (pattern === shirt && /\bdress shirts?\b/i.test(query)) return /\bdress[ -]shirts?\b/i.test(title);
   if (pattern === dress) return dress.test(title) && !/\bdress (?:shirts?|shoes?|pants|socks?)\b/i.test(title);
   if (pattern !== swim) return true;
@@ -132,9 +133,10 @@ export function requestedSeparates(message: string) {
     else if (!forbidden.includes(heels) && !forbidden.includes(shoes)) message = anchor + " and heels";
     else message = anchor;
   }
-  // A styling question can name shoes as a reference, or attach an item
-  // budget to a different garment. Keep ordinary conjunctions on the planner.
-  const allowed = only ? [...categories, ...extras] : categories;
+  // “Shirt for her and boots” requests both. A reference after “to go
+  // with my” belongs to the existing outfit. Keep prices on their own piece.
+  const pair = boots.test(message) && /\band\b|[&+]/i.test(message);
+  const allowed = only ? [...categories, ...extras] : pair ? [...categories, { pattern: boots, label: "Boots" }] : categories;
   const excluded: string[] = [];
   message = message.replace(/(?:,\s*|\s+)(?:no|not|except|avoid|without)\s+([a-z]+)(?=[.?!]?$)/i, (phrase, word: string) => {
     if (!extractColorTerms(word).length) return phrase;

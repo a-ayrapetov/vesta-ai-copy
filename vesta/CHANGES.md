@@ -8,6 +8,10 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 
 
 
+## 2026-12-27 | A shopping list and a styling reference need different tests
+
+A planner offering only boots lost the shirt or stockings. The earlier routing tests required that loss. Keep the boots-only plan control for shoppers who want boots to coordinate with clothes they already have. Check both requested rows for direct pairs with and without simulated photo intent, keep the limit on the correct garment and disclose an unavailable first item. Eight discovery tests failed before the correction. No customer media or live inventory involved.
+
 ## 2026-12-27 | Stop an older tab sending or restoring cleared measurements
 
 An independent two-tab offline check found that chat, retry, similar items and My fit could send old numbers, and an old form could put them back. Compare the current private record in the same transaction as the final permission read. A chat with obsolete context sends no fit. A recovered message cannot automatically add a replacement profile. Fit and Similar check before and after their request. An obsolete editor must reload before saving. A changed record cannot be known to a request already sent.
