@@ -15,9 +15,9 @@ const notice = `<!doctype html>
     <h2>Before you send a photo</h2>
     <p>Choose a photo you have permission to use. For a group, pick one person on your device and check the preview. Cancel if anyone else is visible.</p>
     <p>When you send a photo in chat or confirm a try-on, Vesta uses Cloudflare AI to process the image. The store doesn't get your photo. Vesta may send a clothing description to Shop to find matches.</p>
-    <p>For fit measurements, the photo stays on this device. For Closet, Vesta sends the clothing photo for AI naming and keeps your copy here.</p>
+    <p>For fit measurements, the photo stays on this device. Adding a Closet photo keeps a copy in this browser. You can type a name locally. Choosing <strong>Suggest name with AI</strong> or <strong>What goes with it?</strong> sends that piece’s photo to Cloudflare AI. Your local copy stays here.</p>
     <h2>What stays on this device</h2>
-    <p>Anyone using this browser may see your chats, Saved items, Closet and fit details. A queued message may send when you reconnect. Your stylist may use relevant details from this browser, including fit preferences, to answer you.</p>
+    <p>Anyone using this browser may see your chats, Saved items, Closet and fit details. A question waiting to send can stay in this browser with the confirmed photo for up to 12 hours and send automatically when you reconnect. After that, review the question and confirm before sending again. An interrupted photo upload needs your confirmation before another attempt. Older photos without recorded confirmation need a fresh review. Your stylist may use relevant details from this browser, including fit preferences, to answer you.</p>
     <p>In My fit, choose <strong>Delete everything Vesta knows about me</strong> to clear the current browser workspace. Delete any downloads separately. A Saved backup can include measurements if you choose. Anyone with the file can read it.</p>
     <p>The Android app has its own storage. Choose <strong>Delete fit, closet, saved items and chats</strong> in My fit to clear the current app workspace. In Budget, choose <strong>Clear budget and note</strong> separately.</p>
     <h2>What Vesta records</h2>

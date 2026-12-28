@@ -1,6 +1,7 @@
 """Offline two-tab Closet regression. Only a synthetic green rectangle and the local build."""
 from base64 import b64decode
 from pathlib import Path
+from os import getenv
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
@@ -34,14 +35,14 @@ def snapshot(page):
     }""")
 
 
-def exercise(browser, guest, queued, remove):
+def exercise(browser, guest, queued, remove, naming=False):
     scope = "a" * 32 if guest else None
     ctx = browser.new_context(offline=True, service_workers="block", has_touch=True,
                               is_mobile=True, viewport={"width": 384, "height": 740})
     ctx.set_default_timeout(6500)
     ctx.add_init_script("""Object.defineProperty(navigator, 'onLine', {get: () => !!window.connected});
         window.connect = () => { window.connected = true; dispatchEvent(new Event('online')); };""")
-    posts, errors = [], []
+    posts, errors, suggestions = [], [], []
     original = None
 
     def serve(route):
@@ -54,6 +55,9 @@ def exercise(browser, guest, queued, remove):
         path = urlsplit(req.url).path
         if path.startswith("/api/") and req.headers.get("x-vesta-visitor") != scope:
             errors.append("wrong workspace")
+        if naming and req.method == "POST" and path == "/api/name":
+            suggestions.append(req.post_data_json["photo"] == original)
+            return route.fulfill(json={"name": "Green jacket"})
         if req.method == "POST" and path == "/api/chat":
             body = req.post_data_json
             closet = body.get("mine", {}).get("closet", [])
@@ -89,6 +93,28 @@ def exercise(browser, guest, queued, remove):
             dict(name="fixture.png", mimeType="image/png", buffer=b64decode(rect)))
         name = a.locator(".piece-name")
         expect(name).to_have_value("New piece")
+        if naming:
+            suggest = a.get_by_role("button", name="Suggest name with AI", exact=True)
+            expect(suggest).to_be_disabled()
+            expect(a.get_by_text("Cloudflare AI", exact=False).first).to_be_visible()
+            original = snapshot(a)[2]
+            a.evaluate("connect()")
+            expect(suggest).to_be_enabled()
+            a.reload()
+            expect(suggest).to_be_enabled()
+            a.locator("input[type=file]").first.set_input_files(
+                dict(name="second.png", mimeType="image/png", buffer=b64decode(rect)))
+            expect(suggest).to_have_count(2)
+            expect(suggest.first).to_be_enabled()
+            assert a.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            if folder := getenv("VESTA_CLOSET_SHOTS"):
+                a.screenshot(path=Path(folder) / (browser.browser_type.name + "-closet.png"))
+            assert not suggestions and not errors and not posts
+            suggest.last.tap()
+            expect(name.last).to_have_value("Green jacket")
+            expect(name.first).to_have_value("New piece")
+            assert suggestions == [True] and not errors and not posts
+            return
         name.fill("Synthetic coat")
         name.press("Enter")
         expect(a.get_by_text("Name saved", exact=True)).to_be_visible()
@@ -132,6 +158,8 @@ if __name__ == "__main__":
     with sync_playwright() as pw:
         for engine in (pw.chromium, pw.webkit):
             with engine.launch(headless=True) as browser:
+                exercise(browser, True, False, False, naming=True)
+                print(engine.name, "PASS local add, reconnect, reload, explicit naming", flush=True)
                 for guest in (True, False):
                     for queued in (False, True):
                         for remove in (True, False):

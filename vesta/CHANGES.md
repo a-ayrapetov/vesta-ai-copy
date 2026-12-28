@@ -3,6 +3,7 @@
 Anisa's original is untouched: `AnisaAl/vesta-ai-copy`, and the `main` branch here. Everything below is on
 branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git log -- vesta`.
 
+
 ## 2026-12-27 | Dispatch and checkout
 
 | Shopper problem | Change | Evidence |
@@ -36,6 +37,13 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 | Shopper problem | Change | Evidence |
 |---|---|---|
 | A sleeping tab could upload the same photo a second time once the other tab’s send record expired. | Check the original queue time at reload, at the shared claim and on reconnect. At 12 hours discard the queued photo and ask for a fresh review. | Reproduced two intercepted uploads. With the fix, Chromium and WebKit recorded one upload across two tabs, cleared the queue and required reattachment. Offline queue order and recovery notices passed on both engines. |
+
+## 2026-12-27 | Closet photo choices
+
+| Shopper problem | Change | Evidence |
+|---|---|---|
+| Adding a piece or reconnecting could send a photo for naming automatically. | Name pieces locally by default. Offer an explicit AI suggestion on each unnamed piece. Explain which actions send photos and how queued questions work. | Offline add, reconnect, reload and single-piece consent regression with synthetic photos. Preserve the existing edit and removal checks. |
+
 
 ## 2026-12-27 | Audience filtering in photo fallback
 

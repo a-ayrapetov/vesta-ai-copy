@@ -1,6 +1,6 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import type { ChatRequest, Item } from "../shared/types";
-import { fileFrom, lang, Offline, photoFrom, shrink, suggestClosetName } from "./api";
+import { fileFrom, lang, photoFrom, shrink, suggestClosetName } from "./api";
 import { useMine } from "./Mine";
 import { useOnline } from "./online";
 import { Icon } from "./icons";
@@ -22,6 +22,23 @@ function PieceControls({ piece, busy, ask }: { piece: Item; busy: boolean; ask: 
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [removing, setRemoving] = useState(false);
+  const online = useOnline();
+  const [naming, setNaming] = useState(false);
+  const [issue, setIssue] = useState("");
+  const suggest = async () => {
+    const file = mine.pieceFile(piece.id);
+    if (!file || !navigator.onLine || naming || saving || removing || piece.name !== UNNAMED) return;
+    setNaming(true);
+    setIssue("");
+    try {
+      const suggestion = await suggestClosetName(piece.id, await photoFrom(file), true);
+      if (suggestion) await mine.renamePiece(piece.id, suggestion.name, UNNAMED);
+    } catch {
+      setIssue("I couldn’t suggest a name. Type one or try again.");
+    } finally {
+      setNaming(false);
+    }
+  };
   const commit = async () => {
     const name = draft?.trim();
     if (saving || removing) return;
@@ -35,9 +52,14 @@ function PieceControls({ piece, busy, ask }: { piece: Item; busy: boolean; ask: 
     <small role="status">{saving ? "Saving name…" : saved ? mine.temporary ? "Name kept in this tab" : "Name saved" : "Piece name"}</small>
     <input className="piece-name" aria-label="Name of this piece" value={draft ?? piece.name} lang={lang(piece.name)} maxLength={80}
       readOnly={saving || removing} aria-busy={saving}
-      onChange={e => { setSaved(false); setDraft(e.target.value); }}
+      onChange={e => { setIssue(""); setSaved(false); setDraft(e.target.value); }}
       onBlur={() => void commit()}
       onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur(); }} />
+    {piece.name === UNNAMED && <>
+      <button className="button small" disabled={!online || naming || saving || removing}
+        onClick={() => void suggest()}>{naming ? "Naming…" : "Suggest name with AI"}</button>
+      {issue && <small role="alert">{issue}</small>}
+    </>}
     <button className="button small" disabled={busy || removing} onClick={() => void ask(piece)}>What goes with it?</button>
     <button className="link" disabled={removing} onClick={() => {
       setRemoving(true);
@@ -50,7 +72,6 @@ export function Closet({ onAsk, busy }: { onAsk: (r: ChatRequest, pieceId: strin
   const mine = useMine();
   const [adding, setAdding] = useState(0);
   const [problem, setProblem] = useState("");
-  const fresh = useRef(new Set<string>());
 
   const add = async (files: File[]) => {
     setProblem("");
@@ -58,39 +79,26 @@ export function Closet({ onAsk, busy }: { onAsk: (r: ChatRequest, pieceId: strin
     for (const file of files) {
       try {
         const photo = await shrink(file, 900);
-        const id = await mine.addPiece(await fileFrom(photo), UNNAMED);
-        if (online && navigator.onLine) fresh.current.add(id);
+        await mine.addPiece(await fileFrom(photo), UNNAMED);
       } catch (e) {
         setProblem((e as Error).message);
       }
       setAdding((n) => n - 1);
     }
   };
-  // A piece hangs in the closet at once; its name comes when there is a connection, also when that is days later, or is typed
-  const online = useOnline();
-  const naming = useRef(new Set<string>());
-  useEffect(() => {
-    if (!online) { fresh.current.clear(); return; }
-    for (const { id, name } of mine.closet) {
-      const file = name === UNNAMED && !naming.current.has(id) && mine.pieceFile(id);
-      if (!file) continue;
-      naming.current.add(id);
-      void photoFrom(file).then(photo => suggestClosetName(id, photo, fresh.current.delete(id))).then(found => {
-        if (found) mine.renamePiece(id, found.name, UNNAMED);
-      }, e => { if (e instanceof Offline) naming.current.delete(id); });
-    }
-  }, [mine.closet, online]);
   const ask = async (piece: Item) => {
     const file = mine.pieceFile(piece.id);
     if (!file) { setProblem("This piece was removed."); return; }
     onAsk({ message: (GOES_WITH[navigator.language.slice(0, 2)] ?? GOES_WITH.en)(piece.name), photo: await photoFrom(file) }, piece.id);
   };
 
+  const privacy = "Photos stay in this browser when added. “Suggest name with AI” and “What goes with it?” each send that photo to Cloudflare AI. You keep a local copy.";
   return (
     <div className="page">
       <h1>My <em>closet</em></h1>
-      <p className="lead">Add one piece per photo. Ask how to wear it with clothes you already own.</p>
-      <PhotoButton className="button main" multiple disabled={adding > 0} privacy="Vesta sends clothing photos to AI for naming when online. Your copies stay in this browser." onFiles={(files) => void add(files)}><Icon name="camera" />{adding > 0 ? `Hanging up ${adding}` : "Add photos of your clothes"}</PhotoButton>
+      <p className="lead">Add one piece per photo and type its name.</p>
+      <p className="quiet small-print">{privacy} Offline questions can send when you reconnect.</p>
+      <PhotoButton className="button main" multiple disabled={adding > 0} privacy={privacy} onFiles={(files) => void add(files)}><Icon name="camera" />{adding > 0 ? `Hanging up ${adding}` : "Add photos of your clothes"}</PhotoButton>
       {(problem || mine.problem) && <p role="alert" className="problem">{problem || mine.problem}</p>}
       <p role="status" className="unseen">{adding > 0 ? "Adding your photos" : ""}</p>
       {mine.closet.length > 0 && (

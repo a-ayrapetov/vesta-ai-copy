@@ -669,6 +669,18 @@ test("closet: check the piece after reading its photo and immediately before nam
   } finally { await store.drop("closet", id); }
 });
 
+test("closet: naming is a separate photo choice with no background send", async () => {
+  const { default: closet } = await import("../client/Closet.tsx?raw");
+  expect(closet).not.toContain("useEffect");
+  expect(closet).toContain("Suggest name with AI");
+  expect(closet).toContain("Cloudflare AI");
+  const { privacy } = await import("../worker/privacy");
+  const notice = await privacy(new Request("https://vesta.test/privacy")).text();
+  expect(notice).toContain("12 hours");
+  expect(notice).toContain("reconnect");
+  expect(notice).toContain("review");
+});
+
 test("closet: show a pending name and only confirm an edit or remove the card after the write", async () => {
   const { default: closet } = await import("../client/Closet.tsx?raw");
   const { default: mine } = await import("../client/Mine.tsx?raw");
