@@ -4,12 +4,20 @@ Anisa's original is untouched: `AnisaAl/vesta-ai-copy`, and the `main` branch he
 branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git log -- vesta`.
 
 
+
 ## 2026-12-27 | Fitting recovery after exclusions
 
 | Shopper problem | Change | Evidence |
 |---|---|---|
 | The second item sent could be third in the list. A completely unavailable look asked to remove the last required piece. | Return submitted positions, map to the confirmed rows on the device, distinguish sizes, focus the explanation and offer a way back. Keep every choice until edited. | Ten failures on e87e388 across Chromium and WebKit. Focused tests replay omission, cancellation, editing and user-confirmed send counts. |
 | Permission for extra coverage could follow a change of person. | Clear the choice before cropping a different person or leaving the solo review. | Both person-to-person and solo-to-picker controls. |
+
+## 2026-12-27 | Swim separates in a fitting
+
+| Shopper problem | Change | Evidence |
+|---|---|---|
+| Two swimwear rows could lose the bottoms when a seller mentioned a matching top, or select two entire swimsuits together. | Select by the listing’s explicit contents. A full suit takes both slots. Keep alternatives in their original rows and leave ambiguous listings out of the combined shortcut. | The old shortcut picked only the top and sandals. The fixed selection kept the bottoms in both orders. Offline checks cover 34 title cases and combined selections. Clothing safety and actual merchandise match still require separate review. |
+
 
 ## 2026-12-27 | Product references and extra clothing
 

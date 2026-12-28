@@ -1,7 +1,8 @@
 import { lookTotal } from "../shared/offerKey";
 import { visitorScope, localKey } from "./workspace";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import type { ChatRequest, Idea, Turn } from "../shared/types";
+import type { ChatRequest, Idea, Rail as ProductRail, Turn } from "../shared/types";
+import { swimPiece } from "../shared/swim";
 import { garmentOf } from "../worker/words";
 import { api, IN_APP, IPHONE, lang, money, shrink } from "./api";
 import { Choice, SHOP_FOR } from "./Choice";
@@ -98,17 +99,32 @@ export function Ask({ turns, questions, opening, busy, onAsk, onAgain }: AskProp
   );
 }
 
+export function firstLook(rails: ProductRail[]) {
+  const kinds = new Set<string>();
+  return rails.flatMap((rail) => {
+    const item = rail.items[0];
+    if (!item) return [];
+    const swim = swimPiece(item.name);
+    if (swim === "uncertain") return [];
+    // One complete suit fills both slots. Separates keep their own positions in rail order.
+    if (swim === "set") {
+      if (kinds.has("top") || kinds.has("bottom")) return [];
+      kinds.add("top");
+      kinds.add("bottom");
+      return [item];
+    }
+    const kind = swim ?? garmentOf(`${rail.label} ${item.name}`);
+    const key = kind === "unknown" || kind === "accessory" ? rail.label : kind;
+    return kinds.has(key) ? [] : (kinds.add(key), [item]);
+  }).slice(0, 4);
+}
+
 /** The first pick of each garment, on the shopper's own photo. Four rows of shoes are no look, and one pair of trousers is enough. */
 function WearLook({ turn }: { turn: Turn }) {
   const wear = useWear();
   // An answer about a garment of theirs: that garment would be missing in the picture
   if (turn.rails.some((rail) => rail.items.some((item) => item.owned)) || (turn.seen && !turn.you && !/^(a|the) look they want/.test(turn.seen))) return null;
-  const kinds = new Set<string>();
-  const look = turn.rails.flatMap((rail) => {
-    const item = rail.items[0], kind = item && garmentOf(`${rail.label} ${item.name}`);
-    const key = kind === "unknown" || kind === "accessory" ? rail.label : kind;
-    return !item || kinds.has(key) ? [] : (kinds.add(key), [item]);
-  }).slice(0, 4);
+  const look = firstLook(turn.rails);
   if (look.length < 2) return null;
   const together = lookTotal(look);
   return <div className="wear-look"><button className="button main" onClick={() => wear(look)}><Icon name="photo" />See this look on me</button><p className="quiet small-print">{together === undefined ? "Check each price at the store." : `The first of each, ${money(together)} together.`}</p></div>;

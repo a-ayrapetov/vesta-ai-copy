@@ -1,0 +1,64 @@
+import { swimPiece } from "../shared/swim";
+import { expect, it, vi } from "vitest";
+import type { Rail } from "../shared/types";
+
+vi.mock("../client/people.css", () => ({}));
+vi.mock("../client/PhotoDraft.css", () => ({}));
+vi.mock("../client/Rail", () => ({}));
+
+const rail = (label: string, name: string): Rail => ({
+  label, items: [{ id: name, name, image: "local.png", images: [], about: "", sizes: [] }],
+});
+
+it("the fitting shortcut keeps separates but treats two complete swimsuits as alternatives", async () => {
+  vi.stubGlobal("navigator", { userAgent: "test" });
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  try {
+    const { firstLook } = await import("../client/Ask");
+    const top = rail("Swimwear", "Azure bikini top");
+    const bottom = rail("Swimwear", "Azure bikini bottoms match our top");
+    const shoes = rail("Shoes", "Blue sandals");
+    const set = rail("Blue swim", "Azure bikini set");
+    const other = rail("Red swim", "Ruby one-piece swimsuit");
+    const ids = (...rails: Rail[]) => firstLook(rails).map(item => item.id);
+    for (const pair of [[top, bottom], [bottom, top]]) {
+      expect(ids(...pair, shoes)).toEqual([...pair, shoes].map(r => r.items[0].id));
+      expect(ids(...pair, set)).toEqual(pair.map(r => r.items[0].id));
+    }
+    expect(ids(set, other, shoes)).toEqual([set.items[0].id, shoes.items[0].id]);
+    expect(ids(set, top, bottom)).toEqual([set.items[0].id]);
+    expect(ids(rail("Dresses", "White dress shirt"), rail("Pants", "Dress pants"))).toHaveLength(2);
+    expect(ids(rail("Stockings", "Black stockings"), rail("T-shirt", "Blue tee"))).toHaveLength(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+
+it.each([
+  ["Azure bikini top", "top"], ["Two-piece bikini top", "top"],
+  ["Bikini set top only", "top"], ["Bikini set, bottoms only", "bottom"],
+  ["Azure bikini bottoms match our top", "bottom"],
+  ["Bikini top, matching bottoms sold separately", "top"],
+  ["Bikini bottoms sold separately from the top", "bottom"],
+  ["Swim trunks", "bottom"], ["Swimming shorts", "bottom"],
+  ["Two-piece bikini bottoms", "bottom"], ["Bikini set", "set"],
+  ["Black swimsuit", "set"], ["Bikini top or bottom", "uncertain"],
+  ["Bikini top and matching bottom included", "set"], ["Bikini top + bottom sold separately", "uncertain"],
+  ["One-piece swimsuit", "set"], ["Two Piece Triangle Bikini Swimsuit", "set"],
+  ["Bikini top + bottom", "set"], ["Triangle bikini top and matching bottom set", "set"],
+  ["Swim top & bottoms purchased together", "set"],
+  ["Bikini top and bottoms sold separately", "uncertain"],
+  ["Bikini top and bottoms", "uncertain"],
+  ["Bikini top + swim shorts sold separately", "uncertain"],
+  ["Bikini top + bottom not included", "uncertain"],
+  ["Blue bikini top sold separately", "top"],
+  ["Black swim bottoms with matching top sold separately", "bottom"],
+  ["Swim shorts sold separately from top", "bottom"],
+  ["Swimwear", "uncertain"], ["Swimwear | Ruby halter", "uncertain"],
+  ["Women's Sporty Bikini Set | Black Crop Top & High-Waist Bottoms with White Contrast Piping", "set"],
+  ["Cotton shirt", undefined], ["Formal two-piece suit", undefined],
+  ["Black stockings", undefined], ["Bikini line trimmer", undefined],
+] as const)("swim role of %s", (name, kind) => {
+  expect(swimPiece(name)).toBe(kind);
+});
