@@ -1,5 +1,9 @@
 # What changed in Vesta, and why
 
+## 2026-12-28 | Separate a design name from the garment color
+
+Vesta keeps a quoted or title-cased multiword design such as Green Day together. A separate shirt color still filters actual variants. A tour poster graphic on a T-shirt can qualify. A paper poster, phone case, downloadable design, quilt, doll accessory or knitting pattern cannot stand in for the requested garment. Tests use controlled listings with the right item, a misleading item, or both. A product title alone cannot verify printing or live availability.
+
 ## 2026-12-28 | Preserve the seller's selected color during a correction
 
 When the product title describes the default red jeans, switching to navy needs the actual seller's navy offer in the requested size. Both search paths dropped that offer while combining chat corrections with variant selection. Pass the selected color through the garment check. The new regression tests require the exact seller, color, image, price, size and link. Try-on keeps the selected color cue when a product reference is framed more tightly.

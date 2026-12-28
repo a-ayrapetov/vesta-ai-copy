@@ -85,8 +85,26 @@ const categories = [
 
 // Search results are suggestions. An accessory, a printable pattern or a
 // poster can repeat the whole search phrase without being the item for sale.
-const otherProduct = /\b(?:posters?|prints? on paper|stickers?|decals?|patch(?:es)?|keychains?|mugs?|caps?|hats?|totes?|bags?|pillows?|pdfs?|downloads?|sewing patterns?|patterns? for|templates?|transfers?|mockups?|hangers?)\b/i;
+const otherProduct = /\b(?:posters?|prints? on paper|stickers?|decals?|patch(?:es)?|keychains?|mugs?|caps?|hats?|totes?|bags?|cases?|covers?|quilts?|blankets?|towels?|pillows?|coasters?|hangers?|wall art)\b/i;
+const craftProduct = /\b(?:pdfs?|downloads?|svg|png|dxf|clipart|stencils?|printables?|diy|kits?|(?:knitting|crochet|sewing) patterns?|patterns? for|templates?|transfers?|mockups?)\b/i;
+const nonHuman = /\b(?:dolls?|dollhouse|miniatures?|pets?|for (?:a |your )?(?:dogs?|cats?))\b/i;
 const shirtDescriptors = /^(?:short|long|sleeved?|sleeveless|fitted|regular|relaxed|oversized?|vintage|classic|basic|plain|casual|formal|graphic|printed|print|soft|cotton|linen|silk|leather|unisex|petite|tall|plus|[2-6]?x{0,3}[sml])$/i;
+// A multiword name can contain a color and even a word normally omitted
+// from searches (for example, "Day"). Keep the complete named phrase and
+// read a separate color from outside it. A lone shade stays a color.
+function namedDesign(prefix: string) {
+  const quoted = /["“]([^"”]+)["”]/.exec(prefix);
+  if (quoted && /[a-z0-9]/.test(fold(quoted[1]))) return quoted[1];
+  const groups = prefix.match(/\p{Lu}[\p{L}\d'-]*(?:\s+\p{Lu}[\p{L}\d'-]*)+/gu) ?? [];
+  for (const group of groups) {
+    const terms = fold(group).split(/\s+/);
+    if (!extractColorTerms(group).length || terms.some(w => shirtDescriptors.test(w))) continue;
+    const ordinary = /^(?:dark|light|bright|pale|solid|forest|sky|men'?s|women'?s|the|a|an|in|for|and|or)$/;
+    if (terms.some(w => !extractColorTerms(w).length && !ordinary.test(w))) return group;
+  }
+  return "";
+}
+
 function shirtPhrase(words: string[]) {
   // Match the distinctive words in order, independent of size and color.
   // "Motorheadz" must not match a request for "Motörhead".
@@ -97,8 +115,9 @@ function shirtPhrase(words: string[]) {
 function sellsPiece(kind: RegExp, title: string, phrase: string) {
   // These modifiers describe a shirt's construction. Still reject a separate
   // patch, hat or other product elsewhere in the same listing.
-  const product = title.replace(/\b(?:cap[ -]sleeves?|patch[ -]pockets?)\b/gi, " ");
-  if (otherProduct.test(product)) return false;
+  const product = title.replace(/\b(?:cap[ -]sleeves?|patch[ -]pockets?)\b/gi, " ")
+    .replace(/\bposter(?=[ -]+(?:graphic|print)[ -]+(?:t[ -]?shirts?|tees?)\b)/gi, " ");
+  if (otherProduct.test(product) || craftProduct.test(product) || nonHuman.test(product)) return false;
   if (kind === hosiery) {
     return hosiery.test(title) && !shirt.test(title) &&
       !/\b(?:garter belts?|suspender belts?|socks?|mittens?|christmas|ornaments?)\b/i.test(title);
@@ -279,23 +298,27 @@ export function requestedSeparates(message: string, includeSingleAccessory = fal
     const { pattern, label } = kinds[0];
     if (forbidden.some(p => p.test(part))) return [];
     const audience = department(part);
-    const colors = extractColorTerms(part.replace(/\bgrey\b/gi, "gray")).filter(c => c !== "denim");
+    const match = pattern.exec(part)!;
+    const prefix = part.slice(0, match.index).split(/\b(?:order|buy|shop|find|show|want|need|get|give|looking for)\b/i).pop()!;
+    const design = pattern === shirt ? namedDesign(prefix) : "";
+    const colorText = design ? part.replace(design, " ") : part;
+    const colors = extractColorTerms(colorText.replace(/\bgrey\b/gi, "gray")).filter(c => c !== "denim");
     const soft = /\b(?:prefer|preferably|ideally|preferred|optional|if possible|open to)\b/i.test(part);
     if (pattern === clothing && audience === "any") return [];
     if ((pattern === jacket || pattern === coat) && audience === "any" && !colors.length && !excluded.length && !/\bunisex\b/i.test(part)) return [];
-    const match = pattern.exec(part)!;
     const suffix = part.slice(match.index + match[0].length).trim();
     // Never cut a list short at a price, brand, second sentence or recipient.
     if (suffix && !/^(?:[.?!]|that (?:fit|match|go with)|to (?:fit|match|go with)|in |for |under |up to |at most |below |over |size |with (?:my|this|her|his)|\$)/i.test(suffix)) return [];
     if (detectAnchorCategory(part.slice(0, match.index)) !== "unknown" ||
         (!/^(?:that (?:match|go with)|to (?:match|go with)|with (?:my|this|her|his))/i.test(suffix) && detectAnchorCategory(suffix) !== "unknown")) return [];
-    const prefix = part.slice(0, match.index).split(/\b(?:order|buy|shop|find|show|want|need|get|give|looking for)\b/i).pop()!;
-    const words = topicWords(fold(prefix)).filter(word => !["a", "an", "the", "size", "matching", "prefer", "preferably", "ideally"].includes(word)).slice(-5);
+    const descriptors = design ? prefix.replace(design, " ") : prefix;
+    const words = topicWords(fold(descriptors)).filter(word => !["a", "an", "the", "size", "matching", "prefer", "preferably", "ideally"].includes(word)).slice(-5);
+    if (design) words.push(fold(design));
     const noun = pattern === clothing ? (audience === "feminine" ? "women's clothing" : "men's clothing") : match[0].toLowerCase();
     const query = [...words, noun].join(" ").slice(0, 90);
     const category = swimTop.test(part) ? "Swim tops" : swimBottom.test(part) ? "Swim bottoms" : label;
     const verifyProduct = pattern === shirt || pattern === hosiery;
-    const phrase = pattern === shirt ? shirtPhrase(words) : "";
+    const phrase = design ? fold(design).replace(/[^a-z0-9]+/g, " ").trim() : pattern === shirt ? shirtPhrase(words) : "";
     const accepts = (title: string, listedColor?: string) => {
       if (forbidden.some(p => p.test(title))) return false;
       if (verifyProduct && !sellsPiece(pattern, title, phrase)) return false;

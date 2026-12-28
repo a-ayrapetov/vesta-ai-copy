@@ -35,7 +35,7 @@ const decoys = [
   "Motörhead sweatshirt", "Motörhead hoodie", "Black leather trench coat", "Black ankle socks",
   "Fishnet tights print T-shirt", "Stockings sewing pattern PDF", "Stockings garter belt",
 ];
-async function find(text: string, titles: string[], plan: boolean, query = "") {
+async function find(text: string, titles: string[], plan: boolean, query = "", color = "") {
   clearShopCache();
   scenario.query = query;
   scenario.planned = plan;
@@ -48,7 +48,7 @@ async function find(text: string, titles: string[], plan: boolean, query = "") {
       id: String(i + 1), title, variants: [{
         availability: { available: true }, url: "https://fixture.invalid/product/" + i,
         price: { amount: title === tee ? 3000 : title === tights ? 1399 : 899, currency: "USD" },
-        options: [{ name: "Size", label: title === tee ? "2XL" : "One size" }],
+        options: [{ name: "Size", label: title === tee ? "2XL" : "One size" }, ...(color ? [{ name: "Color", label: color }] : [])],
         media: [{ url: "https://fixture.invalid/image/" + i }],
       }],
     }));
@@ -104,5 +104,41 @@ for (const planned of [false, true]) {
       const absent = await find(prefix + query, [wrong], planned, query);
       expect(absent.titles).toEqual([]);
     }
+  });
+}
+
+for (const planned of [false, true]) {
+  test.each([
+    ["Motörhead T-shirt phone case", "Stockings for dolls"],
+    ["Motörhead T-shirt design SVG", "Stockings knitting pattern"],
+    ["Motörhead T-shirt quilt", "Fishnet stockings for a doll"],
+    ["Motörhead T-Shirt Tour Poster, 18 x 24", "Stockings crochet pattern"],
+    ["Motörhead T-shirt iPhone case", "Stockings PDF pattern"],
+  ])("reject non-wearable listings %s and %s, plan " + planned, async (first, second) => {
+    const right = "Motörhead Tour Poster Graphic T-Shirt";
+    const mixed = await find(message, [first, second, right, tights], planned);
+    expect(mixed.titles).toEqual([right, tights]);
+    const absent = await find(message, [first, second], planned);
+    expect(absent.titles).toEqual([]);
+  });
+
+  test.each([
+    ["Green Day", "Day trip T-shirt"],
+    ["Black Sabbath", "Sabbath tour tee"],
+    ["Deep Purple", "Deep sea tee"],
+  ])("preserve the artist %s even on a black shirt, plan " + planned, async (artist, wrong) => {
+    const right = artist + " band tee";
+    const result = await find("I want " + artist + " shirts and stockings", [wrong, right, tights], planned, "", "Black");
+    expect(result.titles).toEqual([right, tights]);
+    expect(result.items[0].listedColor).toBe("Black");
+  });
+
+  test("an explicit garment color still constrains the selected variant, plan " + planned, async () => {
+    const shop = (name: string, color: string) =>
+      find("Find " + name + " shirts", ["Green Day tee"], planned, name + " shirts", color);
+    expect((await shop("green", "Green")).titles).toEqual(["Green Day tee"]);
+    expect((await shop("green", "Black")).titles).toEqual([]);
+    expect((await shop("red Green Day", "Black")).titles).toEqual([]);
+    expect((await shop("red Green Day", "Red")).titles).toEqual(["Green Day tee"]);
   });
 }
