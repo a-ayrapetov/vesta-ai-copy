@@ -1,5 +1,9 @@
 # What changed in Vesta, and why
 
+## 2026-12-28 | Check what the store is selling before offering a shirt or hosiery
+
+A search for a named shirt can return another artist, a plain tee or a poster. Hosiery searches sometimes include socks and sewing patterns. Vesta checks the product title for the requested garment and the distinctive words in the shirt request before ranking or choosing pieces. It treats accented and unaccented spellings alike and keeps the matching piece if only one is available. Tests include mixed stock in both orders and a simulated reviewer giving every item a high score. This checks listing relevance. Artwork, actual stock and the finished fitting still require separate verification.
+
 ## 2026-12-28 | Show the selected color beside the catalog name
 
 A store can name a product “Blue jeans” and sell red jeans under that name. Vesta keeps the catalog title and displays the selected offer’s color separately in Shop, results, detail, Saved and fitting. Choosing a different size updates the color with the seller, price, photo and link. An older item without a color stays unlabelled. Backups preserve the selected option and a different color cannot silently replace a saved choice. Color options require a photo attached to the variant. Fitting uses a fixed color vocabulary and takes the exact shade from that reference. Local tests cover both price orders, conflicting names, unknown colors and synthetic fitting requests. Actual retailer stock and visual fidelity need separate checks.

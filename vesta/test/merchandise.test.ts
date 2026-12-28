@@ -1,0 +1,85 @@
+import { afterEach, expect, test, vi } from "vitest";
+import { answer } from "../worker/stylist";
+import { clearShopCache } from "../worker/shop";
+import type { Env } from "../worker/env";
+
+const scenario = vi.hoisted(() => ({ planned: false }));
+vi.mock("../worker/ai", () => ({
+  ask: async (_: unknown, call: { maxTokens: number; parse: (plan: object) => unknown }) =>
+    scenario.planned && call.maxTokens === 1200 ? call.parse({
+      audience: "any", photo_shows: "shopper", photo_note: "Black leather trench coat", asks_for: "outfit",
+      searches: [{ label: "Coats", query: "leather trench coat" }],
+    }) : null,
+}));
+// Every product passes the visual score. The catalog must still identify the object for sale.
+vi.mock("../worker/eyes", () => ({
+  MAX_PHOTOS: 8,
+  mayRead: async () => ({ allowed: true, person: true, face: true, legs: true }),
+  look: async (_: unknown, products: unknown[]) => ({
+    products: products.map(() => ({ match: 0.99, hate: false, worn: false })),
+  }),
+}));
+afterEach(() => {
+  vi.unstubAllGlobals();
+  clearShopCache();
+});
+
+const tee = "Motörhead England Tee";
+const tights = "Black Celestial Fishnet Tights";
+const message = "I want motorhead shirts and stockings.";
+const decoys = [
+  "White cotton shirt", "Motorheadz England T-shirt", "Metallica tour T-shirt", "Motörhead T-shirt poster",
+  "Motörhead sweatshirt", "Motörhead hoodie", "Black leather trench coat", "Black ankle socks",
+  "Fishnet tights print T-shirt", "Stockings sewing pattern PDF", "Stockings garter belt",
+];
+async function find(text: string, titles: string[], plan: boolean) {
+  scenario.planned = plan;
+  const queries: string[] = [];
+  vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
+    const { query, like } = JSON.parse(String(init.body)).params.arguments.catalog;
+    expect(like).toBeUndefined();
+    queries.push(query);
+    const products = titles.map((title, i) => ({
+      id: String(i + 1), title, variants: [{
+        availability: { available: true }, url: "https://fixture.invalid/product/" + i,
+        price: { amount: title === tee ? 3000 : title === tights ? 1399 : 899, currency: "USD" },
+        options: [{ name: "Size", label: title === tee ? "2XL" : "One size" }],
+        media: [{ url: "https://fixture.invalid/image/" + i }],
+      }],
+    }));
+    return Response.json({ result: { structuredContent: { products } } });
+  });
+  const result = await answer({} as Env, { message: text, audience: "any", closet: [], past: [], used: new Set(),
+    photo: { contentType: "image/jpeg", base64: "" }, photoIntent: "me" });
+  expect(result.by).toBe(plan ? "ai" : "rules");
+  const items = result.rails.flatMap(r => r.items);
+  return { items, titles: items.map(i => i.name), queries, reply: result.reply };
+}
+
+for (const planned of [true, false]) {
+  for (const reverse of [true, false]) {
+    test.each([[true, true], [true, false], [false, true], [false, false]])(
+      "verify actual merchandise, tee %s, tights %s, planner " + planned + ", reversed " + reverse, async (top, legs) => {
+        const wanted = [...(top ? [tee] : []), ...(legs ? [tights] : [])];
+        const stock = [...decoys, ...wanted];
+        const result = await find(message, reverse ? stock.reverse() : stock, planned);
+        expect(result.queries).toEqual(["motorhead shirts", "stockings"]);
+        expect(result.titles).toEqual(wanted);
+        if (top && legs) {
+          expect(result.items.map(i => i.priceCents)).toEqual([3000, 1399]);
+          expect(result.items.map(i => i.sizes)).toEqual([["2XL"], ["One size"]]);
+        } else if (top) expect(result.reply).toMatch(/couldn’t find.*stockings/i);
+        else if (legs) expect(result.reply).toMatch(/couldn’t find.*motorhead shirts/i);
+      });
+  }
+  test.each([
+    ["Stockings and Motörhead shirts", ["MOTORHEAD T-Shirt", "Black pantyhose"], ["Metallica tee", "Socks"], ["Black pantyhose", "MOTORHEAD T-Shirt"]],
+    ["Iron Maiden tees and stockings", ["Iron Maiden tour t-shirt", tights], ["Iron Man shirt", "Maiden Iron shirt"], ["Iron Maiden tour t-shirt", tights]],
+    ["AC/DC shirts and stockings", ["AC/DC Tour Tee", tights], ["DC Comics shirt", "AC tee"], ["AC/DC Tour Tee", tights]],
+    ["Show me shirts and tights", ["Cotton shirt", "Black hosiery"], ["Ankle socks", "Hoodie"], ["Cotton shirt", "Black hosiery"]],
+    ["T-shirts by Motörhead", [tee], ["Plain T-shirt", "Metallica tour tee", "Motörhead poster"], [tee]],
+  ] as const)("check the complete request %s, planner " + planned, async (text, right, wrong, expected) => {
+    const result = await find(text, [...wrong, ...right], planned);
+    expect(result.titles).toEqual(expected);
+  });
+}

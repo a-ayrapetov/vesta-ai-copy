@@ -83,6 +83,28 @@ const categories = [
   { pattern: jeans, label: "Jeans" }, { pattern: clothing, label: "Clothing" },
 ];
 
+// Search results are suggestions. An accessory, a printable pattern or a
+// poster can repeat the whole search phrase without being the item for sale.
+const otherProduct = /\b(?:posters?|prints? on paper|stickers?|decals?|patch(?:es)?|keychains?|mugs?|caps?|hats?|totes?|bags?|pillows?|pdfs?|downloads?|sewing patterns?|patterns? for|templates?|transfers?|mockups?|hangers?)\b/i;
+const shirtDescriptors = /^(?:short|long|sleeved?|sleeveless|fitted|regular|relaxed|oversized?|vintage|classic|basic|plain|casual|formal|graphic|printed|print|soft|cotton|linen|silk|leather|unisex|petite|tall|plus|[2-6]?x{0,3}[sml])$/i;
+function shirtPhrase(words: string[]) {
+  // Match the distinctive words in order, independent of size and color.
+  // "Motorheadz" must not match a request for "Motörhead".
+  const tokens = words.filter(w => !shirtDescriptors.test(w) && !extractColorTerms(w).length);
+  return tokens.join(" ").replace(/[^a-z0-9]+/g, " ").trim();
+}
+
+function sellsPiece(kind: RegExp, title: string, phrase: string) {
+  if (otherProduct.test(title)) return false;
+  if (kind === hosiery) {
+    return hosiery.test(title) && !shirt.test(title) &&
+      !/\b(?:garter belts?|suspender belts?|socks?|mittens?|christmas|ornaments?)\b/i.test(title);
+  }
+  if (!shirt.test(title) || /\b(?:shirt[ -]dress(?:es)?|sweatshirts?|hoodies?)\b/i.test(title)) return false;
+  const tokens = fold(title).replace(/[^a-z0-9]+/g, " ");
+  return !phrase || (" " + tokens + " ").includes(" " + phrase + " ");
+}
+
 // A store can suggest a cover-up, a separate or a dress shirt for a whole garment.
 // Exclude contradictory titles before ranking, including when vision is offline.
 function matchesPiece(pattern: RegExp, query: string, title: string) {
@@ -176,7 +198,9 @@ export function requestedSeparates(message: string) {
   const hasContext = requestText !== original;
   const limitedBoots = /^boots?\s+(?:under|up to|at most|below)\b/i.test(message);
   if (!limitedBoots && !hasContext && !categories.some(c => c.pattern.test(message))) return [];
+  // Move a trailing artist to the same slot as an artist before the noun.
   const direct = requestText.replace(/\s*,?\s+please$/i, "")
+    .replace(/\b((?:t[ -]?)?shirts?|tees?)\s+by\s+([^,!?]+?)(?=\s+(?:and|under|up to|size)\b|[,!?]|$)/i, "$2 $1")
     .replace(/^i(?: am|['’]m) (?:a |an )?(?:man|woman) shopping for myself[.?!]\s+/i, "")
     .replace(/[.?!]\s+(?=(?:no|without|skip|avoid)\s+)/gi, ", ")
     .replace(/,\s*separate (?:listings|offers|items)(?=,|$)/i, "");
@@ -267,9 +291,10 @@ export function requestedSeparates(message: string) {
     const noun = pattern === clothing ? (audience === "feminine" ? "women's clothing" : "men's clothing") : match[0].toLowerCase();
     const query = [...words, noun].join(" ").slice(0, 90);
     const category = swimTop.test(part) ? "Swim tops" : swimBottom.test(part) ? "Swim bottoms" : label;
+    const phrase = pattern === shirt ? shirtPhrase(words) : "";
     const accepts = (title: string, listedColor?: string) => {
       if (forbidden.some(p => p.test(title))) return false;
-      if (only && (pattern === shirt || pattern === hosiery) && !pattern.test(title)) return false;
+      if ((pattern === shirt || pattern === hosiery) && !sellsPiece(pattern, title, phrase)) return false;
       if (only && /\bt[ -]?shirts?\b/i.test(query) && !/\b(?:t[ -]?shirts?|tees?)\b/i.test(title)) return false;
       if ((only || parts.length > 1) && (pattern === dress || extras.some(c => c.pattern === pattern)) && !pattern.test(title)) return false;
       if (!matchesPiece(pattern, query, title)) return false;

@@ -237,7 +237,8 @@ const allItems = (data: any) => data.rails.flatMap((r: any) => r.items);
 
 // A picture is context. An explicit shopping request can differ from the coat in it.
 const separatesStore = ({ query }: { query: string }) => {
-  const type = /stockings?|hosiery|tights/i.test(query) ? "Black stockings" : /mot[oö]rhead/i.test(query) ? "Motörhead England Tee" : /shirts?/i.test(query) ? "White cotton shirt" : "Trench coat";
+  const type = /stockings?|hosiery|tights/i.test(query) ? "Black stockings" : /mot[oö]rhead/i.test(query) ? "Motörhead England Tee" : /shirts?/i.test(query) ? "White cotton shirt"
+    : /boots?/i.test(query) ? "Brown leather boots" : /jacket/i.test(query) ? "Black leather jacket" : "Trench coat";
   const sample = RECORDED.jackets.result.structuredContent.products[0];
   return { result: { structuredContent: { products: [{ ...sample, id: sample.id + type.length, title: type,
     variants: sample.variants.map((v: any) => ({ ...v, title: type, price: { amount: 3400, currency: "USD" } })) }] } } };
@@ -278,11 +279,31 @@ test("a brand qualifier survives generic backup searches and identical row label
   } }) });
   const { data } = await (await browser()).say("I'd like Motörhead shirts and stockings", { photo: PHOTO, photoIntent: "me" });
   expect(storeCalls.some(c => /rock T-shirt|jacket/.test(c.query))).toBe(false);
-  expect(data.rails.map((r: any) => r.items[0].name)).toEqual(["Motörhead England Tee", "Black stockings"]);
+  expect(allItems(data).map((item: any) => item.name)).toEqual(["Motörhead England Tee", "Black stockings"]);
 });
-test.each(["I want a shirt, stockings and a leather jacket", "What goes with my shirt?", "I want boots, not a shirt",
+test.each([
+  ["I want a shirt, stockings and a leather jacket", ["white shirt", "stockings", "leather jacket"],
+    ["White cotton shirt", "Black stockings", "Black leather jacket"]],
+  ["Find a shirt. Also boots.", ["white shirt", "leather boots"], ["White cotton shirt", "Brown leather boots"]],
+] as const)("keep deliberate additional items in %s", async (message, queries, expected) => {
+  const { browser } = await server({ store: separatesStore, ai: good({ plan: {
+    photo_shows: "shopper", asks_for: "a few garments",
+    searches: queries.map(query => ({ label: query, query, looks: query })),
+  } }) });
+  const { data } = await (await browser()).say(message, { photo: PHOTO, photoIntent: "me" });
+  expect(allItems(data).map((item: any) => item.name)).toEqual(expected);
+});
+test("a trailing artist name overrides an unrelated boots suggestion", async () => {
+  const { browser, storeCalls } = await server({ store: separatesStore, ai: good({ plan: {
+    photo_shows: "shopper", searches: [{ label: "Boots", query: "leather boots", looks: "boots" }],
+  } }) });
+  const { data } = await (await browser()).say("T-shirts by Motörhead", { photo: PHOTO, photoIntent: "me" });
+  expect(storeCalls.map(c => c.query)).toEqual([expect.stringMatching(/mot[oö]rhead.*shirt/i)]);
+  expect(allItems(data).map((item: any) => item.name)).toEqual(["Motörhead England Tee"]);
+});
+test.each(["What goes with my shirt?", "I want boots, not a shirt",
   "What should I wear with a black shirt?", "Boots that match my shirt", "Boots to go with my stockings",
-  "What looks good with a shirt?", "T-shirts by Motörhead", "Find a shirt. Also boots."])(
+  "What looks good with a shirt?"])(
   "a different shopping request keeps its own plan: %s", async message => {
     const { browser, storeCalls } = await server({ store: separatesStore, ai: good({ plan: {
       photo_shows:"shopper", searches: [{label:"Boots",query:"leather boots",looks:"boots"}],
@@ -302,7 +323,7 @@ test.each([true, false])("a named band shirt and stockings keep the print and ex
   } }) : undefined });
   const { data } = await (await browser()).say(bandLook, { photo: PHOTO, photoIntent: "me" });
   expect(storeCalls.map(c => c.query)).toEqual([expect.stringMatching(/mot[oö]rhead.*(tee|shirt)/i), expect.stringMatching(/stockings/i)]);
-  expect(data.rails.map((r: any) => r.items[0].name)).toEqual(["Motörhead England Tee", "Black stockings"]);
+  expect(allItems(data).map((item: any) => item.name)).toEqual(["Motörhead England Tee", "Black stockings"]);
   if (planned) expect(data.you).toBe(true);
 });
 test.each(["me", "look"])("explicit photo shopping overrides copying the coat (%s)", async photoIntent => {
