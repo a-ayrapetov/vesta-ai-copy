@@ -89,25 +89,14 @@ const otherProduct = /\b(?:posters?|prints? on paper|stickers?|decals?|patch(?:e
 const craftProduct = /\b(?:pdfs?|downloads?|svg|png|dxf|clipart|stencils?|printables?|diy|kits?|(?:knitting|crochet|sewing) patterns?|patterns? for|templates?|transfers?|mockups?)\b/i;
 const nonHuman = /\b(?:dolls?|dollhouse|miniatures?|pets?|for (?:a |your )?(?:dogs?|cats?))\b/i;
 const shirtDescriptors = /^(?:short|long|sleeved?|sleeveless|fitted|regular|relaxed|oversized?|vintage|classic|basic|plain|casual|formal|graphic|printed|print|soft|cotton|linen|silk|leather|unisex|petite|tall|plus|[2-6]?x{0,3}[sml])$/i;
-// A multiword name can contain a color and even a word normally omitted
-// from searches (for example, "Day"). Keep the complete named phrase and
-// read a separate color from outside it. A lone shade stays a color.
+// A shade next to a name normally describes the offer. Only protect the
+// shade as part of a name when we recognize the phrase or the shopper
+// quotes it. Neither capitalization nor word count distinguishes the two.
+const colorInName = /\b(?:black\s+(?:sabbath|flag|keys|label\s+society|veil\s+brides)|green\s+day|deep\s+purple|pink\s+floyd|blue\s+[o\u00f6]yster\s+cult|red\s+hot\s+chili\s+peppers|white\s+zombie)\b/i;
 function namedDesign(prefix: string) {
   const quoted = /["“]([^"”]+)["”]/.exec(prefix);
   if (quoted && /[a-z0-9]/.test(fold(quoted[1]))) return quoted[1];
-  // Read the words before throwing away common terms. Casing is not
-  // evidence of identity. Ignore separate size, cut, fabric and audience words.
-  const ordinary = /^(?:dark|light|bright|pale|solid|forest|sky|men'?s|women'?s|the|a|an|in|for|and|or|me|my|please|size|colour|color|band)$/i;
-  const groups = prefix.match(/[\p{L}\d'-]+/gu) ?? [];
-  const terms = groups.filter(w => !shirtDescriptors.test(w) && !ordinary.test(w));
-  const hue = (word: string) => extractColorTerms(word).length > 0;
-  // A separate color before a design still constrains the selected offer.
-  if (terms.length >= 3 && hue(terms[0]) && terms.slice(1).some(hue)) terms.shift();
-  if (terms.length > 1 && terms.some(hue) && terms.some(w => !hue(w))) {
-    const phrase = terms.join(" ");
-    if (prefix.includes(phrase)) return phrase;
-  }
-  return "";
+  return colorInName.exec(prefix)?.[0] ?? "";
 }
 
 function shirtPhrase(words: string[]) {
@@ -331,7 +320,11 @@ export function requestedSeparates(message: string) {
       if ((only || parts.length > 1) && (pattern === dress || extras.some(c => c.pattern === pattern)) && !pattern.test(title)) return false;
       if (!matchesPiece(pattern, query, title)) return false;
       if (!colors.length && !excluded.length) return true;
-      const listed = extractColorTerms((listedColor ?? title).replace(/\bgrey\b/gi, "gray"));
+      // The artist alone cannot attest to a shirt's color when the store
+      // supplies no option. Keep independent color evidence in the title.
+      const fallback = design ? (" " + fold(title).replace(/[^a-z0-9]+/g, " ") + " ").replace(" " + phrase + " ", " ")
+        : pattern === shirt ? title.replace(colorInName, " ") : title;
+      const listed = extractColorTerms((listedColor ?? fallback).replace(/\bgrey\b/gi, "gray"));
       if (excluded.some(c => listed.includes(c))) return false;
       return soft || !colors.length || colors.some(c => listed.includes(c));
     };

@@ -1,5 +1,9 @@
 # What changed in Vesta, and why
 
+## 2026-12-28 | Check the shirt color on the selected offer
+
+A request for a black band shirt can match a tee whose seller lists Black separately from its name. Vesta keeps familiar color-bearing artist names and quoted designs together. It checks the requested color independently and ignores the artist as evidence of the shirt color when the option is missing. Tests cover alternate sellers, unavailable colors and the same searches paired with stockings.
+
 ## 2026-12-28 | Match a shirt design without relying on capitalization
 
 Shoppers often type an artist’s name in lowercase. Vesta preserves the full phrase before dropping common words or interpreting a color. It still checks a single color request and a separate color in front of the name against the selected variant. The tests use four multiword artist names and deliberately misleading alternatives across both search paths, with and without stockings.

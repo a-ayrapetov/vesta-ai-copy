@@ -35,7 +35,17 @@ const decoys = [
   "Motörhead sweatshirt", "Motörhead hoodie", "Black leather trench coat", "Black ankle socks",
   "Fishnet tights print T-shirt", "Stockings sewing pattern PDF", "Stockings garter belt",
 ];
-async function find(text: string, titles: string[], plan: boolean, query = "", colors: string | string[] = "") {
+function shirtOffer(id: number, color: string, amount: number) {
+  return {
+    id: "gid://shopify/ProductVariant/" + id,
+    availability: { available: true }, url: "https://fixture.invalid/shirt?variant=" + id,
+    price: { amount, currency: "USD" },
+    options: [{ name: "Size", label: "M" }, ...(color ? [{ name: "Color", label: color }] : [])],
+    media: [{ url: "https://fixture.invalid/offer/" + id }],
+  };
+}
+type Listing = string | { title: string; variants: ReturnType<typeof shirtOffer>[] };
+async function find(text: string, titles: Listing[], plan: boolean, query = "", colors: string | string[] = "") {
   clearShopCache();
   scenario.query = query;
   scenario.planned = plan;
@@ -45,6 +55,7 @@ async function find(text: string, titles: string[], plan: boolean, query = "", c
     expect(like).toBeUndefined();
     queries.push(query);
     const products = titles.map((title, i) => {
+      if (typeof title !== "string") return { id: String(i + 1), ...title };
       const color = typeof colors === "string" ? colors : colors[i];
       return {
         id: String(i + 1), title, variants: [{
@@ -131,6 +142,36 @@ for (const planned of [false, true]) {
       find("I want " + request + (pair ? " and stockings" : ""), [wrong, right, tights], planned,
         pair ? "" : request, [other, color, "Black"]);
     const wanted = (title: string) => pair ? [title, tights] : [title];
+
+    test.each([
+      ["black motorhead", tee, "Black", "Red"],
+      ["red motorhead", tee, "Red", "Black"],
+      ["black iron maiden", "Iron Maiden Tour Tee", "Black", "White"],
+      ["black metallica", "Metallica Tour Tee", "Black", "White"],
+      ["red black sabbath", "Black Sabbath Tour Tee", "Red", "Black"],
+      ["black black sabbath", "Black Sabbath Tour Tee", "Black", "Red"],
+      ["white blue oyster cult", "Blue Oyster Cult Tee", "White", "Blue"],
+      ['white "Green Comet"', "Green Comet Tour Tee", "White", "Green"],
+      ['green "Green Comet"', "Green Comet Tour Tee", "Green", "White"],
+    ])("bind the selected offer to %s shirts" + context, async (phrase, title, color, other) => {
+      const request = phrase + " shirts";
+      const search = (variants: ReturnType<typeof shirtOffer>[]) =>
+        find("I want " + request + (pair ? " and stockings" : ""), [{ title, variants }, tights], planned, pair ? "" : request);
+      const correct = shirtOffer(101, color, 4200);
+      const cheaper = shirtOffer(102, other, 1800);
+      for (const variants of [[cheaper, correct], [correct, cheaper]]) {
+        const result = await search(variants);
+        expect(result.titles).toEqual(wanted(title));
+        expect(result.items[0]).toMatchObject({
+          listedColor: color, variantId: correct.id, priceCents: 4200,
+          url: correct.url, image: correct.media[0].url, images: [correct.media[0].url],
+        });
+      }
+      for (const unavailable of [cheaper, shirtOffer(103, "", 2000), shirtOffer(104, "Mystery", 2100)]) {
+        const result = await search([unavailable]);
+        expect(result.titles, unavailable.id).toEqual(pair ? [tights] : []);
+      }
+    });
 
     test.each([
       ["Green Day", "Black", "Day trip T-shirt", "Green"],
