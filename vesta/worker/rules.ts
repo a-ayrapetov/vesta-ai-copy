@@ -132,7 +132,9 @@ export function requestedSeparates(message: string) {
     else if (!forbidden.includes(heels) && !forbidden.includes(shoes)) message = anchor + " and heels";
     else message = anchor;
   }
-  const allowed = only || /\band\b|&/i.test(message) ? [...categories, ...extras] : categories;
+  // A styling question can name shoes as a reference, or attach an item
+  // budget to a different garment. Keep ordinary conjunctions on the planner.
+  const allowed = only ? [...categories, ...extras] : categories;
   const excluded: string[] = [];
   message = message.replace(/(?:,\s*|\s+)(?:no|not|except|avoid|without)\s+([a-z]+)(?=[.?!]?$)/i, (phrase, word: string) => {
     if (!extractColorTerms(word).length) return phrase;
