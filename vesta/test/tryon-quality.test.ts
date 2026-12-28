@@ -108,15 +108,84 @@ test("reversing the references keeps the evidence attached to the correct item",
   expect(checks[0].questions.print4.instructions).toContain("image 4");
 });
 
-test("hosiery is a layer and never passes as opaque bottoms for coverage", async () => {
-  const { answer, checks, aiCalls } = await preview(separates, [{}], { input: { undressed: 0.96, shoes3: 0.97 }, allowBasics: true });
+test("approving basics cannot authorize invented bottoms that hide the selected hosiery", async () => {
+  const { answer, drawn } = await preview(separates, [{}], {
+    input: { undressed: 0.96, opaqueBase: 0.02, visibleLegs: 0.99 }, allowBasics: true,
+  });
+  expect(answer.status).toBe(422);
+  expect(drawn).toBe(0);
+});
+
+test.each([0.02, 0.96])("patterned hosiery can layer over verified original opaque clothing, swim score %s", async swim => {
+  const { answer, checks, aiCalls } = await preview(separates, [{ baseKept: 0.9 }], {
+    input: { undressed: swim, swim, opaqueBase: 0.9, visibleLegs: 0.9, shoes3: 0.97, role3: 0.9 },
+  });
   expect(answer.status).toBe(200);
-  expect(answer.headers.get("x-vesta-note")).toMatch(/jeans/);
+  expect(answer.headers.get("x-vesta-note")).toBeNull();
+  const inspections = aiCalls.filter(c => isEyes(c) && !c.input.questions.same);
+  expect(inspections).toHaveLength(2);
+  const wearer = inspections.find(c => c.input.questions.visibleLegs)!.input.questions;
+  const catalog = inspections.find(c => c.input.questions.covered3)!.input.questions;
+  expect(wearer.opaqueBase.instructions).toMatch(/opaque/i);
+  expect(catalog.role3.instructions).toContain("image 2");
+  expect(catalog.role2).toBeUndefined();
+  expect(checks).toHaveLength(1);
+  expect(checks[0].questions.baseKept.instructions).toMatch(/original|image 1/i);
   expect(checks[0].questions.match4.instructions).toContain("hosiery");
   const { body, contentType } = aiCalls.find(isTryOn)!.input.multipart;
   const form = await new Response(body, { headers: { "content-type": contentType } }).formData();
-  expect(form.get("prompt")).toContain("plain straight blue jeans");
+  expect(String(form.get("prompt"))).not.toMatch(/plain straight blue jeans|(?:add|include|put on|request) (?:plain |a pair of )?(?:shorts|jeans)/i);
 });
+
+test.each([
+  { role3: 0.89 }, { role3: undefined }, { opaqueBase: 0.89 }, { opaqueBase: undefined },
+  { visibleLegs: 0.89 }, { covered3: 0.89 }, { bare3: 0.5 }, { adult: 0.89 }, { bareInput: 0.5 },
+])("opaque swimwear cannot override independent legwear evidence %j", async fault => {
+  const { answer, drawn } = await preview(separates, [{}], {
+    input: { undressed: 0.96, swim: 0.97, visibleLegs: 0.99, opaqueBase: 0.98, role3: 0.99, ...fault },
+    allowBasics: true,
+  });
+  expect(answer.status).toBe(Object.values(fault).includes(undefined) ? 503 : 422);
+  expect(drawn).toBe(0);
+});
+
+test("reversing hosiery and shirt keeps the catalog refusal on piece one", async () => {
+  const { answer, drawn } = await preview([...separates].reverse(), [{}], { input: { role2: 0.89 } });
+  expect(answer.status).toBe(422);
+  expect(answer.headers.get("x-vesta-review")).toBe("selection");
+  expect(answer.data.unavailable).toEqual([1]);
+  expect(drawn).toBe(0);
+});
+
+test.each([0.89, undefined])("a pattern match cannot excuse a lost or unverifiable original hem: %s", async baseKept => {
+  const { answer, checks } = await preview(["Black patterned tights"], [{ baseKept }]);
+  expect(answer.status).toBe(503);
+  expect(checks[0].questions.baseKept).toBeDefined();
+});
+
+test("both reviews must check the existing lower garment when the first edit changed its hem", async () => {
+  const { answer, checks, drawn } = await preview(separates, [{ baseKept: 0.89 }, { baseKept: 0.9 }]);
+  expect(answer.status).toBe(200);
+  expect(drawn).toBe(2);
+  expect(checks).toHaveLength(2);
+  for (const check of checks) {
+    expect(check.questions.baseKept).toBeDefined();
+    expect(check.questions.legs4).toBeDefined();
+    expect(check.questions.rest).toBeDefined();
+  }
+});
+
+test("an explicitly selected skirt supplies its own opaque base, never an assumed original hem", async () => {
+  const { answer, drawn, checks, aiCalls } = await preview(["Black patterned tights", "Opaque blue skirt"], [{}], {
+    input: { opaqueBase: undefined, role2: 0.9 },
+  });
+  expect(answer.status).toBe(200);
+  expect(drawn).toBe(1);
+  expect(aiCalls.find(c => isEyes(c) && c.input.questions.visibleLegs)!.input.questions.opaqueBase).toBeUndefined();
+  expect(checks[0].questions.baseKept).toBeUndefined();
+  expect(checks[0].questions.legs3).toBeDefined();
+});
+
 test.each([{ bare3: 0.99 }, { visibleLegs: 0.1 }])("hosiery omission requires a new choice before drawing %j", async input => {
   const { answer, drawn } = await preview(separates, [{}], { input });
   expect(answer.status).toBe(422);
@@ -210,6 +279,19 @@ test.each([{}, { shoes2: 0.95 }, { hat2: 0.94 }])("Oxford shirt checks survive c
   expect(checks[0].questions.preserved).toBeDefined();
 });
 
+test.each([
+  "Oxford University graphic tee", "Oxford cloth button-up", "Oxford sweatshirt", "Oxford overshirt",
+  "White Oxford shirt shown with loafers", "Oxford shirt styled with black boots",
+])("the sold shirt still needs front and print evidence: %s", async name => {
+  const hidden = await preview([name], [{}], { input: { visibleFront: 0.02 } });
+  expect(hidden.answer.status).toBe(422);
+  expect(hidden.drawn).toBe(0);
+  const wrong = await preview([name], [{ print3: 0.1 }]);
+  expect(wrong.answer.status).toBe(503);
+  expect(wrong.checks[0].questions.print3).toBeDefined();
+  expect(wrong.checks[0].questions.preserved).toBeDefined();
+});
+
 test("Oxford shirt and Oxford shoes are reviewed in separate slots, with feet required only for shoes", async () => {
   const pair = ["Oxford shirt", "Leather Oxfords"];
   const { answer, checks } = await preview(pair, [{}]);
@@ -237,7 +319,7 @@ test.each([
   ...bottoms.map(name => [name, "bottom"]),
   ["Crewneck sweatshirt", "top"], ["Short-sleeve shirt", "top"], ["Dress shirt", "top"],
   ["T-shirt dress", "dress"], ["Leather high-tops", "shoes"],
-  ["Oxford shirt dress", "dress"], ["Blue Oxford shirt", "top"], ["Oxford dress shirt", "top"], ["Cotton Oxford button-down", "top"],
+  ["Oxford Shirt-Dress", "dress"], ["Oxford shirt dress", "dress"], ["Blue Oxford shirt", "top"], ["Oxford dress shirt", "top"], ["Cotton Oxford button-down", "top"],
   ["Leather Oxfords", "shoes"], ["Oxford shoes", "shoes"], ["Black leather Oxford", "shoes"],
 ])("both fitting attempts place %s as %s and verify it against the source", async (name, kind) => {
   const { answer, checks, aiCalls } = await preview([name], [{ match3: 0.02 }, { match3: 0.97 }]);
@@ -353,6 +435,17 @@ test("complete preview needs no partial warning", async () => {
 });
 
 const halves = ["Blue bikini top", "Red bikini bottoms"];
+test.each([
+  { names: ["Bikini set"], input: { role2: 0.89 }, status: 422 },
+  { names: ["One-piece swimsuit"], input: { role2: undefined }, status: 503 },
+  { names: halves, input: { role3: 0.89 }, status: 422 },
+  { names: [...halves].reverse(), input: { role2: 0.89 }, status: 422 },
+])("an opaque model outfit cannot establish missing or incorrect swim references $names", async ({ names, input, status }) => {
+  const { answer, drawn } = await preview(names, [{}], { input: { covered2: 0.99, covered3: 0.99, ...input } });
+  expect(answer.status).toBe(status);
+  expect(drawn).toBe(0);
+});
+
 test.each([halves, [...halves].reverse(), ["Bikini set", "Sandals"], [...halves, "Sandals"]].map(names => ({names})))(
   "complete swim replacement respects all selected references $names", async ({names}) => {
     const { answer, checks, aiCalls } = await preview(names, [{}], { input: { visibleFront: 0.05 } });
@@ -361,6 +454,18 @@ test.each([halves, [...halves].reverse(), ["Bikini set", "Sandals"], [...halves,
     const form = await new Response(body, { headers: { "content-type": contentType } }).formData();
     expect(form.get("prompt")).toContain("Replace the entire outfit");
     expect(form.get("prompt")).not.toMatch(/shirt print|keep the original coat/i);
+    const catalog = aiCalls.find(call => isEyes(call) && call.input.questions.covered2)!.input.questions;
+    const wearer = aiCalls.find(call => isEyes(call) && call.input.questions.visibleLegs)!.input.questions;
+    expect(wearer.opaqueBase).toBeUndefined();
+    expect(checks[0].questions.baseKept).toBeUndefined();
+    for (const [index, name] of names.entries()) {
+      const question = catalog["role" + (index + 2)];
+      if (name === "Sandals") expect(question).toBeUndefined();
+      else {
+        expect(question.instructions).toContain("image " + (index + 1));
+        expect(question.instructions).toMatch(name === halves[0] ? /top/i : name === halves[1] ? /bottom/i : /both|complete/i);
+      }
+    }
     const q = checks[0].questions;
     expect(q.print3 ?? q.print4).toBeUndefined();
     expect(q.upperMatch.instructions).toContain("image " + (3 + Math.max(0, names.indexOf(halves[0]))));

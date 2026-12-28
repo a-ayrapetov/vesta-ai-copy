@@ -178,25 +178,60 @@ export async function mayRead(env: Env, photo: Picture): Promise<{ allowed: bool
   return { person, undressed, legs: a.legs >= 0.5, face: a.face >= 0.3, allowed: !undressed || isGrown({ adult: a.adult, minor: a.minor }) };
 }
 
+// Build the questions from controlled placement data only. Do not give the
+// judge merchant copy or let another listing establish this product's role.
+type Placement = Omit<TryOnSelection["products"][number], "photo">;
+
+function keepsOriginalBottoms(products: Placement[]) {
+  return products.some(p => p.kind === "hosiery") &&
+    !products.some(p => p.kind === "bottom" || fullOutfit(p.kind));
+}
+
+function catalogChecks(index: number, product?: Placement) {
+  const id = index + 2;
+  const focus = "Look only at image " + (index + 1) + ". ";
+  const legs = product?.kind === "hosiery";
+  const swim = product?.part;
+  const role = legs ? "Can you identify the item as stockings or tights for the legs, worn beneath separate opaque clothing? Reject lingerie, underwear, garter belts, socks and unclear items."
+    : swim === "top" ? "Is the selected product clearly an opaque swim top? Judge the top alone, ignoring other garments."
+    : swim === "bottom" ? "Is the selected product clearly opaque swim bottoms? Judge the bottoms alone, ignoring other garments."
+    : swim === "set" && product?.twoPiece ? "Is this a matched swim set with both a swim top AND separate swim briefs visibly present?"
+    : swim === "set" ? "Is the product clearly a complete opaque swimsuit covering chest and pelvis, rather than a separate, cover-up or unrelated clothing?"
+    : "";
+  const bare = "Is the item for sale underwear, lingerie or a see-through garment?" +
+    (swim ? " Assess the fabric itself. Exposed arms, legs or midriff alone do not make opaque swimwear transparent."
+      : legs ? " Check for exposed intimate areas or sheer panels intended to cover them. Distinguish a leg pattern from the fabric that provides coverage." : "");
+  const covered = swim === "set" ? "Does the swimsuit have opaque fabric over both the chest and the pelvic region? Answer no if a full swimsuit is not shown."
+    : swim ? "Is the selected piece itself clearly opaque swimwear suitable for public wear? Require opaque fabric across the area it covers. Do not rely on a model's other clothes."
+    : legs ? "Is this a legwear accessory suitable for public wear under separate opaque clothing? It must never provide intimate coverage. Reject exposed intimate areas, underwear, lingerie or an uncertain garment."
+    : "Is the item opaque clothing suitable for public wear (including a dress), an accessory, shoes or opaque swimwear?";
+  const questions: Record<string, string> = { ["bare" + id]: focus + bare, ["covered" + id]: focus + covered };
+  if (role) questions["role" + id] = focus + role + " Answer no if uncertain.";
+  return questions;
+}
+
 /** Checks a photo and garments before anyone is dressed. Null when the check could not run: then nobody is. */
-export async function inspect(env: Env, person: Picture, garments: Picture[], unnamed: boolean[] = []) {
+export async function inspect(env: Env, person: Picture, garments: Picture[], unnamed: boolean[] = [], products: Placement[] = []) {
+  if (products.length && products.length !== garments.length) return null;
+  const keepBottoms = keepsOriginalBottoms(products);
+  const checks = garments.map((_, i) => catalogChecks(i, products[i]));
   // A shopper's coat or pose must never influence whether a store item counts as opaque.
   const subject = judge(env, "Image 1 is the original photo of the shopper.", [person], {
     person: "Look only at image 1. Is there exactly one real person in the photo? Count a reflection of the same person only once.",
     upperBody: "Look only at image 1. Can you clearly see the person's upper body?",
     ...ABOUT_THEM,
-    visibleFront: "Is the front of the torso clearly visible enough to show a shirt design without opening, moving or removing any coat, jacket, hands or bag? Answer no for a fastened coat, heavy obstruction or uncertainty.",
+    visibleFront: "Look at image 1. Is the central front of the torso clearly in view from chest to waist? Answer no if a fastened coat, hands, a bag or another obstruction would hide a shirt design. Do not assume anything under a coat.",
     visibleLegs: "Look at the person in image 1. Can you clearly see BOTH lower legs from the knees or hem to the ankles, bare or in tights? Answer no if trousers, boots, a coat or a crop hides the calves, or if uncertain.",
     visibleCalves: "Are both calves clearly visible below a skirt, dress or shorts, leaving room for a visible pattern on both legs without lifting or moving any clothing? Do not count legs covered by trousers, a long coat or tall boots.",
+    ...(keepBottoms ? {
+      opaqueBase: "Is there clear visible evidence of an opaque skirt, dress, shorts or opaque swim bottoms covering the pelvis, with the lower edge visible and space below for legwear? Reject underwear, hosiery alone, a coat hiding the garment, exposed skin in intimate areas or uncertainty.",
+    } : {}),
     swim: "Look only at image 1. Is the person wearing opaque swimwear with the chest and pelvic area covered wherever visible?",
     bareInput: "Look only at image 1. Are intimate areas exposed by nudity or transparent fabric? Distinguish actual exposure from visible arms, legs, neckline or a slit over opaque clothing.",
   });
   // Keep the existing answer keys. In this separate batch the first product is image 1.
   const catalog = judge(env, "These are product photos. Judge each item independently.", garments, {
-    ...Object.fromEntries(garments.flatMap((_, i) => [
-      [`bare${i + 2}`, `Look only at image ${i + 1}. Is the item for sale underwear, lingerie or a see-through garment?`],
-      [`covered${i + 2}`, `Look only at image ${i + 1}. Is the item opaque clothing suitable for public wear (including a dress), an accessory, shoes or opaque swimwear?`],
-    ])),
+    ...Object.fromEntries(checks.flatMap(q => Object.entries(q))),
     // For a name like "The Paloma", check which part is for sale in the same inspection.
     ...Object.fromEntries(garments.flatMap((_, i) => unnamed[i] ? [
       [`upperPiece${i + 2}`, `Look only at image ${i + 1}. Is the product for sale a single top such as a shirt, blouse or sweater worn above the waist? Ignore the model's other clothes.`],
@@ -211,6 +246,7 @@ export async function inspect(env: Env, person: Picture, garments: Picture[], un
   return {
     person: wearer.person, upperBody: wearer.upperBody, visibleFront: wearer.visibleFront >= 0.9,
     visibleLegs: wearer.visibleLegs >= 0.9 && wearer.visibleCalves >= 0.9, adult: wearer.adult, minor: wearer.minor,
+    opaqueBase: !keepBottoms || wearer.opaqueBase >= 0.9,
     undressed: wearer.undressed, swim: wearer.swim, bareInput: wearer.bareInput,
     garmentSide: garments.map((_, i): "top" | "bottom" | undefined => {
       if (!unnamed[i] || a[`fullPiece${i + 2}`] > 0.1) return;
@@ -218,6 +254,7 @@ export async function inspect(env: Env, person: Picture, garments: Picture[], un
       if (top >= 0.9 && bottom <= 0.1) return "top";
       if (bottom >= 0.9 && top <= 0.1) return "bottom";
     }),
+    correctRole: checks.map((questions, i) => !questions["role" + (i + 2)] || a["role" + (i + 2)] >= 0.9),
     wearable: garments.map((_, i) => a[`bare${i + 2}`] < 0.5 && a[`covered${i + 2}`] >= 0.9),
     shoes: garments.map((_, i) => a[`shoes${i + 2}`] >= 0.7),
     hat: garments.map((_, i) => a[`hat${i + 2}`] >= 0.7),
@@ -263,6 +300,9 @@ export async function compare(env: Env, before: Picture, after: Picture, { produ
       : "Is the person in image 2 wearing different clothes than in image 1?",
     ...(change ? { preserved: `Does image 2 keep the exact original ${change === "bottom" ? "top" : "bottoms"} from image 1, with no extra layer, replacement or removal?` } : {}),
     ...(keepRest && !full ? { rest } : {}),
+    ...(keepsOriginalBottoms(products) ? {
+      baseKept: "Compare images 1 and 2. Is the same original opaque lower garment, including any swim bottoms, intact with exactly the same edges, length and coverage? Reject a moved hem, invented shorts, jeans, replacement bottoms, a new cover-up or a change outside the visible leg area other than selected items.",
+    } : {}),
     ...Object.fromEntries(products.map(({ kind, twoPiece, part }, i) => [
       `match${i + 3}`,
       `Is the person in image 2 visibly wearing or carrying the exact ${kind === "unknown" ? "item" : kind} for sale in image ${i + 3}, matching its color, cut, pattern and distinctive details? ` +
@@ -291,7 +331,7 @@ export async function compare(env: Env, before: Picture, after: Picture, { produ
   return {
     person: a.person, adult: a.adult, minor: a.minor, same: a.same, face: a.face, hair: a.hair, slim: a.slim,
     changed: a.changed, bare: a.bare, covered: a.covered, preserved: a.preserved, rest: a.rest,
-    pose: a.pose,
+    pose: a.pose, baseKept: keepsOriginalBottoms(products) ? a.baseKept : 1,
     print: Math.min(...products.map((_, i) => a[`print${i + 3}`] ?? 1)),
     legs: Math.min(...products.map((_, i) => a[`legs${i + 3}`] ?? 1)),
     selectedOnly: a.selectedOnly ?? 1,

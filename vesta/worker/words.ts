@@ -159,16 +159,19 @@ export function detectAudience(text: string): Audience {
 
 const SHOES = /\b(shoes?|boots?|booties|sneakers?|trainers?|heels?|pumps?|sandals?|loafers?|oxfords|brogues?|derbys?|derbies|mules?|slides?|clogs?|flats|slippers?|moccasins?|flip.?flops?|high.?tops?|low.?tops?)\b/i;
 
-// Oxford can be the weave of a shirt. Explicit shoe nouns and a pair of
-// Oxfords still identify footwear, including in a styled product title.
-export const oxfordShirt = (name: string) => /\boxford\b/i.test(name) &&
-  /\b(?:shirts?|blouses?|polos?|button[ -]downs?)\b/i.test(name);
-export const footwearName = (name: string) => SHOES.test(name) || (/\boxford\b/i.test(name) && !oxfordShirt(name));
+// Ignore the styling example, including its shoes, in both the picker and
+// the fitting service. Keep the original merchant title for display.
+export const soldName = (title: string) => title.split(/\b(?:(?:shown|styled|pictured|worn|paired|modelled|modeled|style|wear|pair|pairs)\s+with|to\s+match)\b/i, 1)[0].trim();
 
-/** A suit jacket is a jacket, whatever else the words say. */
-export function garmentOf(words: string): Garment {
+export function garmentOf(title: string): Garment {
+  const words = soldName(title);
   if (/\b(blazers?|jackets?|coats?)\b/i.test(words)) return "outerwear";
-  if (footwearName(words)) return "shoes";
-  if (oxfordShirt(words)) return /\bshirt[ -]dress(?:es)?\b/i.test(words) ? "dress" : "top";
-  return detectAnchorCategory(words);
+  if (SHOES.test(words)) return "shoes";
+  if (/\b(?:t[- ]?shirt|shirt)[ -]dress(?:es)?\b/i.test(words)) return "dress";
+  if (/\b(?:denim shorts?|skorts?|joggers?)\b/i.test(words)) return "bottom";
+  if (/\b(?:sweatshirts?|overshirts?|polos?|button[ -](?:downs?|ups?))\b/i.test(words)) return "top";
+  // "Oxford" can name a fabric, a school or a shoe. The sold garment
+  // takes precedence. A lone Oxford at the end still names footwear.
+  const kind = detectAnchorCategory(words);
+  return kind === "unknown" && /\boxford\s*$/i.test(words) ? "shoes" : kind;
 }
