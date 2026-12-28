@@ -103,6 +103,16 @@ for (const path of ["/api/store-search", "/api/search"]) {
       ["jeans", "belt for jeans", "jeans with a belt"],
       ["dress", "dress shirt", "cap sleeve dress"],
       ["coat", "coat hanger", "belted coat"],
+      ["jacket", "replacement zipper for black jacket", "jacket with patch pockets"],
+      ["dress", "dress sewing pattern", "cap-sleeve dress"],
+      ["jeans", "belt designed for jeans", "jeans with included belt"],
+      ["coat", "buttons for coat", "wool coat with belt"],
+      ["jacket", "replacement jacket zipper", "denim jacket with embroidered patches"],
+      ["jeans", "jeans replacement button set", "straight jeans with back patch pockets"],
+      ["coat", "coat replacement buttons", "belted coat with button cuffs"],
+      ["dress", "dress zipper replacement", "dress with cap sleeves and side pockets"],
+      ["jacket", "jacket with embroidered patches repair kit", "zip-front jacket with embroidered patches"],
+      ["coat", "replacement coat buttons", "wool coat with spare buttons"],
     ])("sized category %s rejects a %s and keeps a %s, " + wording + " on " + path, async (kind, wrong, right) => {
       const request = "Black " + kind + " " + wording + " under $70";
       const decoy = product(89, "Black " + wrong, [variant(310, "XL", "Black", 2600)]);

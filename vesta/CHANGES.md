@@ -1,5 +1,9 @@
 # What changed in Vesta, and why
 
+## 2026-12-28 | Distinguish replacement parts from garment details
+
+Check repair and replacement wording on both sides of a button or zipper. A jacket with embroidered patches remains eligible. A patch sold for a jacket or a repair kit stays out. Direct catalog tests exercise both size phrasings, seller order and missing inventory.
+
 ## 2026-12-28 | Compare and revise in Ask
 
 Price comparisons open locally on the latest eligible result. Exact repeated offers appear once, different colors and sellers keep their own rows, and unknown or mixed prices suppress the comparison. Edit my search returns the earlier text to an empty composer. A late idea from another department keeps its own focus target. Missing labels and rapid offline taps have regression coverage. The app retains its six-answer history window for requests. Test with chat_compare.py, style_starts.py and ask_recovery.py using offline replies in Chromium and WebKit.
