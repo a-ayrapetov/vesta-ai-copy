@@ -272,17 +272,30 @@ test("a mistaken second label cannot turn a required color into a preference", a
 });
 
 
-for (const request of ["outfit", undefined]) {
+for (const request of ["outfit", "one garment", undefined]) {
   const plan = { asks_for: request, searches: [
     { label: "Dress", query: "red dress" }, { label: "Shoes", query: "white shoes" }, { label: "Bag", query: "black bag" },
   ] };
-  test.each(["only a red dress, no shoes or bag", "just a red dress", "I only want a red dress"])(
+  test.each(["only a red dress, no shoes or bag", "just a red dress", "I only want a red dress",
+    "A red dress only", "I want a red dress and nothing else", "Just a red dress, no heels or bag",
+    "Only a red dress, no shoes or bag please", "Please show me only a red dress, no shoes or bag",
+    "Red dress by itself", "Show me just a red dress", "A red dress without shoes or a bag",
+    "A red dress, nothing else", "Please show me only a red dress", "I want just a red dress"])(
     "a single request excludes extra rails: %s, planner " + request, async message => {
     const result = await discover(message, "masculine", true, false, {
       plan, stock: ["red dress", "white shoes", "black bag"],
     });
     expect(result.calls.map(c => c.query)).toEqual(["red dress"]);
     expect(result.items.map(i => i.name)).toEqual(["red dress"]);
+  });
+  test.each(["Only a black jacket size XL under $70", "Only a black jacket size XL under $70, no jeans",
+    "Please show me just a black jacket size XL under $70"])("reject yellow for %s, plan " + request, async message => {
+    const result = await discover(message, "feminine", true, false, { title: "Yellow jacket", plan: {
+      asks_for: request, searches: [{label: "Jacket", query: "black jacket"}, {label: "Pants", query: "jeans"}],
+    } });
+    expect(result.items).toEqual([]);
+    expect(result.calls.map(c => c.query)).toEqual(["black jacket"]);
+    expect(result.calls[0].ceiling).toBe(7000);
   });
   test("a matching query returning jackets cannot fill a red dress row, planner " + request, async () => {
     const result = await discover("red dress", "masculine", true, false, { plan, title: "Black jacket" });

@@ -324,6 +324,10 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
       plan.looks_like_photo = false;
       plan.closet = [];
     }
+    // A stated outfit keeps its actual related rows even if the plan's
+    // classification contradicts its own list. Never synthesize extra products.
+    if (canName && !named.length && !plan.copy_look && /\b(?:outfit|(?:full|complete|whole) look)\s+(?:around|with|for|based on)\b/i.test(r.message)
+        && plan.searches.length > 1) plan.asks_for = "outfit";
     // "Red dress" once came back with heels and a bag. Several searches for the same garment may stay
     if (plan.asks_for === "one garment" && !plan.copy_look) plan.searches = plan.searches.filter((s) => s.label.toLowerCase() === plan.searches[0].label.toLowerCase());
     // Left to itself the planner takes anyone in a good photo for a model; then nobody could try the clothes on (2026-12-25)

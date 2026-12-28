@@ -8,6 +8,10 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 
 
 
+## 2026-12-27 | Interpret shopping scope before using the plan
+
+An exclusive item request can start or end with the restriction. Strip the scope cue, polite ending and accessory exclusions only for a known standalone request. Keep the garment qualifiers. Preserve actual accompanying rows for a stated outfit when the planner classification disagrees. Red evidence in scope-red.log, 216 focused checks passed after corrections. This remains a limited English grammar.
+
 ## 2026-12-27 | Keep the selected price and requested color in follow-ups
 
 A polite prefix ignored the retained price. A separate add-on ceiling disappeared beside a total. A second planner label could introduce the wrong jacket. Apply the smaller cap on a single added garment and check required colors across rows. Keep a matching plan label for one garment and test the jacket-only catalog as a negative control for a red dress. A planner could also append shoes and a bag after an explicit one-item request or put a jacket in a dress row. Separate one-item phrasing from an outfit and constrain the requested row even in an extended plan. Targeted failures and recovery in test/discovery.test.ts and test/server.test.ts. Exact variant identity remains a separate check.

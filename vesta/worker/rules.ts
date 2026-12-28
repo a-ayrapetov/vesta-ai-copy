@@ -96,12 +96,16 @@ function matchesPiece(pattern: RegExp, query: string, title: string) {
  * styling, negations and lists containing other garments to the normal planner. */
 export function requestedSeparates(message: string) {
   if (!categories.some(c => c.pattern.test(message))) return [];
-  // With one named item, a trailing ban on accessories narrows the look.
-  // Leave color exclusions and unrelated negations for the checks below.
-  const sole = /^\s*(?:please\s+)?(?:i\s+)?(?:(?:only|just)\s+(?:(?:want|need)\s+)?|(?:want|need)\s+(?:only|just)\s+)(?:an?\s+)?/i;
-  const only = sole.test(message);
-  if (only) message = message.replace(sole, "")
-    .replace(/,?\s+(?:no|without)\s+(?:shoes?|bags?|accessories)(?:\s+(?:or|and)\s+(?:shoes?|bags?|accessories))*[.!?]?$/i, "");
+  // Scope attaches to the requested garment. Do not mistake an excluded
+  // accessory for a second slot, or consume an unrelated negation or color.
+  const direct = message.trim().replace(/[!?.]+$/, "").replace(/\s*,?\s+please$/i, "");
+  const prefix = /^(?:please\s+)?(?:i\s+)?(?:(?:show|find|get|give)(?:\s+me)?|want|need|would like)\s+/i;
+  const focus = direct.replace(prefix, "").replace(/^i\s+(?=(?:only|just)\s+)/i, "");
+  const start = /^(?:only|just)\s+(?:(?:want|need)\s+)?(?:an?\s+)?/i;
+  const end = /(?:,\s*|\s+)(?:(?:and\s+)?nothing else|only|by itself|alone)$/i;
+  const ban = /(?:,\s*|\s+)(?:no|without)\s+(?:an?\s+)?(?:shoes?|heels?|bags?|accessories|jeans|pants|sandals?|boots?)(?:\s+(?:or|and)\s+(?:an?\s+)?(?:shoes?|heels?|bags?|accessories|jeans|pants|sandals?|boots?))*$/i;
+  const only = start.test(focus) || end.test(focus) || ban.test(focus);
+  if (only) message = focus.replace(start, "").replace(ban, "").replace(end, "").replace(/^an?\s+/i, "");
   // Isolate the explicit color exception before splitting on the comma.
   // Keep every other negation with the planner.
   const excluded: string[] = [];
