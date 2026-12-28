@@ -220,7 +220,7 @@ export function Fit() {
       {!mine.temporary && <p className="quiet small-print">{ANDROID_APP
         ? "Your measurements, chats, closet and saved pieces are in this app. Your browser keeps its own copy of anything you saved there."
         : "Your numbers, chats, closet and saved pieces stay in this browser. Clearing its data for Vesta removes them."}</p>}
-      <Transfer />
+      <Transfer stale={stale} onConflict={conflict} />
       {ANDROID_APP && <p className="quiet small-print">To erase your separate budget, open Budget and tap Clear budget and note.</p>}
       <p className="forget"><button className="link" onClick={forget}>{ANDROID_APP ? "Delete fit, closet, saved items and chats" : "Delete everything Vesta knows about me"}</button></p>
     </div>
