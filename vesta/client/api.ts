@@ -26,7 +26,7 @@ async function dispatch(method: string, path: string, body?: unknown, accept = "
   }
   if (res.ok) return res;
   const { message } = (await res.json().catch(() => ({}))) as { message?: string };
-  if (method === "POST" && path === "tryon" && res.status === 503 && res.headers.get("X-Vesta-Review") === "photo") {
+  if (method === "POST" && path === "tryon" && (res.status === 503 || res.status === 422) && res.headers.get("X-Vesta-Review") === "photo") {
     if (!await isCurrentPage()) throw new StorageError("Your data was deleted.");
     throw new PhotoReviewRequired(message || "I couldn't verify the preview.");
   }
@@ -62,7 +62,9 @@ export async function wear(photo: string, items: Item[], allowBasics: boolean, s
   if (!included.length || (positions !== null && included.length !== indices.length)) {
     throw new PhotoReviewRequired("I couldn't verify which pieces are in the preview. Review your selection and try again.");
   }
-  return { address: URL.createObjectURL(blob), picture: blob, note, included };
+  const warning = included.length < items.length && !note
+    ? `Only ${included.length} of ${items.length} selected pieces are in this preview.` : note;
+  return { address: URL.createObjectURL(blob), picture: blob, note: warning, included };
 }
 
 /** Sends a message; `onLooking` runs as soon as Vesta knows what she is searching for. */

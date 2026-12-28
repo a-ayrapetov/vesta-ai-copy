@@ -5,6 +5,12 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 
 
 
+## 2026-12-27 | Confirm the exact outfit before generation
+
+| Shopper problem | Change | Evidence |
+|---|---|---|
+| Unavailable, duplicate, hidden or unverified pieces could trigger an edit of a smaller outfit without a new choice. | Stop before rendering, identify affected positions and explain the problem. Require an edit or replacement photo and explicit confirmation. Keep the included-item display for older partial replies. | Zero-draw Worker checks, solo crop controls, intercepted pair refusal and manual single-piece recovery in both phone engines. |
+
 ## 2026-12-27 | Fitting evidence and partial results
 
 | Shopper problem | Change | Evidence |

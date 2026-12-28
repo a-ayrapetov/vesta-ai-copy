@@ -35,7 +35,7 @@ export interface Garment { name: string; image: string }
 
 /** The shopper may reopen the local review. No upload is authorized by this error. */
 export class PreviewMismatch extends HttpError {
-  constructor(message: string) { super(503, message); }
+  constructor(message: string, status: 422 | 503 = 503) { super(status, message); }
 }
 
 const percent = z.number().min(0).max(100);
@@ -405,28 +405,33 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   // selfie the model made up a whole body and called it hers (2026-12-25). So: only what the photo has room for
   const below = (g: (typeof clothes)[number]) => shoes.has(g) || ["shoes", "bottom", "bag", "suit", "swimsuit", "hosiery"].includes(g.kind);
   if (!found.visibleFront && decent.some(g => g.kind === "top") && !decent.some(g => g.kind === "outerwear")) {
-    throw new HttpError(422, "I can't verify the shirt design in this photo. Choose one with the front of your shirt clearly visible.");
+    throw new PreviewMismatch("I can't verify the shirt design in this photo. Choose one with the front of your shirt clearly visible.", 422);
   }
   const hiddenLegs = body.hips && !found.visibleLegs && decent.some(g => g.kind === "hosiery");
   const framed = decent.filter(g => !hiddenLegs || g.kind !== "hosiery");
   if (!framed.length) throw new HttpError(422, "I need a photo with visible legs to show hosiery without changing your other clothing.");
   const visible = framed.filter((g) => (body.hips || !below(g)) && (body.feet || !shoes.has(g)));
   if (visible.length === 0) throw new HttpError(422, body.hips || decent.every((g) => shoes.has(g)) ? "For shoes I need a photo with your feet in it." : "Your photo ends above your waist, so there's no room for this. Use one from the knees up. Here's your look, laid out meanwhile.");
-  // Some pieces can drop out before framing. Explain partial results without putting store titles into a header.
-  const notes: string[] = [];
+  // A shopper confirmed this exact set. Never spend a draw on a different selection.
   if (visible.length < garments.length) {
-    notes.push(`This preview shows ${visible.length} of ${garments.length} pieces.`);
-    if (clothes.length < garments.length) notes.push("A store photo didn't load.");
+    const ready = new Set(visible.map(g => g.position));
+    const blocked = garments.flatMap((_, index) => ready.has(index) ? [] : [index + 1]);
+    const reasons: string[] = [];
+    if (clothes.length < garments.length) reasons.push("A store photo didn't load.");
     if (found.wearable.some(ok => !ok)) {
-      notes.push(clothes.some((g, i) => g.kind === "hosiery" && !found.wearable[i])
-        ? "I couldn't verify the hosiery, so I left it out. Try opaque tights."
+      reasons.push(clothes.some((g, i) => g.kind === "hosiery" && !found.wearable[i])
+        ? "I couldn't verify the hosiery. Try opaque tights."
         : "I couldn't verify every piece.");
     }
-    if (decent.length < found.wearable.filter(Boolean).length) notes.push("I left out a second item of the same kind.");
-    if (hiddenLegs) notes.push("I left out the hosiery because I couldn't see enough of your legs.");
-    if (visible.length < framed.length) notes.push(body.hips ? "Your feet aren't in this photo, so the shoes aren't on it."
-      : "Your photo ends above your waist, so this is only the top half. Use one from the knees up to see the whole look.");
+    if (decent.length < found.wearable.filter(Boolean).length) reasons.push("Choose one item of the same kind.");
+    if (hiddenLegs) reasons.push("I couldn't see enough of your legs to show hosiery.");
+    if (visible.length < framed.length) reasons.push(body.hips ? "Your feet aren't in this photo."
+      : "Your photo ends above your waist. Use one from the knees up.");
+    const label = blocked.length === 1 ? "Piece " : "Pieces ";
+    throw new PreviewMismatch(label + blocked.join(", ") + " unavailable. I can use " + visible.length + " of " +
+      garments.length + " pieces. " + reasons.join(" ") + " Uncheck unavailable pieces and review your photo again, or choose another photo.", 422);
   }
+  const notes: string[] = [];
   const head = body.head;
   const full = visible.length === 1 && fullOutfit(visible[0].kind);
   const reference = full ? await outfitReference(env, visible[0]) : null;
@@ -662,9 +667,6 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         throw new HttpError(503, "I couldn't confirm the preview allowance. Please try again later.");
       }
     }
-  }
-  if (canReview && visible.length < garments.length) {
-    why = "I could only use " + visible.length + " of " + garments.length + " pieces. " + notes.slice(1).join(" ") + " " + why;
   }
   throw canReview ? new PreviewMismatch(why) : new HttpError(503, why);
 }

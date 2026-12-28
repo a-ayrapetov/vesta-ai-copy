@@ -42,6 +42,9 @@ def check(browser, case):
             attempts.append(req.post_data_json)
             if reply == "offline":
                 return route.abort()
+            if reply == "subset":
+                return route.fulfill(status=422, headers={"X-Vesta-Review": "photo"},
+                                     json={"message": "Piece 2 unavailable. Review your selection."})
             if reply == "partial":
                 return route.fulfill(path=DIST / "shop/campaign.webp",
                                      headers={"X-Vesta-Included": "1", "X-Vesta-Note": "This preview shows 1 of 2 pieces."})
@@ -98,7 +101,21 @@ def check(browser, case):
             solo.set_input_files(one)
             confirm.tap()
 
-        if case == "partial":
+        if case == "subset":
+            reply = "subset"
+            send()
+            expect(alert).to_contain_text("Piece 2 unavailable")
+            choices = page.locator(".tryon .fitting-items input")
+            expect(choices).to_have_count(2)
+            choices.nth(1).uncheck()
+            button("Review last photo").tap()
+            expect(confirm).to_be_visible()
+            assert len(attempts) == 1
+            reply = "success"
+            confirm.tap()
+            expect(page.locator(".tryon .worn")).to_be_visible()
+            assert len(attempts) == 2 and attempts[1]["garments"] == attempts[0]["garments"][:1]
+        elif case == "partial":
             reply = "partial"
             send()
             image = page.locator(".tryon .worn")
@@ -330,7 +347,7 @@ if __name__ == "__main__":
         for engine in (pw.chromium, pw.webkit):
             browser = engine.launch(headless=True)
             try:
-                for case in ("partial", "solo", "isolated", "different", "gates", "replacement", "deleted", "forgotten",
+                for case in ("subset", "partial", "solo", "isolated", "different", "gates", "replacement", "deleted", "forgotten",
                              "offline_deleted", "offline_switch", "offline_race", "offline_current"):
                     check(browser, case)
             finally:

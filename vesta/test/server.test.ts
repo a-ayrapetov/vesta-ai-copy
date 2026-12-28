@@ -1981,15 +1981,13 @@ test.each([
   expect(Array.from(open(encodePng(png as any)).data)).toEqual(pixels);
 });
 
-test("one store photo that won't load does not cost her the whole look", async () => {
+test("missing store reference requires a fresh selection", async () => {
   let n = 0;
   const { browser, aiCalls } = await server({ ai: dresser(), image: () => (n++ === 1 ? new Response("gone", { status: 404 }) : new Response(encodePng({ width: 30, height: 40, channels: 3, data: new Uint8Array(3600).fill(90) }) as Uint8Array<ArrayBuffer>, { headers: { "content-type": "image/png" } })) });
   const answer = await (await browser()).send("POST", "/api/tryon", wear({ garments: ["White top", "Lost cardigan", "Blue jeans"].map(garment) }));
-  expect(answer.status).toBe(200);
-  const prompt = (await sentForm(aiCalls.find(isTryOn)!)).get("prompt");
-  expect(prompt).toContain("White top");
-  expect(prompt).toContain("Blue jeans");
-  expect(prompt).not.toContain("Lost cardigan");
+  expect(answer.status).toBe(422);
+  expect(answer.data.message).toMatch(/store photo/i);
+  expect(aiCalls.some(isTryOn)).toBe(false);
 });
 
 // Seen live on 2026-12-24: a shirtless photo that ended at the neck came back as a completely different man
@@ -2001,12 +1999,12 @@ test("no head in the photo, no picture: it would be somebody else", async () => 
   expect(aiCalls.some(isTryOn)).toBe(false);
 });
 
-test("one see-through top is left out, the rest of the look is worn", async () => {
+test("a see-through top blocks generation for the selected look", async () => {
   const { browser, aiCalls } = await server({ ai: dresser({ bare2: 0.9 }) });
-  expect((await (await browser()).send("POST", "/api/tryon", wear({ garments: ["Mesh top", "Low rise jeans"].map(garment) }))).status).toBe(200);
-  const prompt = (await sentForm(aiCalls.find(isTryOn)!)).get("prompt");
-  expect(prompt).toContain("Low rise jeans");
-  expect(prompt).not.toContain("Mesh top");
+  const answer = await (await browser()).send("POST", "/api/tryon", wear({ garments: ["Mesh top", "Low rise jeans"].map(garment) }));
+  expect(answer.status).toBe(422);
+  expect(answer.data.message).toMatch(/verify/i);
+  expect(aiCalls.some(isTryOn)).toBe(false);
 });
 
 // Seen live: told to "add jeans where something is open", it drew one grey trouser leg and one of denim
@@ -3292,15 +3290,12 @@ test("adding closet pieces is slowed down like everything else that costs", asyn
 // ---------- found by using it like a phone user, 2026-12-25 ----------
 
 const selfie = [garment("Navy crewneck sweater"), garment("Khaki straight chinos"), garment("Brown derby shoes")];
-test("a selfie: only what the photo has room for is worn, no legs are asked for, and she is told why", async () => {
+test("a selfie requires a new choice before drawing only the top", async () => {
   const { browser, aiCalls } = await server({ ai: dresser({ hips: 0, feet: 0 }) });
   const answer = await (await browser()).send("POST", "/api/tryon", wear({ garments: selfie }));
-  expect(answer.status, answer.text.slice(0, 200)).toBe(200);
-  const prompt = String((await sentForm(aiCalls.find(isTryOn)!)).get("prompt"));
-  expect(prompt).toContain("Navy crewneck sweater");
-  expect(prompt).not.toMatch(/chinos|derby/i);
-  expect(prompt).toMatch(/ends above the waist/i);
-  expect(answer.headers.get("x-vesta-note")).toMatch(/ends above your waist.*knees up/i);
+  expect(answer.status).toBe(422);
+  expect(answer.data.message).toMatch(/knees up/i);
+  expect(aiCalls.some(isTryOn)).toBe(false);
 });
 /** A selfie where the head is found at these sizes, in percent of the height: first in the photo, then in each finished picture. */
 const heads = (...sizes: number[]) => { let n = 0; return (call: AiCall) => (isTryOn(call) || isEyes(call) ? dresser()(call) : /every hand/i.test(String(call.input.messages[0].content)) ? says({ hands: ["one"] }) : says({ head: { left: 30, top: 5, right: 70, bottom: 5 + sizes[Math.min(n++, sizes.length - 1)] }, hips: false, feet: false })); };
@@ -3310,7 +3305,7 @@ test.each([
   ["much smaller twice: not shown", heads(50, 15), 503, 2],
 ])("a selfie, and the head in the finished picture is %s", async (_what, ai, status, pictures) => {
   const { browser, aiCalls } = await server({ ai });
-  expect((await (await browser()).send("POST", "/api/tryon", wear({ garments: selfie }))).status).toBe(status);
+  expect((await (await browser()).send("POST", "/api/tryon", wear({ garments: selfie.slice(0, 1) }))).status).toBe(status);
   expect(aiCalls.filter(isTryOn)).toHaveLength(pictures);
 });
 test("the planner says what is in the photo before it searches", async () => {
@@ -3327,9 +3322,12 @@ test("a selfie and only trousers: says which photo is needed, and pays for no pi
   expect(answer.data.message).toMatch(/knees up/i);
   expect(aiCalls.some(isTryOn)).toBe(false);
 });
-test("a photo without the feet: the shoes are left out and she is told", async () => {
-  const { browser } = await server({ ai: dresser({ feet: 0 }) });
-  expect((await (await browser()).send("POST", "/api/tryon", wear({ garments: selfie }))).headers.get("x-vesta-note")).toMatch(/feet/i);
+test("a photo without the feet requires choosing a look without shoes", async () => {
+  const { browser, aiCalls } = await server({ ai: dresser({ feet: 0 }) });
+  const answer = await (await browser()).send("POST", "/api/tryon", wear({ garments: selfie }));
+  expect(answer.status).toBe(422);
+  expect(answer.data.message).toMatch(/feet/i);
+  expect(aiCalls.some(isTryOn)).toBe(false);
 });
 test("the whole of her in the photo: nothing to explain", async () => {
   const { browser } = await server({ ai: dresser() });

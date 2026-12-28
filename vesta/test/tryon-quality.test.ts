@@ -48,12 +48,13 @@ async function preview(names: string[], results: Scores[], options: { input?: Sc
 const separates = ["Motörhead England Tee", "Black Celestial Fishnet Tights"];
 test("partial fitting identifies original positions even with a missing first reference", async () => {
   const { answer } = await preview(["Cap", ...separates], [{}], { missingImage: 0, input: { bare3: 0.99 } });
-  expect(answer.status).toBe(200);
-  expect(answer.headers.get("x-vesta-included")).toBe("1");
+  expect(answer.status).toBe(422);
+  expect(answer.headers.get("x-vesta-review")).toBe("photo");
+  expect(answer.data.message).toMatch(/2/);
 });
 
-test.each([{}, { bare3: 0.99 }])("a tee retains its coat and print checks without wearable tights %j", async input => {
-  const { checks, aiCalls } = await preview(input.bare3 ? separates : separates.slice(0, 1), [{}], { input });
+test("a tee retains its coat and print checks on a single-piece retry", async () => {
+  const { checks, aiCalls } = await preview(separates.slice(0, 1), [{}]);
   const { body, contentType } = aiCalls.find(isTryOn)!.input.multipart;
   const form = await new Response(body, { headers: { "content-type": contentType } }).formData();
   expect(form.get("prompt")).toMatch(/keep.*original.*coat/i);
@@ -106,10 +107,12 @@ test("hosiery is a layer and never passes as opaque bottoms for coverage", async
   const form = await new Response(body, { headers: { "content-type": contentType } }).formData();
   expect(form.get("prompt")).toContain("plain straight blue jeans");
 });
-test("unverified hosiery is disclosed as omitted and isn't sent for generation", async () => {
-  const { answer, checks } = await preview(separates, [{}], { input: { bare3: 0.99 } });
-  expect(answer.headers.get("x-vesta-note")).toMatch(/hosiery/i);
-  expect(checks[0].questions.match4).toBeUndefined();
+test.each([{ bare3: 0.99 }, { visibleLegs: 0.1 }])("hosiery omission requires a new choice before drawing %j", async input => {
+  const { answer, drawn } = await preview(separates, [{}], { input });
+  expect(answer.status).toBe(422);
+  expect(answer.headers.get("x-vesta-review")).toBe("photo");
+  expect(answer.data.message).toMatch(/hosiery/i);
+  expect(drawn).toBe(0);
 });
 test.each([false, true])("shirt and hosiery agree about the selected layers before and after retry, jacket %s", async jacket => {
   const names = jacket ? [...separates, "Remind Me Later Faux Leather Jacket - Black"] : separates;
@@ -145,12 +148,12 @@ test.each(["Opaque stockings", "Black tights", "Navy pantyhose", "Control-top ti
   expect(answer.status).toBe(422);
   expect(drawn).toBe(0);
 });
-test("an excluded product is explained even if the remaining fitting fails", async () => {
-  const { answer, checks } = await preview(separates, [{ preserved: 0.89 }], { input: { bare3: 0.99 } });
-  expect(answer.status).toBe(503);
-  expect(answer.data.message).toMatch(/1 of 2|one of the pieces/i);
-  expect(answer.data.message).not.toMatch(/Motörhead|Celestial/);
-  expect(checks[0].questions.match4).toBeUndefined();
+test("a preflight refusal discloses only positions and safe reasons", async () => {
+  const { answer, checks } = await preview(separates, [], { input: { bare3: 0.99 } });
+  expect(answer.status).toBe(422);
+  expect(answer.data.message).toMatch(/piece 2/i);
+  expect(answer.data.message).not.toContain(separates[1]);
+  expect(checks).toHaveLength(0);
 });
 test.each([{rest:0.89},{match4:0.84},{covered:0.89},{same:0.1,face:0.1},{minor:0.95}])("tee and hosiery reject an unverified pair %j", async fault => {
   const { answer } = await preview(separates, [fault]);
@@ -296,11 +299,12 @@ test.each([
   ["unverified piece", ["Sheer blouse", "Blue jeans"], { input: { bare2: 0.98 } }, /1 of 2 pieces.*verify/i],
   ["two alternatives", ["Black jeans", "Blue jeans"], {}, /1 of 2 pieces.*same kind/i],
   ["multiple reasons", look, { missingImage: 1, framing: { feet: false } }, /2 of 4 pieces.*store photo.*feet/i],
-] as const)("partial preview explains %s without sending another render", async (_reason, names, options, notice) => {
+] as const)("preflight explains %s before any rendering", async (_reason, names, options, notice) => {
   const { answer, drawn } = await preview([...names], [{}], options);
-  expect(answer.status).toBe(200);
-  expect(answer.headers.get("x-vesta-note")).toMatch(notice);
-  expect(drawn).toBe(1);
+  expect(answer.status).toBe(422);
+  expect(answer.data.message).toMatch(notice);
+  expect(answer.headers.get("x-vesta-review")).toBe("photo");
+  expect(drawn).toBe(0);
 });
 
 test("complete preview needs no partial warning", async () => {
