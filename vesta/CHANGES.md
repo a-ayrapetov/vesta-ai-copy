@@ -7,6 +7,10 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 
 
 
+## 2026-12-27 | Keep the selected price and requested color in follow-ups
+
+A polite prefix ignored the retained price. A separate add-on ceiling disappeared beside a total. A second planner label could introduce the wrong jacket. Apply the smaller cap on a single added garment and check required colors across rows. Keep a matching plan label for one garment and test the jacket-only catalog as a negative control for a red dress. Targeted failures and recovery in test/discovery.test.ts and test/server.test.ts. Exact variant identity remains a separate check.
+
 ## 2026-12-27 | Preserve references and category synonyms
 
 Two existing offline tests turned red after explicit query matching. A coordinating coat was mistaken for a second request before the shopper could see shirts. Bomber listings with no literal jacket noun lost the recorded sizes. Classify the requested phrase before the styling reference and recognize bomber jackets while still requiring the selected color. Retain the grouping control in test/server.test.ts.

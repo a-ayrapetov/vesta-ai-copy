@@ -207,9 +207,13 @@ function conversation(r: Request): string {
  * Count a single unambiguous retained listing once. Never infer its price from
  * an assistant reply or silently choose the cheapest of multiple offers. */
 function addingToLook(message: string, past: Past[]) {
-  const follow = /^\s*keep\s+(?:the |that |this )?(.+?)\s+(?:and\s+)?add\s+(.+)$/i.exec(message);
-  const { total, each } = outfitLimits(message);
-  if (!follow || (!total && !each)) return;
+  const follow = /^\s*(?:please[ ,]+)?keep\s+(?:the |that |this )?(.+?)\s+(?:and\s+)?add\s+(.+)$/i.exec(message);
+  if (!follow) return;
+  // Here a ceiling before the shared total belongs to the single addition.
+  const { total, each } = outfitLimits(message.replace(
+    /((?:under|up to|at most|below)\s*\$\s*\d+(?:\.\d{1,2})?)(?=\s*,?\s*\$\s*\d+(?:\.\d{1,2})?\s+total\b)/i,
+    "$1 each"));
+  if (!total && !each) return;
   const subject = follow[1].trim();
   const extra = follow[2].replace(/,\s*(?=(?:\$\s*\d|under |up to |total |budget ))/ig, " ");
   if (!total) return { extra, cap: each!, note: "" };
@@ -263,6 +267,7 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
       if (plan) plan.show_again = null;
     }
     const firstLabel = plan?.searches[0]?.label.toLowerCase();
+    const strict = pieces.length === 1 && pieces[0].strict ? pieces[0] : undefined;
     const named = keep || r.photoIntent || pieces.length > 1 || pieces.some(piece => piece.audience !== "any" ||
       // Multiple phrasings of one row share the shopper's constraints. A
       // conflicting alternate cannot turn a required color into a preference.
@@ -303,6 +308,12 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
     if (plan.copy_look && !r.photo) plan.copy_look = false;
     if (named.length) {
       const proposed = plan.searches;
+      // Keep a single matching display label without moving the actual search
+      // or weakening any of the shopper's constraints on the row.
+      if (named.length === 1 && plan.asks_for === "one garment") {
+        const same = proposed.find(s => named[0].matches(s.query) && named[0].matches(s.label));
+        if (same) named[0].label = same.label;
+      }
       plan.searches = named.map(({ label, query, matches }) => {
         const suggestion = proposed.find(s => matches(s.query));
         if (!suggestion) return { label, query, looks: query, also: "" };
@@ -318,7 +329,7 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
     // Left to itself the planner takes anyone in a good photo for a model; then nobody could try the clothes on (2026-12-25)
     if (plan.photo_shows === "model" && (!plan.copy_look || r.photoIntent === "me")) plan.photo_shows = "shopper";
     const seen = r.photo && plan.photo_note ? (r.photoIntent === "look" || plan.photo_shows === "model" ? `a look they want, on a model who is not the shopper: ${plan.photo_note}` : plan.copy_look ? `the look they want: ${plan.photo_note}` : plan.photo_note) : undefined;
-    const result = { ...(r.photo && SHOWS_PERSON.has(plan.photo_shows) ? { you: true } : {}), ...(seen ? { seen } : {}), ...(await shop(env, r, plan, checking, named, each)) };
+    const result = { ...(r.photo && SHOWS_PERSON.has(plan.photo_shows) ? { you: true } : {}), ...(seen ? { seen } : {}), ...(await shop(env, r, plan, checking, named, each, strict)) };
     // Either the planner or the final product comparison can identify a shopper. A reference never opts in to try-on.
     if (r.photoIntent === "look") delete result.you;
     if (keep?.note) result.reply = keep.note + " " + result.reply;
@@ -361,7 +372,9 @@ function repeats(plan: Plan, message: string): string[] {
 
 type Checking = Promise<Awaited<ReturnType<typeof mayRead>> | undefined>;
 
-async function shop(env: Env, r: Request, plan: Plan, checking: Checking, named: ReturnType<typeof requestedSeparates>, each?: number): Promise<Answer> {
+type RequestedPieces = ReturnType<typeof requestedSeparates>;
+async function shop(env: Env, r: Request, plan: Plan, checking: Checking, named: RequestedPieces,
+    each?: number, strict?: RequestedPieces[number]): Promise<Answer> {
   const own = plan.closet.map((n) => r.closet[n - 1]).filter(Boolean);
   const closetRail: Rail[] = own.length ? [{ label: "From your closet", items: own }] : [];
   const photo = r.photo ? { content_type: r.photo.contentType, base64: r.photo.base64 } : undefined;
@@ -440,8 +453,11 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking, named:
   const collect = (results: Item[][], seen: Set<string>) => {
     const rails: Rail[] = [];
     searches.forEach((s, i) => {
+      // Extra outfit rows may have different labels. Constrain the requested
+      // garment even when the planner supplied other categories alongside it.
       const piece = named.find(p => p.label === s.label);
       const items = results[i].filter((item) => fits(item) && (!piece || piece.accepts(item.name)) &&
+        (!strict || piece || !strict.sameKind(item.name) || strict.accepts(item.name)) &&
         !seen.has(item.id) && seen.add(item.id));
       items.forEach((item) => shows.set(item.id, s.looks));
       // Three searches for a party dress are one choice of party dresses, taken from each in turn

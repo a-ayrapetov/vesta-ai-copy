@@ -3600,8 +3600,21 @@ test("German uniform goods of the war are left out as well", async () => {
 
 test("one garment asked for is one garment, whatever else the planner adds", async () => {
   const outfit = [{ label: "Red dress", query: "red dress", looks: "a red dress" }, { label: "Heels", query: "black heels", looks: "black heels" }, { label: "Bag", query: "black bag", looks: "a black bag" }];
-  const labels = async (extra: object) => (await (await (await server({ ai: good({ plan: { ...extra, searches: outfit } }), store: byQuery })).browser()).say("red dress")).data.rails.map((r: any) => r.label);
+  // The recording behind byQuery contains only jackets. A strict red-dress
+  // request must still exercise grouping with actual matching candidates.
+  const store = (c: any) => {
+    const result = structuredClone(byQuery(c));
+    const title = c.query;
+    for (const item of result.result.structuredContent.products) {
+      item.title = title;
+      for (const variant of item.variants) variant.title = title;
+    }
+    return result;
+  };
+  const labels = async (extra: object) => (await (await (await server({ ai: good({ plan: { ...extra, searches: outfit } }), store })).browser()).say("red dress")).data.rails.map((r: any) => r.label);
   expect(await labels({ asks_for: "one garment" })).toEqual(["Red dress"]);
+  const { browser } = await server({ ai: good({ plan: { asks_for: "one garment", searches: outfit } }), store: byQuery });
+  expect((await (await browser()).say("red dress")).data.rails).toEqual([]);
   expect((await labels({ asks_for: "outfit" })).length).toBe(3);
   expect((await labels({})).length).toBe(3);
 });

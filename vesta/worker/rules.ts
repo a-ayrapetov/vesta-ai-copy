@@ -149,7 +149,8 @@ export function requestedSeparates(message: string) {
     };
     const strict = excluded.length > 0 || (!soft && colors.length > 0) || /\bunisex\b/i.test(part);
     pieces.push({ label: category, query, audience, requestedSize: singleSize(part), prices: itemPrices(part), strict, colors,
-      accepts, matches: (q: string, label: string = ""): boolean =>
+      accepts, sameKind: (title: string): boolean => matchesPiece(pattern, query, title) && pattern.test(title),
+      matches: (q: string, label: string = ""): boolean =>
       pattern.test(q) && detectAnchorCategory(q.replace(pattern, "")) === "unknown" && words.every(word => fold(q + " " + label).includes(word)) &&
       (department(q) === "any" || department(q) === audience) && (pattern !== swim || q.toLowerCase() === query) });
   }

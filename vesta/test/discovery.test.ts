@@ -248,3 +248,25 @@ test.each(["Bikini top, matching bottoms sold separately", "Bikini set top only"
     const result = await discover("bikini top", "feminine", false, false, { title });
     expect(result.items.map(item => item.name)).toEqual([title]);
   });
+
+for (const planned of [false, true]) {
+  test.each(["Please keep the shirt and add stockings, $100 total",
+    "Keep the shirt and add stockings, $40 each, $100 total",
+    "Keep the shirt and add stockings under $40, $100 total"])(
+    "preserve the retained total for case %#, planner " + planned,
+    async message => {
+      const result = await discover(message, "feminine", planned, false, {
+        prior: ["Band T-shirt $42"], added: 7000, title: "Black stockings",
+      });
+      expect(result.calls).toHaveLength(1);
+      expect(result.calls[0].ceiling).toBe(message.includes("$40") ? 4000 : 5800);
+      expect(result.items).toEqual([]);
+    });
+}
+test("a mistaken second label cannot turn a required color into a preference", async () => {
+  const result = await discover("black jacket", "masculine", true, false, {
+    plan: { searches: [{ label: "Black jacket", query: "black jacket" }, { label: "Jeans", query: "jeans" }] },
+    title: "Yellow jacket",
+  });
+  expect(result.items).toEqual([]);
+});
