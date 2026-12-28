@@ -64,6 +64,7 @@ export function Saved({ message, savingOffer }: { message?: string; savingOffer?
   const write = async (remove: boolean) => {
     if (busy || !looks || (!remove && (!chosen.length || !name.trim()))) return;
     setBusy(true);
+    setNotice(remove ? "Removing look…" : "Saving look…");
     try {
       const previous = looks.find(look => look.id === active);
       const entry = { id: active || crypto.randomUUID(), name: name.trim(), pieces: selected };
@@ -80,6 +81,8 @@ export function Saved({ message, savingOffer }: { message?: string; savingOffer?
       setNotice(temporary ? (remove ? "Look removed from this tab." : "Look kept in this tab until you reload or close it.")
         : remove ? "Look removed. Your pieces are still saved." : active ? "Look updated." : "Look saved on this device.");
     } catch (error) {
+      // Keep the draft, but a failed deletion needs a new confirmation.
+      setRemoving(false);
       setNotice((error as Error).message);
     } finally {
       setBusy(false);
@@ -94,7 +97,7 @@ export function Saved({ message, savingOffer }: { message?: string; savingOffer?
       {message && !problem && <p role="status" className="look-notice">{message}</p>}
       {problem && <p role="alert" className="problem">{problem}</p>}
       {ready && (saved.length > 0 || !!looks?.length) && (
-        <section className="look-builder" aria-label="Outfit builder" ref={builder} tabIndex={-1}>
+        <section className="look-builder" aria-label="Outfit builder" aria-busy={busy} ref={builder} tabIndex={-1}>
           {!!looks?.length && <div className="look-list">
             <button className="button small" onClick={() => edit()} disabled={busy}>New look</button>
             {looks.map(look => <button key={look.id} className="button small" disabled={busy}
@@ -123,7 +126,7 @@ export function Saved({ message, savingOffer }: { message?: string; savingOffer?
                     {item.sizes.length === 1 && <span className="look-piece-size">{offerSizes(item)}</span>}
                   </span>
                 </button>
-                <button className="look-take" aria-label={`Take out ${offerName(item)}`} onClick={() => toggle(offer(item))}><Icon name="close" /></button>
+                <button className="look-take" disabled={busy} aria-label={`Take out ${offerName(item)}`} onClick={() => toggle(offer(item))}><Icon name="close" /></button>
               </li>)}
             </ul>
             <p className="quiet small-print">Saved prices exclude tax and shipping. Check the current price and select your size again at the store.</p>
@@ -132,7 +135,7 @@ export function Saved({ message, savingOffer }: { message?: string; savingOffer?
               wear(chosen);
             }}><Icon name="photo" />Try on this look</button>}
             <form className="look-actions" onSubmit={e => { e.preventDefault(); void write(false); }}>
-              <input aria-label="Look name" placeholder="Name your look" maxLength={48} value={name}
+              <input aria-label="Look name" placeholder="Name your look" maxLength={48} value={name} readOnly={busy}
                 onChange={e => { setName(e.target.value); setNotice(""); setRemoving(false); }} />
               <button className="button small" disabled={busy || !looks || !name.trim()}>{active ? "Update look" : "Save look"}</button>
             </form>
@@ -143,7 +146,7 @@ export function Saved({ message, savingOffer }: { message?: string; savingOffer?
           </> : <p className="look-hint">Add up to four pieces to save or try on together.</p>}
           {active && <div className="look-delete">
             <button disabled={busy} onClick={() => removing ? void write(true) : setRemoving(true)}>{removing ? "Confirm removal" : "Delete look"}</button>
-            {removing && <button onClick={() => setRemoving(false)}>Cancel</button>}
+            {removing && <button disabled={busy} onClick={() => setRemoving(false)}>Cancel</button>}
           </div>}
         </section>
       )}
