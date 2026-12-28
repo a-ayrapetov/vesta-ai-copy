@@ -34,6 +34,11 @@ const WAITING = "No connection. I'll send this by itself as soon as you're back.
 
 export const App = () => <MineProvider><SheetHost><Vesta /></SheetHost></MineProvider>;
 
+const expired = (q: Question): Question => q.request.photo
+  ? { ...q, request: { message: q.request.message }, lostPhoto: true, state: "failed",
+      message: "This photo needs a fresh review. Add your photo again." }
+  : { ...q, state: "failed", unsent: false, message: "This one never got its answer." };
+
 function Vesta() {
   const mine = useMine();
   const { chats } = mine;
@@ -123,7 +128,8 @@ function Vesta() {
   const set = (id: string, part: Partial<Question>) => change((all) => all.map((q) => (q.id === id ? { ...q, ...part } : q)));
 
   /** Sends one question; false when there is no connection. Its answer goes into its own chat, whatever is open by then. */
-  const send = async ({ id, chatId, pieceId, request, tries, unsent }: Question): Promise<boolean> => {
+  const send = async (question: Question): Promise<boolean> => {
+    const { id, chatId, pieceId, request, tries, unsent, at } = question;
     if (store.forgotten) return false;
     // A question written offline still gets its first full attempt when the connection returns.
     if (!request.shopOnly && !navigator.onLine) {
@@ -137,10 +143,19 @@ function Vesta() {
         set(id, { state: "failed", message: "This browser can't check for deletions in other tabs. Confirm before sending this photo." });
         return true;
       }
-      if (unsent && !await store.claimQueued(id, STALE_MS)) {
-        set(id, { state: "failed", message: "Already sent. Check the other tab for the reply." });
-        return true;
+      if (unsent) {
+        const claimed = await store.claimQueued(id, STALE_MS, at);
+        // A suspended tab may wake long after another tab sent this photo.
+        if (!store.queueCurrent(at, STALE_MS)) {
+          set(id, expired(question));
+          return true;
+        }
+        if (!claimed) {
+          set(id, { state: "failed", message: "Already sent. Check the other tab for the reply." });
+          return true;
+        }
       }
+
       const done = request.shopOnly
         ? await searchStores(request.message)
         : await chat({ ...request, retryWithoutAI: tries > 0, mine: luggage(before, now.current.mine, request.message) }, (labels) => set(id, { labels }), chatId, pieceId);
@@ -215,7 +230,8 @@ function Vesta() {
         // The older queue used "waiting" even if the original request had already reached the server.
         const unsent = q.state === "waiting" && q.unsent === true && q.tries === 0;
         const tries = unsent ? 0 : Math.max(1, (q.tries ?? 0) + (q.state === "asking" ? 1 : 0));
-        if (Date.now() - q.at > STALE_MS || q.lostPhoto || tries >= TRIES) {
+        if (!q.lostPhoto && !store.queueCurrent(q.at, STALE_MS)) return expired(q);
+        if (q.lostPhoto || tries >= TRIES) {
           return { ...q, state: "failed", message: q.lostPhoto ? "The app was closed before the answer came. Add your photo again." : "This one never got its answer." };
         }
         if (!unsent && (q.request.photo || q.request.wardrobeId)) {

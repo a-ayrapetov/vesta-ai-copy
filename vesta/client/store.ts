@@ -400,8 +400,13 @@ export async function replacePhoto(expected: string | undefined, next: string | 
   return matched;
 }
 
+/** An upload must expire before another tab's first-send record can disappear. */
+export function queueCurrent(at: number, lifetime: number, now = Date.now()) {
+  return Number.isSafeInteger(at) && at <= now && now - at < lifetime;
+}
+
 /** Two tabs can wake up with the same offline question. Claim its first send in one transaction. */
-export async function claimQueued(id: string, lifetime: number): Promise<boolean> {
+export async function claimQueued(id: string, lifetime: number, at: number): Promise<boolean> {
   if (forgotten) return false;
   let claimed = false;
   await run<void>("notes", "readwrite", (s) => {
@@ -410,12 +415,12 @@ export async function claimQueued(id: string, lifetime: number): Promise<boolean
     request.onsuccess = () => {
       const now = Date.now();
       const recent = ((request.result ?? []) as { id: string; at: number }[]).filter(entry => now - entry.at < lifetime);
-      if (recent.some(entry => entry.id === id)) return;
+      if (!queueCurrent(at, lifetime, now) || recent.some(entry => entry.id === id)) return;
       s.put([...recent, { id, at: now }], key);
       claimed = true;
     };
     return request;
-  }, () => { claimed = true; }); // Without IndexedDB there is no shared queue.
+  }, () => { claimed = queueCurrent(at, lifetime); }); // Without IndexedDB there is no shared queue.
   return claimed;
 }
 

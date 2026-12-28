@@ -98,11 +98,12 @@ def exercise(browser, mode):
             notices = page.locator(".turn [role=alert]")
             expect(notices).to_have_text([
                 "The app was closed before the answer came. Add your photo again.",
-                "This one never got its answer.",
+                "This photo needs a fresh review. Add your photo again.",
                 "This photo needs a fresh review. Add your photo again.",
             ])
             for index in range(3):
                 expect(notices.nth(index)).to_be_visible()
+            expect(page.locator(".turn .sent-photo, .turn button")).to_have_count(0)
             recorded = page.evaluate(QUEUE)
             assert recorded == [], ("terminal records still on disk", recorded)
             page.reload()

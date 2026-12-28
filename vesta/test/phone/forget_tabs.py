@@ -130,9 +130,27 @@ def exercise(browser, mode, guest=False):
         a.evaluate("sessionStorage.setItem('other-feature', 'untouched')")
 
         b = ctx.new_page()
-        b.goto(ORIGIN + "/fit")
+        b.goto(ORIGIN if mode == "sleeping" else ORIGIN + "/fit")
         if not temporary and mode != "late":
             b.locator(".side-past .past-drop").wait_for(state="attached")
+        if mode == "sleeping":
+            # Both pages saw the same offline photo. Wake A only after B's claim has expired.
+            b.evaluate("window.connected = true")
+            b.get_by_role("button", name="Try now", exact=True).tap()
+            b.get_by_text("Late reply", exact=True).wait_for(state="attached")
+            assert posts == [("/api/chat", True)] and not snapshot(b).get("queue")
+            a.evaluate("""() => {
+              const now = Date.now();
+              Date.now = () => now + 12 * 3600_000 + 1000;
+              window.connected = true;
+              dispatchEvent(new Event('online'));
+            }""")
+            a.locator(".turn:has-text('Late reply'), .turn:has-text('Add your photo again')").first.wait_for()
+            assert posts == [("/api/chat", True)], "a sleeping page uploaded the same photo again"
+            expect(a.locator(".turn")).to_contain_text("Add your photo again")
+            assert not snapshot(a).get("queue") and not a.locator(".sent-photo").count() and not errors
+            print(engine, mode, "PASS expired queue cannot upload again", flush=True)
+            return
         if mode == "missed":
             # Roll back the last clear. The chat and the offline photo must both survive.
             b.evaluate("""async () => {
@@ -171,7 +189,8 @@ def exercise(browser, mode, guest=False):
         b.get_by_role("button", name=FORGET, exact=True).tap()
         if mode == "pending":
             b.locator("html[data-deleting=yes]").wait_for()
-            b.evaluate("() => { window.connected=true; dispatchEvent(new Event('online')); }")
+            b.evaluate("window.connected = true")
+            b.get_by_role("button", name="Try now", exact=True).tap()
             expect(b.locator(".past-drop")).to_have_count(0)
             if os.getenv("VESTA_PEOPLE_SHOTS"):
                 b.screenshot(path=Path(os.environ["VESTA_PEOPLE_SHOTS"]) / (engine + "-deleting.png"))
@@ -222,7 +241,7 @@ if __name__ == "__main__":
         for engine in (api.chromium, api.webkit):
             browser = engine.launch()
             try:
-                for mode in ("live", "pending", "missed", "late", "reply", "memory", "isolated"):
+                for mode in ("live", "pending", "sleeping", "missed", "late", "reply", "memory", "isolated"):
                     exercise(browser, mode)
                 for mode in ("live", "missed", "reply", "memory", "isolated"):
                     exercise(browser, mode, guest=True)

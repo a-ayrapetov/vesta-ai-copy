@@ -1378,12 +1378,22 @@ test("saved looks from two tabs merge additions and refuse stale updates and rem
   await store.drop("notes", "saved-looks");
 });
 
+test("an offline upload cannot outlive the shared send claim in a sleeping tab", async () => {
+  const store = await import("../client/store");
+  const now = Date.now();
+  const lifetime = 12 * 3600_000;
+  expect(await store.claimQueued("fresh", lifetime, now)).toBe(true);
+  for (const at of [now - lifetime, now - lifetime - 1, now + lifetime, NaN]) {
+    expect(await store.claimQueued("sleeping", lifetime, at)).toBe(false);
+  }
+});
+
 test("forgetting also stops the old page from claiming or restoring an offline photo", async () => {
   // No IndexedDB in this process. A temporary tab can have a pending reply too.
   const store = await import("../client/store");
   await store.put("notes", "outbox", [{ id: "queued", request: { photo: PHOTO } }]);
   await store.empty();
-  expect(await store.claimQueued("queued", 60_000)).toBe(false);
+  expect(await store.claimQueued("queued", 60_000, Date.now())).toBe(false);
   await expect(store.put("chats", "stale", { title: "Late reply" })).rejects.toBeInstanceOf(store.StorageError);
   expect(await store.get("notes", "outbox")).toBeUndefined();
   expect(await store.all("chats")).toEqual([]);
