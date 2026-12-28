@@ -1,5 +1,11 @@
 # What changed in Vesta, and why
 
+## 2026-12-28 | Start with an occasion and keep the shopping request editable
+
+Ask offers three starters, hides them while a draft is in progress and waits for a send action. Both shopping preferences interleave the two existing collections. The Closet checks storage capacity in the same write transaction as each addition. Older oversized closets retain every piece locally and limit the chat payload. Fitting hides unusable seller links, related items come into view, and the store action says Save item. On touch devices the styling question stays above the disappearing suggestion button during rename.
+
+An intercepted catalog exposed a scarf in all three opening questions through both direct endpoints. Verify sold categories for boots, jackets and jeans, including the material for leather jackets, with a bounded second page when needed. Test with a distractor, an over-budget listing and a qualifying product on either page. All builds and examples here are local.
+
 ## 2026-12-28 | Tie a backup to the fit the shopper chose to include
 
 Another tab could replace measurements after opt-in and before preparation. Save the profile edit marker at opt-in. Check the marker and the values when preparing the copy and inside the final download transaction. A mismatch clears the choice and preview, revokes any active file URL and requires a reload and fresh opt-in. The offline two-tab phone test covers clearing, replacing and re-entering identical numbers before preparation and after preview in Chromium and WebKit.

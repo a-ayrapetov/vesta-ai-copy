@@ -1,5 +1,5 @@
 import { afterAll, afterEach, expect, test, vi } from "vitest";
-import { searchShops } from "../worker/shop";
+import { clearShopCache, searchShops } from "../worker/shop";
 import { server, stopServer } from "./helpers";
 
 afterEach(() => vi.unstubAllGlobals());
@@ -80,6 +80,24 @@ for (const path of ["/api/store-search", "/api/search"]) {
     expect(items.map((item: { id: string }) => item.id).sort()).toEqual(expected.map(id => "shop-" + id).sort());
     expect(storeCalls.map(call => call.pagination.cursor)).toEqual([undefined, "next"]);
     expect(storeCalls.every(call => call.query === message)).toBe(true);
+  });
+
+  test.each([
+    ["Show me black boots for a night out under $120", "Black knee high boots", 12000],
+    ["Find a relaxed leather jacket under $150", "Relaxed leather jacket", 15000],
+    ["Find black jeans for a concert under $80", "Black straight jeans", 8000],
+  ] as const)("editable first question %s on " + path, async (message, title, cap) => {
+    const unrelated = product(71, "Coral knit scarf");
+    const above = product(72, title + " Limited", [variant(72, "M", undefined, cap + 1)]);
+    const correct = product(73, title, [variant(73, "M", undefined, cap - 1)]);
+    for (const samePage of [true, false]) {
+      clearShopCache();
+      const { search, storeCalls } = await fixture(cursor => cursor ? page([correct]) :
+        page(samePage ? [unrelated, above, correct] : [unrelated, above], "next"));
+      const items = await search(message);
+      expect(items.map((item: { id: string }) => item.id)).toEqual(["shop-73"]);
+      expect(storeCalls).toHaveLength(samePage ? 1 : 2);
+    }
   });
 
   test("mixed direct opt-out and access checks precede any store request on " + path, async () => {
