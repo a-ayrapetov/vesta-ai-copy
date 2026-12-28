@@ -189,8 +189,7 @@ def exercise(browser, mode, guest=False):
         b.get_by_role("button", name=FORGET, exact=True).tap()
         if mode == "pending":
             b.locator("html[data-deleting=yes]").wait_for()
-            b.evaluate("window.connected = true")
-            b.get_by_role("button", name="Try now", exact=True).tap()
+            b.evaluate("() => { window.connected=true; dispatchEvent(new Event('online')); }")
             expect(b.locator(".past-drop")).to_have_count(0)
             if os.getenv("VESTA_PEOPLE_SHOTS"):
                 b.screenshot(path=Path(os.environ["VESTA_PEOPLE_SHOTS"]) / (engine + "-deleting.png"))
