@@ -203,6 +203,31 @@ function conversation(r: Request): string {
   return [...past, `Shopper: ${JSON.stringify(r.message)}`].join("\n").slice(-9000);
 }
 
+/** The chat carries displayed names and USD prices, not a selected product ID.
+ * Count a single unambiguous retained listing once. Never infer its price from
+ * an assistant reply or silently choose the cheapest of multiple offers. */
+function addingToLook(message: string, past: Past[]) {
+  const follow = /^\s*keep\s+(?:the |that |this )?(.+?)\s+(?:and\s+)?add\s+(.+)$/i.exec(message);
+  const { total, each } = outfitLimits(message);
+  if (!follow || (!total && !each)) return;
+  const subject = follow[1].trim();
+  const extra = follow[2].replace(/,\s*(?=(?:\$\s*\d|under |up to |total |budget ))/ig, " ");
+  if (!total) return { extra, cap: each!, note: "" };
+  const words = subject.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+  const previous = past.at(-1)?.shown ?? [];
+  const candidates = previous.filter(line => {
+    const title: string[] = line.split(/\s+\$/)[0].toLowerCase().match(/[a-z0-9]+/g) ?? [];
+    return words.length && words.every(word => title.includes(word));
+  });
+  const value = candidates.length === 1 && /\s+\$(\d+)(?:\.(\d{1,2}))?(?: \[sizes [^\]]+\])?$/.exec(candidates[0]);
+  if (!value) return { note: "Which piece are you keeping? Tell me its listed price so I can check the total." };
+  const kept = Number(value[1]) * 100 + Number((value[2] ?? "").padEnd(2, "0"));
+  if (!Number.isSafeInteger(kept) || kept <= 0) return { note: "Confirm the price of the piece you’re keeping." };
+  if (kept >= total) return { note: "There’s no budget left for another piece at that total." };
+  const cap = Math.min(total - kept, each ?? total);
+  return { extra, cap, note: "The piece you kept was listed at " + dollars(kept) + ". That leaves up to " + dollars(cap) + " for the new piece." };
+}
+
 export async function answer(env: Env, r: Request): Promise<Answer> {
   // Every photo is measured, whatever the planner makes of it and whatever the answer is
   const checking: Checking = r.photo ? mayRead(env, { content_type: r.photo.contentType, base64: r.photo.base64 }) : Promise.resolve(undefined);
@@ -228,8 +253,16 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
     // The explicit choice wins before the check that would otherwise replan to avoid these clothes.
     // Keep photo_shows intact so an uncertain body photo still gets the same privacy checks.
     if (plan && r.photoIntent === "look") plan.copy_look = true;
-    const pieces = !plan?.under_18 && !isHate(r.message) && !NEAR_HATE.test(r.message) ? requestedSeparates(r.message) : [];
-    const named = r.photoIntent || pieces.length > 1 || pieces.some(piece => piece.audience !== "any" ||
+    const canName = !plan?.under_18 && !isHate(r.message) && !NEAR_HATE.test(r.message);
+    const keep = !r.photo && canName ? addingToLook(r.message, r.past) : undefined;
+    if (keep && !keep.extra) return { by: plan ? "ai" : "rules", reply: keep.note, rails: [] };
+    const pieces = canName ? requestedSeparates(keep?.extra ?? r.message) : [];
+    if (keep && pieces.length !== 1) return { by: plan ? "ai" : "rules", reply: "Name a single piece to add so I can check the budget.", rails: [] };
+    if (keep) {
+      pieces[0].prices.maxPriceCents = keep.cap;
+      if (plan) plan.show_again = null;
+    }
+    const named = keep || r.photoIntent || pieces.length > 1 || pieces.some(piece => piece.audience !== "any" ||
       (piece.strict && (plan?.searches.length === 1 || plan?.searches.every(s => piece.matches(s.query)))) ||
       !plan?.searches.some(s => piece.matches(s.query, s.label))) ? pieces : [];
     // A valid text plan may retain its labels and alternates. Its inferred
@@ -240,7 +273,7 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
     const worn = plan && !named.length && r.photo && SHOWS_PERSON.has(plan.photo_shows) && !plan.copy_look ? repeats(plan, r.message) : [];
     if (plan && worn.length) plan = (await planned(`\n\nYou were about to search for ${worn.map((q) => JSON.stringify(q)).join(" and ")}. That is what they already have on. Search for an outfit in other colors and other pieces.`)) ?? plan;
     const carry = !r.photo && (!plan || plan.asks_for === "outfit") ? priorOutfit(r.message, r.past.map(p => p.ask).reverse()) : undefined;
-    const { total: explicit, each } = carry ?? outfitLimits(r.message);
+    const { total: explicit, each } = keep ? { total: keep.cap, each: keep.cap } : carry ?? outfitLimits(r.message);
     if (!plan) {
       if (isHate(r.message) || NEAR_HATE.test(r.message)) {
         return { by: "rules", reply: "I can't check the designs right now. Try a different description.", rails: [] };
@@ -251,7 +284,9 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
       if (r.photo && /^(?:find (?:me )?this(?: look| outfit)?|what (?:would suit|suits) me)[?.!]?$/i.test(r.message.trim())) {
         return { by: "rules", reply: unread + " Describe the clothes or the occasion and I'll search by your words.", rails: [] };
       }
-      const byRules = await answerByRules({ ...r, photo: undefined });
+      const byRules = await answerByRules({ ...r, message: keep?.extra ?? r.message, photo: undefined,
+        ...(keep ? { requested: pieces } : {}) });
+      if (keep?.note) byRules.reply = keep.note + " " + byRules.reply;
       if (r.photo) byRules.reply = unread + " I went by your words. " + byRules.reply;
       if (explicit && byRules.rails.length && !byRules.rails.some(rail => rail.items.some(item => item.owned))) {
         if (!within(byRules.rails, [], explicit)) return { by: "rules", reply: overTotal(explicit), rails: [] };
@@ -282,6 +317,7 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
     const result = { ...(r.photo && SHOWS_PERSON.has(plan.photo_shows) ? { you: true } : {}), ...(seen ? { seen } : {}), ...(await shop(env, r, plan, checking, named, each)) };
     // Either the planner or the final product comparison can identify a shopper. A reference never opts in to try-on.
     if (r.photoIntent === "look") delete result.you;
+    if (keep?.note) result.reply = keep.note + " " + result.reply;
     if (named.length && result.rails.length && /\b(?:fits?|size)\b/i.test(r.message))
       result.reply += " A photo can’t confirm size. Check the store’s size chart against the wearer’s measurements.";
     return result;

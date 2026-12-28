@@ -28,7 +28,7 @@ const variant = (id: number, label: string, amount: number, available = true) =>
 });
 
 async function discover(message: string, audience: "masculine" | "feminine", planned: boolean, photo = false,
-    options: { title?: string; plan?: object } = {}) {
+    options: { title?: string; plan?: object; prior?: string[]; added?: number } = {}) {
   const calls: { query: string; audience: string; ceiling?: number }[] = [];
   planner.result = planned ? {
     audience, photo_shows: photo ? "shopper" : "none", asks_for: "outfit",
@@ -41,19 +41,51 @@ async function discover(message: string, audience: "masculine" | "feminine", pla
     calls.push({ query, audience: dept, ceiling: filters.price?.max });
     const products = !/dress|bikini|swimsuit|shirt|tights|stockings|jeans|clothing|jacket|coat/.test(query) ? [] : [{
       id: String(query.length) + query[0].charCodeAt(0), title: options.title ?? query,
-      variants: [variant(1, "L", 2100), variant(2, "M", 10500), variant(3, "M", 4500), variant(4, "M", 1400, false),
+      variants: options.added ? [variant(8, "M", options.added)] : [variant(1, "L", 2100), variant(2, "M", 10500), variant(3, "M", 4500), variant(4, "M", 1400, false),
         variant(5, "XL", 5900)],
     }];
     return Response.json({ result: { structuredContent: { products } } });
   });
   const result = await answer({} as Env, { message, audience, closet: [], used: new Set(),
-    past: [{ ask: "men’s shirts", reply: "", shown: [] }],
+    past: [{ ask: "men’s shirts", reply: "", shown: options.prior ?? [] }],
     ...(photo ? { photo: { contentType: "image/jpeg", base64: "" }, photoIntent: "me" as const } : {}) });
   expect(result.by).toBe(planned ? "ai" : "rules");
-  return { calls, items: result.rails.flatMap(rail => rail.items) };
+  return { calls, items: result.rails.flatMap(rail => rail.items), reply: result.reply };
 }
 
 for (const planned of [false, true]) {
+  test.each([
+    ["$100 total", 5800, 5800, true],
+    ["$100 total", 5801, 5800, false],
+    ["$100 total", 7000, 5800, false],
+    ["$100 each", 7000, 10000, true],
+    ["$100 total, $50 each", 5100, 5000, false],
+  ] as const)("kept shirt counts once: %s and new piece %d, planner " + planned, async (limit, added, ceiling, found) => {
+    const result = await discover("Keep the shirt and add stockings, " + limit, "masculine", planned, false, {
+      prior: ["Band T-shirt $42", "Blue dress $88"], added, title: "Black stockings",
+      plan: { total_usd: 100, show_again: 1, searches: [{ label: "Shirt", query: "shirt" }, { label: "Jacket", query: "jacket" }] },
+    });
+    expect(result.calls).toEqual([{ query: "stockings", audience: "any", ceiling }]);
+    expect(result.items.map(item => item.priceCents)).toEqual(found ? [added] : []);
+    if (limit === "$100 total") expect(result.reply).toContain("$58");
+  });
+  test.each([[], ["Band shirt"], ["Band shirt $42", "Other shirt $35"], ["Band shirt $42.001"],
+    ["Band shirt $100"], ["Band shirt $120"], ["Band shirt $42 [sizes S, L]", "Gold shirt"]].map(prior => ({ prior })))(
+    "unknown, ambiguous or exhausted shared budget issues no search, planner " + planned + " ($prior)",
+    async ({ prior }) => {
+      const result = await discover("Keep the shirt and add stockings, $100 total", "feminine", planned, false, { prior });
+      expect(result.items).toEqual([]);
+      expect(result.calls).toEqual([]);
+      expect(result.reply).toMatch(/price|budget|left/i);
+    });
+  test("retained price preserves cents and listed sizes, planner " + planned, async () => {
+    const result = await discover("Keep the shirt and add stockings, $100 total", "masculine", planned, false, {
+      prior: ["Band T-shirt $42.01 [sizes S, M]"], added: 5799, title: "Black stockings",
+    });
+    expect(result.calls).toEqual([{ query: "stockings", audience: "any", ceiling: 5799 }]);
+    expect(result.items).toHaveLength(1);
+    expect(result.reply).toContain("$57.99");
+  });
   test.each([
     ["I am a man looking for a women’s red dress shirt", "red dress shirt", "Female"],
     ["I am a man and want a women’s black coat", "black coat", "Female"],

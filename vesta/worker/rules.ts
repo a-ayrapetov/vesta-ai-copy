@@ -340,7 +340,8 @@ const LABELS: Record<Garment, string> = { top: "Top", outerwear: "Jacket", botto
 const CLOSET = /\b(my wardrobe|my closet|what (?:do )?i (?:own|have)|do i (?:own|have)|pieces? i (?:own|have))\b/i;
 const single = (label: string, items: Item[]): Rail[] => (items.length ? [{ label, items }] : []);
 
-export async function answerByRules(r: Pick<Request, "message" | "photo" | "photoIntent" | "past" | "fit" | "closet" | "used"> & { audience?: ProfileAudience }): Promise<{ reply: string; rails: Rail[] }> {
+export async function answerByRules(r: Pick<Request, "message" | "photo" | "photoIntent" | "past" | "fit" | "closet" | "used"> &
+    { audience?: ProfileAudience; requested?: ReturnType<typeof requestedSeparates> }): Promise<{ reply: string; rails: Rail[] }> {
   const { closet } = r;
   const earlier = r.past.map((p: Past) => p.ask).filter(Boolean).reverse(); // newest first
   const message = r.photo ? r.message : priorOutfit(r.message, earlier)?.subject ?? r.message;
@@ -369,7 +370,7 @@ export async function answerByRules(r: Pick<Request, "message" | "photo" | "phot
       : { reply: `Nothing in your closet matches that. I go by the name of each piece, so put the color and type in it, like "Black leather jacket".`, rails: [] };
   }
 
-  const requested = requestedSeparates(message);
+  const requested = r.requested ?? requestedSeparates(message);
   if (requested.length) {
     const rails = await searchLook(requested, s);
     if (!rails.length) return { rails, reply: NOTHING };
