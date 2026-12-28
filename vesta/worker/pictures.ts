@@ -51,6 +51,34 @@ export function within(p: Picture, size: number, box: Box = { left: 0, top: 0, r
   return draw(p, box, Math.max(1, Math.round(w * k)), Math.max(1, Math.round(h * k)));
 }
 
+/** Give the product more of Klein's small reference frame without guessing at its
+ * silhouette. Require broad, uninterrupted white margins around a substantial
+ * subject. The tighter alternative must still include every nonwhite pixel. */
+export function studioFrames({ width, height, data }: Picture) {
+  if (Math.min(width, height) < 96 || Math.max(width, height) > 1024) return;
+  let left = width, right = 0, top = height, bottom = 0, pixels = 0;
+  for (let y = 0, i = 0; y < height; y++) for (let x = 0; x < width; x++, i += 4) {
+    // Even a one-level difference from the white background can be pale fabric.
+    if (data[i] === 255 && data[i + 1] === 255 && data[i + 2] === 255) continue;
+    pixels++;
+    left = Math.min(left, x);
+    right = Math.max(right, x + 1);
+    top = Math.min(top, y);
+    bottom = Math.max(bottom, y + 1);
+  }
+  // Sparse marks and nearly solid rectangles may be only the artwork on a
+  // white garment. Leave those ambiguous references in their original frame.
+  if (right - left < width * 0.4 || bottom - top < height * 0.4) return;
+  const fill = pixels / ((right - left) * (bottom - top));
+  if (fill < 0.3 || fill > 0.95) return;
+  const span = Math.max(right - left, bottom - top);
+  const margin = Math.ceil(span * 0.1);
+  if (Math.min(left, top, width - right, height - bottom) < margin ||
+      span + margin * 2 > Math.max(width, height) * 0.9) return;
+  const frame = (pad: number) => ({ left: left - pad, right: right + pad, top: top - pad, bottom: bottom + pad });
+  return { standard: frame(margin), detail: frame(Math.max(2, Math.ceil(span * 0.025))) };
+}
+
 /** Two pictures next to each other on a white square. */
 export function sideBySide(a: Picture, b: Picture, size: number): Picture {
   const out = { width: size, height: size, data: new Uint8Array(size * size * 4).fill(255) };

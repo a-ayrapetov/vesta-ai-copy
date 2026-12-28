@@ -3,7 +3,7 @@ import { encode as encodePng } from "fast-png";
 import { deploymentArgs, readConfig } from "../scripts/release";
 import { ask } from "../worker/ai";
 import { admitVisit, reserveAI } from "../worker/data";
-import { mayRead } from "../worker/eyes";
+import { inspect, mayRead } from "../worker/eyes";
 import { open } from "../worker/pictures";
 import { outfitLimits } from "../worker/rules";
 import { shopChoice } from "../shared/offer";
@@ -12,6 +12,27 @@ import { isEyes, isPlan, isTryOn, KEY, offered, PHOTO, TINY, plan, RECORDED, say
 
 afterEach(() => vi.unstubAllGlobals());
 afterAll(stopServer);
+
+test.each([
+  [0.9, 0.9, true], [0.89, 0.99, false], [0.99, 0.89, false], [0.99, undefined, undefined],
+] as const)("hosiery needs both lower legs and unobstructed fabric space (%s, %s)", async (legs, space, expected) => {
+  const { env, aiCalls } = await server({ ai: ({ input }) => {
+    const result = sees(() => 0.99, input);
+    if (input.questions.visibleLegs) {
+      result.answers.visibleLegs.noul = legs;
+      if (space !== undefined && result.answers.visibleCalves) result.answers.visibleCalves.noul = space;
+      else delete result.answers.visibleCalves;
+    }
+    return result;
+  } });
+  const pic = { content_type: "image/jpeg", base64: PHOTO.split(",")[1] };
+  const result = await inspect(env, pic, [pic]);
+  expect(result?.visibleLegs).toBe(expected);
+  const questions = aiCalls.find(c => c.input.questions.visibleLegs)!.input.questions;
+  expect(questions.visibleLegs.instructions).toMatch(/both lower legs.*ankles.*trousers.*crop/i);
+  expect(questions.visibleCalves.instructions).toMatch(/both calves.*without lifting or moving/i);
+  expect(aiCalls).toHaveLength(2);
+});
 
 test("short phones: keep portrait cards clear and make the landscape follow-up accessible", async () => {
   const { readFileSync } = await import("node:fs");

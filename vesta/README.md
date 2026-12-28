@@ -49,7 +49,7 @@ See [CLOUDFLARE.md](CLOUDFLARE.md) before deploying. Keep existing site credenti
    What nobody finds under one name is searched once more under its other name.
 4. **Pick.** The stylist chooses and writes one or two sentences. For a clear change like “Actually, navy in XL”, the original garment and budget carry over. Current stock and fit still need checking at the store.
 
-Try it on uses FLUX.2 klein 4B first and 9B for a retry. Clef-2 checks for one clearly visible adult and suitable clothing, including opaque swimwear.
+Try it on normally starts individual pieces with FLUX.2 Klein 4B. A studio shirt or hosiery photo with wide white margins can use a tighter view. An isolated print or pattern mismatch can use the existing second attempt with a closer 4B view. Other retries and full outfits retain the 9B and Dev paths. All comparisons use the original product photos. Clef-2 checks for one clearly visible adult and suitable clothing, including opaque swimwear. Hosiery requires a clear view of both lower legs and space for the pattern without moving existing clothes.
 Underwear, lingerie and transparent garments are excluded. A close-up helps retain the face. Before showing a result Vesta checks identity, hair, proportions,
 coverage and whether the requested clothing changed. For a single top or bottom in a full photo it checks that the opposite garment stayed the same.
 
