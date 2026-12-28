@@ -33,9 +33,11 @@ async def exercise(browser, case):
             body = req.post_data_json
             text = body["message"]
             posts.append((text, len(body["mine"]["past"]), body.get("retryWithoutAI")))
+            if case == "interrupted" and len(posts) <= 2:
+                return await route.abort("connectionreset")
             if case == "failed" and len(posts) == 1:
                 return await route.fulfill(status=500, json={"message": "Test error"})
-            if case != "failed" and len(posts) == 1:
+            if case in ("manual", "reconnect") and len(posts) == 1:
                 first.set()
                 await release.wait()
             answer = dict(step="done", ask=text, reply="Reply to " + text, rails=[])
@@ -90,6 +92,23 @@ async def exercise(browser, case):
             await expect(page.locator("#height")).to_have_value("172")
             await expect(page.locator("#bust")).to_have_value("96")
             assert not posts
+        elif case == "interrupted":
+            # The first tap sends an offline draft for the first time. Later taps
+            # may have lost a paid answer and must respect the no-AI notice.
+            await ask(QUESTIONS[0])
+            retry = page.get_by_role("button", name="Try now", exact=True)
+            await expect(retry).to_be_visible()
+            assert not posts
+            await page.evaluate("window.connected = true")
+            await retry.click()
+            notice = page.locator(".turn [role=alert]")
+            await expect(notice).to_contain_text("retry without AI")
+            assert posts == [(QUESTIONS[0], 0, False)], posts
+            await retry.click()
+            await expect(notice).to_contain_text("retry without AI")
+            await retry.click()
+            await expect(page.locator(".turn .reply")).to_have_text("Reply to " + QUESTIONS[0])
+            assert posts == [(QUESTIONS[0], 0, flag) for flag in (False, True, True)], posts
         elif case == "failed":
             await page.evaluate("window.connected = true")
             await ask(QUESTIONS[0])
@@ -127,7 +146,7 @@ async def main():
     async with async_playwright() as api:
         for engine in (api.chromium, api.webkit):
             async with await engine.launch(headless=True) as browser:
-                for case in ("failed", "fit", "manual", "reconnect"):
+                for case in ("interrupted", "failed", "fit", "manual", "reconnect"):
                     await exercise(browser, case)
 
 
