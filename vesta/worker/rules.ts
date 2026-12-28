@@ -101,23 +101,49 @@ function matchesPiece(pattern: RegExp, query: string, title: string) {
 // A restriction on which products to show is a shopping filter. Resolve
 // it before the opt-out and price readers see "don't show" or "over".
 export function productLimits(message: string) {
-  const filter = /(?:^|[.,;!?]\s*|\s+(?:and|but)\s+)(?:please\s+)?(?:don['’]t|do not)\s+(?:show|suggest|recommend) (?:me )?(?:any )?(?:items?|products?)\s+(.+?)\s*[.!?]?$/i.exec(message);
-  if (!filter) return message;
-  const request = message.slice(0, filter.index).trim();
-  if (!request) return message;
-  const condition = filter[1];
-  const ceiling = /^(?:that cost )?(?:above|over|more than)\s+(\$?\d+(?:\.\d{1,2})?)$/i.exec(condition);
+  // Match a whole, qualified clause. Leave bare refusals and unsupported
+  // conditions visible to adviceOnly, even beside a valid price restriction.
+  const filter = /(?:^|[.,;!?]\s*|\s+(?:and|but)\s+)(?:please\s+)?(?:don['’]t|do not)\s+(?:show|suggest|recommend)\s+(?:me\s+)?(?:any\s+)?(?:items?|products?)\s+(?:(?:that cost )?(?:above|over|more than)\s+(\$?\d+(?:\.\d{1,2})?)|(that cost more)|in ([a-z]+))(?:,?\s+please)?(?=\s*(?:[.,;!?](?!\d)|$|(?:and|but)\s+))/gi;
+  let ceiling: string | undefined, color: string | undefined, relative = false;
+  const body = message.replace(filter, (phrase, amount: string, more: string, shade: string) => {
+    if (amount) {
+      const value = amount.replace("$", "");
+      if (!ceiling || Number(value) < Number(ceiling)) ceiling = value;
+    } else if (more) relative = true;
+    else if (!color && extractColorTerms(shade).length) color = shade;
+    else return phrase;
+    return " ";
+  });
+  if (body === message || adviceOnly(body)) return message;
+  const order = body.trim().replace(/^(?:[.,;!?]\s*|(?:and|but)\s+)+/i, "")
+    .replace(/[.?!;,]+$/, "").replace(/,?\s+please$/i, "").trim();
+  if (!order || /^(?:how|what|why|when|can you explain|explain)\b/i.test(order)) return message;
+
+  // Place the budget before trailing exclusions so they still apply to the
+  // requested garment. Keep decimal points inside their amount.
+  const split = order.search(/(?:[,;.!?]\s*|\s+)(?:no|without|skip|avoid|except|not)\s+/i);
+  let request = split < 0 ? order : order.slice(0, split).trim();
+  const exclusions = split < 0 ? "" : order.slice(split);
+  // A filter alone, a further exclusion or a question about care is not
+  // permission to start browsing.
+  if (/^(?:no|not|skip|avoid|without)\b/i.test(request) ||
+      !/\b(?:show|find|get|give|buy|search|want|need|looking for|would like)\b/i.test(request)
+      && ![...categories, ...extras].some(c => c.pattern.test(request))) return message;
   if (ceiling) {
-    // Repeating a ceiling must never erase or relax the first one.
-    const earlier = /\s+(?:under|below|up to|at most)\s+\$?(\d+(?:\.\d{1,2})?)$/i.exec(request);
-    if (!earlier) return request + " up to " + ceiling[1];
-    if (Number(earlier[1]) <= Number(ceiling[1].replace("$", ""))) return request;
-    return request.slice(0, earlier.index) + " up to " + ceiling[1];
+    const limit = (piece: string) => {
+      const earlier = /\s+(?:under|below|up to|at most)\s+\$?(\d+(?:\.\d{1,2})?)(?=\s|$)/i.exec(piece);
+      if (!earlier) return piece + " up to $" + ceiling;
+      if (Number(earlier[1]) <= Number(ceiling)) return piece;
+      return piece.slice(0, earlier.index) + " up to $" + ceiling + piece.slice(earlier.index + earlier[0].length);
+    };
+    // Keep a price on its own item. Do not divide a color phrase or range.
+    const pair = request.split(/\s+(?:and|&|\+)\s+/i);
+    const slots = pair.length === 2 && pair.every(part =>
+      [...categories, ...extras].some(c => c.pattern.test(part)));
+    request = slots ? pair.map(limit).join(" and ") : limit(request);
   }
-  if (/^that cost more$/i.test(condition) && priceBounds(request).maxPriceCents) return request;
-  const color = /^in ([a-z]+)$/i.exec(condition);
-  if (color && extractColorTerms(color[1]).length) return request + ", no " + color[1];
-  return message;
+  if (relative && !priceBounds(request).maxPriceCents) return message;
+  return request + (color ? ", except " + color : "") + exclusions;
 }
 
 // A shopper can ask for advice at either end of a question. Check this
