@@ -551,6 +551,8 @@ test("merchant color labels cannot instruct the renderer or change the garment c
 test.each([
   ["Black lace-top stockings", "Diamond net stay-ups"],
   ["Black tights", "Black stockings shown with leather boots"],
+  ...["Sheer thigh highs", "Black thigh-highs", "Fishnet thigh highs", "Lace-top thigh highs"]
+    .flatMap(name => [[name, "Diamond net stay-ups"], ["Diamond net stay-ups", name]]),
 ])("reject competing legwear before any photo fetch or inspection: %s and %s", async (a, b) => {
   const { answer, drawn, aiCalls, fetched } = await preview([a, b], [{}]);
   expect(answer.status).toBe(422);

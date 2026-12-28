@@ -1,5 +1,13 @@
 # What changed in Vesta, and why
 
+## 2026-12-28 | Recognize hyphenated hosiery titles from retail listings
+
+A nonbreaking hyphen or typographic dash in thigh highs, stay-ups or hold-ups no longer lets a second pair bypass the fitting checks. Classification normalizes the separator locally. The displayed title and stored offer are unchanged.
+
+## 2026-12-28 | Recognize thigh highs as another hosiery choice
+
+Thigh highs and stay-ups now conflict before fitting inspection, in either order. Boots, high-top shoes, socks and shirts keep their own categories. Tests verify that a conflicting pair fetches no product photos and makes no model calls.
+
 ## 2026-12-28 | Offer one pair of hosiery per fitting
 
 Stockings, stay-ups and tights share one slot in the outfit shortcut and Saved. The shortcut counts the first alternative once. Saved keeps both choices available and asks the shopper to resolve competing pieces before showing an outfit total or opening the fitting room. The service stops a conflicting request before fetching references or inspecting the shopper.
