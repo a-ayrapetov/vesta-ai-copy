@@ -483,3 +483,27 @@ for (const planned of [false, true]) {
     if (!cap) expect(result.reply).toMatch(/name|which|confirm/i);
   });
 }
+
+for (const planned of [false, true]) {
+  const plan = { searches: [{ label: "Boots", query: "boots" }, { label: "Jeans", query: "blue jeans" }] };
+  for (const message of [
+    "Find blue jeans. Don't show me products over $50.",
+    "Find blue jeans. Please do not show me any products above $50.",
+    "Find blue jeans under $60. Don't show me products over $50.",
+    "Find blue jeans under $50. Don't show me products over $60.",
+    "Show blue jeans under $50. Don't suggest items that cost more.",
+    "Find blue jeans under $50. Don't show me products in red.",
+  ]) {
+    test.each([5000, 5001])("qualified product exclusion at %i cents, " + message + " planner " + planned, async added => {
+      const result = await discover(message, "feminine", planned, false, { added, plan });
+      expect(result.calls.map(({ query, ceiling }) => [query, ceiling])).toEqual([["blue jeans", 5000]]);
+      expect(result.items.map(item => item.priceCents)).toEqual(added === 5000 ? [5000] : []);
+    });
+  }
+  test("excluded color cannot be returned as a blue variant, planner " + planned, async () => {
+    const result = await discover("Find blue jeans under $50. Don't show me products in red.",
+      "feminine", planned, false, { plan, title: "Red and blue jeans", added: 3500 });
+    expect(result.calls.map(c => c.ceiling)).toEqual([5000]);
+    expect(result.items).toHaveLength(0);
+  });
+}

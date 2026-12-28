@@ -13,7 +13,7 @@ import { ask, type Photo } from "./ai";
 import type { Env } from "./env";
 import { look, MAX_PHOTOS, mayRead } from "./eyes";
 import { deriveFitTags, fitGuidelines, hasFitSignal, scoreFit } from "./fit";
-import { adviceOnly, answerByRules, missingSeparate, NOTHING, outfitLimits, withoutGroupLimit, previousItemRequest, priorOutfit, requestedSeparates } from "./rules";
+import { adviceOnly, productLimits, answerByRules, missingSeparate, NOTHING, outfitLimits, withoutGroupLimit, previousItemRequest, priorOutfit, requestedSeparates } from "./rules";
 import { searchShops, ShopError, type ShopQuery } from "./shop";
 import { extractColorTerms, garmentOf, isHate, isLuxury, NEAR_HATE } from "./words";
 
@@ -247,7 +247,9 @@ function addingToLook(message: string, past: Past[]) {
 }
 
 export async function answer(env: Env, r: Request): Promise<Answer> {
-  const advice = adviceOnly(r.message);
+  const text = productLimits(r.message);
+  if (text !== r.message) r = { ...r, message: text };
+  const advice = adviceOnly(text);
   if (advice) return { by: "rules", reply: advice, rails: [] };
   // Every photo is measured, whatever the planner makes of it and whatever the answer is
   const checking: Checking = r.photo ? mayRead(env, { content_type: r.photo.contentType, base64: r.photo.base64 }) : Promise.resolve(undefined);
@@ -287,7 +289,7 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
     const named = keep || r.photoIntent || pieces.length > 1 || pieces.some(piece => piece.only || piece.requestedSize || piece.audience !== "any" ||
       // Multiple phrasings of one row share the shopper's constraints. A
       // conflicting alternate cannot turn a required color into a preference.
-      (piece.strict && (plan?.asks_for === "one garment" ||
+      (piece.strict && (piece.prices.maxPriceCents || plan?.asks_for === "one garment" ||
         plan?.searches.every(s => s.label.toLowerCase() === firstLabel))) ||
       !plan?.searches.some(s => piece.matches(s.query, s.label))) ? pieces : [];
     // A valid text plan may retain its labels and alternates. Its inferred

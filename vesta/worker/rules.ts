@@ -97,6 +97,28 @@ function matchesPiece(pattern: RegExp, query: string, title: string) {
   return swimPiece(title) === role;
 }
 
+// A restriction on which products to show is a shopping filter. Resolve
+// it before the opt-out and price readers see "don't show" or "over".
+export function productLimits(message: string) {
+  const filter = /(?:^|[.,;!?]\s*|\s+(?:and|but)\s+)(?:please\s+)?(?:don['’]t|do not)\s+(?:show|suggest|recommend) (?:me )?(?:any )?(?:items?|products?)\s+(.+?)\s*[.!?]?$/i.exec(message);
+  if (!filter) return message;
+  const request = message.slice(0, filter.index).trim();
+  if (!request) return message;
+  const condition = filter[1];
+  const ceiling = /^(?:that cost )?(?:above|over|more than)\s+(\$?\d+(?:\.\d{1,2})?)$/i.exec(condition);
+  if (ceiling) {
+    // Repeating a ceiling must never erase or relax the first one.
+    const earlier = /\s+(?:under|below|up to|at most)\s+\$?(\d+(?:\.\d{1,2})?)$/i.exec(request);
+    if (!earlier) return request + " up to " + ceiling[1];
+    if (Number(earlier[1]) <= Number(ceiling[1].replace("$", ""))) return request;
+    return request.slice(0, earlier.index) + " up to " + ceiling[1];
+  }
+  if (/^that cost more$/i.test(condition) && priceBounds(request).maxPriceCents) return request;
+  const color = /^in ([a-z]+)$/i.exec(condition);
+  if (color && extractColorTerms(color[1]).length) return request + ", no " + color[1];
+  return message;
+}
+
 // A shopper can ask for advice at either end of a question. Check this
 // before planning so a suggested catalog lookup cannot override the request.
 export function adviceOnly(message: string) {
@@ -468,10 +490,11 @@ const single = (label: string, items: Item[]): Rail[] => (items.length ? [{ labe
 export async function answerByRules(r: Pick<Request, "message" | "photo" | "photoIntent" | "past" | "fit" | "closet" | "used"> &
     { audience?: ProfileAudience; requested?: ReturnType<typeof requestedSeparates> }): Promise<{ reply: string; rails: Rail[] }> {
   const { closet } = r;
-  const advice = adviceOnly(r.message);
+  const text = productLimits(r.message);
+  const advice = adviceOnly(text);
   if (advice) return { reply: advice, rails: [] };
   const earlier = r.past.map((p: Past) => p.ask).filter(Boolean).reverse(); // newest first
-  const message = r.photo ? r.message : priorOutfit(r.message, earlier)?.subject ?? r.message;
+  const message = r.photo ? text : priorOutfit(text, earlier)?.subject ?? text;
   const shownNames = r.past.flatMap((p) => p.shown);
   const spoken = [message, ...earlier].map(detectAudience).find((a) => a !== "any");
   const audience: Audience = spoken ?? r.audience ?? "any";
