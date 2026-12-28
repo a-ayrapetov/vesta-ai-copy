@@ -29,6 +29,9 @@ it("the fitting shortcut keeps separates but treats two complete swimsuits as al
     const hat = rail("Hats", "Straw hat");
     expect(ids(unclear, shoes, hat)).toEqual([]);
     expect(ids(shoes, hat, unclear)).toEqual([]);
+    const jeans = rail("Jeans", "Blue jeans");
+    expect(ids(jeans, set, shoes)).toEqual([]);
+    expect(ids(set, jeans, shoes)).toEqual([]);
     expect(ids(set, other, shoes)).toEqual([set.items[0].id, shoes.items[0].id]);
     expect(ids(set, top, bottom)).toEqual([set.items[0].id]);
     expect(ids(rail("Dresses", "White dress shirt"), rail("Pants", "Dress pants"))).toHaveLength(2);
@@ -42,6 +45,8 @@ it("the fitting shortcut keeps separates but treats two complete swimsuits as al
 it.each([
   ["Azure bikini top", "top"], ["Two-piece bikini top", "top"],
   ["Bikini set top only", "top"], ["Bikini set, bottoms only", "bottom"],
+  ["Short sleeve swimsuit shirt", "top"],
+  ["Rash guard swimsuit shirt", "top"],
   ["Azure bikini bottoms match our top", "bottom"],
   ["Bikini top, matching bottoms sold separately", "top"],
   ["Bikini bottoms sold separately from the top", "bottom"],

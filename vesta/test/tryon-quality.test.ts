@@ -327,3 +327,43 @@ test("complete preview needs no partial warning", async () => {
   expect(answer.status).toBe(200);
   expect(answer.headers.get("x-vesta-note")).toBeNull();
 });
+
+const halves = ["Blue bikini top", "Red bikini bottoms"];
+test.each([halves, [...halves].reverse(), ["Bikini set", "Sandals"], [...halves, "Sandals"]].map(names => ({names})))(
+  "complete swim replacement respects all selected references $names", async ({names}) => {
+    const { answer, checks, aiCalls } = await preview(names, [{}], { input: { visibleFront: 0.05 } });
+    expect(answer.status).toBe(200);
+    const { body, contentType } = aiCalls.find(isTryOn)!.input.multipart;
+    const form = await new Response(body, { headers: { "content-type": contentType } }).formData();
+    expect(form.get("prompt")).toContain("Replace the entire outfit");
+    expect(form.get("prompt")).not.toMatch(/shirt print|keep the original coat/i);
+    const q = checks[0].questions;
+    expect(q.print3 ?? q.print4).toBeUndefined();
+    expect(q.upperMatch.instructions).toContain("image " + (3 + Math.max(0, names.indexOf(halves[0]))));
+    expect(q.lowerMatch.instructions).toContain("image " + (3 + Math.max(0, names.indexOf(halves[1]))));
+    expect(aiCalls.some(c => /side by side/i.test(c.input.messages?.[0].content ?? ""))).toBe(true);
+  });
+test.each([{ upperMatch: 0.84 }, { lowerMatch: undefined }, { selectedOnly: 0.89 }, { pose: 0.89 }, { covered: 0.89 }])(
+  "reject incomplete, obscured or altered swim replacement %j", async fault => {
+    expect((await preview(halves, [fault])).answer.status).toBe(503);
+  });
+test.each([[halves[0], halves[0]], ["Bikini set", halves[1]], ["Bikini top and bottoms sold separately"]].map(names => ({names})))(
+  "prevent inspection of conflicting or uncertain swim listings $names", async ({names}) => {
+    const { answer, aiCalls } = await preview(names, [{}]);
+    expect(answer.status).toBe(422);
+    expect(aiCalls).toHaveLength(0);
+  });
+
+
+test("one swim top cannot substitute a full outfit or bypass a closed coat", async () => {
+  const { answer, drawn } = await preview([halves[0]], [{}], { input: { visibleFront: 0.05 } });
+  expect(answer.status).toBe(422);
+  expect(drawn).toBe(0);
+});
+
+test.each([{ minor: 0.95 }, { adult: 0.1 }, { bareInput: 0.95 }, { covered2: 0.01 }])(
+  "complete swimwear never overrides adult and opacity checks %j", async input => {
+    const { answer, drawn } = await preview(halves, [{}], { input });
+    expect(answer.status).toBe(422);
+    expect(drawn).toBe(0);
+  });

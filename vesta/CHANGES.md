@@ -5,6 +5,12 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 
 
 
+## 2026-12-27 | Exact selection for opaque swim replacements
+
+The two selected references previously followed the shirt path. A fastened coat blocked a complete outfit and a generic match could hide a substituted half. The fitting now maps both halves to their original images, requests no extra layers and verifies each component and the independent body comparison. A single half keeps the other garment. Unclear contents and duplicate slots stop before model inspection. Ask suppresses a conflicting shortcut in either order. The adult, identity, opacity, consent, moderation and spending gates still apply.
+
+Synthetic regression evidence in test/tryon-quality.test.ts and test/swim.test.ts. True photo quality and media permission remain open.
+
 ## 2026-12-27 | Fitting recovery after exclusions
 
 | Shopper problem | Change | Evidence |

@@ -102,6 +102,7 @@ export function Ask({ turns, questions, opening, busy, onAsk, onAgain }: AskProp
 export function firstLook(rails: ProductRail[]) {
   const kinds = new Set<string>();
   const look = [];
+  let selectedSuit = false, ordinaryClothes = false;
   for (const rail of rails) {
     const item = rail.items[0];
     if (!item) continue;
@@ -110,6 +111,8 @@ export function firstLook(rails: ProductRail[]) {
     if (swim === "uncertain") return [];
     // One complete suit fills both slots. Separates keep their own positions in rail order.
     if (swim === "set") {
+      if (ordinaryClothes) return [];
+      selectedSuit = true;
       if (kinds.has("top") || kinds.has("bottom")) continue;
       kinds.add("top");
       kinds.add("bottom");
@@ -117,6 +120,10 @@ export function firstLook(rails: ProductRail[]) {
       continue;
     }
     const kind = swim ?? garmentOf(`${rail.label} ${item.name}`);
+    if (!swim && ["top", "bottom", "dress"].includes(kind)) {
+      if (selectedSuit) return [];
+      ordinaryClothes = true;
+    }
     const key = kind === "unknown" || kind === "accessory" ? rail.label : kind;
     if (kinds.has(key)) continue;
     kinds.add(key);

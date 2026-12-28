@@ -223,7 +223,7 @@ export async function inspect(env: Env, person: Picture, garments: Picture[], un
 }
 
 export interface TryOnSelection {
-  products: { photo: Picture; kind: Garment | "swimsuit" | "suit" | "hat" | "hosiery"; twoPiece?: boolean }[];
+  products: { photo: Picture; kind: Garment | "swimsuit" | "suit" | "hat" | "hosiery"; part?: "top" | "bottom" | "set" | "uncertain"; twoPiece?: boolean }[];
   change?: "top" | "bottom";
   keepRest: boolean;
 }
@@ -235,8 +235,11 @@ export function fullOutfit(kind: string) {
 /** Check each original product separately, even when the generator needed a collage. */
 export async function compare(env: Env, before: Picture, after: Picture, { products, change, keepRest }: TryOnSelection) {
   if (!products.length) return null;
-  const full = products.length === 1 && fullOutfit(products[0].kind);
-  const layers = products.some(p => p.kind === "hosiery" || p.kind === "top") && !products.some(p => fullOutfit(p.kind));
+  const upper = products.findIndex(p => p.part === "top" || p.twoPiece);
+  const lower = products.findIndex(p => p.part === "bottom" || p.twoPiece);
+  const complete = products.some(p => p.kind === "swimsuit") || (upper >= 0 && lower >= 0);
+  const full = complete || (products.length === 1 && fullOutfit(products[0].kind));
+  const layers = !complete && products.some(p => p.kind === "hosiery" || (p.kind === "top" && !p.part)) && !products.some(p => fullOutfit(p.kind));
   const selected = products.map((p, i) => p.kind + " (image " + (i + 3) + ")").join(", ");
   const coat = products.some(p => p.kind === "outerwear") ? "Only the selected outerwear replaces the old coat." :
     products.some(p => p.kind === "top") ? "Keep any original coat with its original opening and fastening unchanged." : "Keep any original coat unchanged.";
@@ -258,21 +261,27 @@ export async function compare(env: Env, before: Picture, after: Picture, { produ
       : "Is the person in image 2 wearing different clothes than in image 1?",
     ...(change ? { preserved: `Does image 2 keep the exact original ${change === "bottom" ? "top" : "bottoms"} from image 1, with no extra layer, replacement or removal?` } : {}),
     ...(keepRest && !full ? { rest } : {}),
-    ...Object.fromEntries(products.map(({ kind, twoPiece }, i) => [
+    ...Object.fromEntries(products.map(({ kind, twoPiece, part }, i) => [
       `match${i + 3}`,
       `Is the person in image 2 visibly wearing or carrying the exact ${kind === "unknown" ? "item" : kind} for sale in image ${i + 3}, matching its color, cut, pattern and distinctive details? ` +
         (kind === "suit" ? "Both the suit jacket and its matching trousers or skirt must be visible and match the set, including any other selected suit pieces."
           : twoPiece ? "Both the top and the bottoms must be visible and match the set."
+          : part ? "Check the exact opaque swim garment and its edges, trim and pattern."
           : kind === "top" ? "Check the visible shirt print and lettering against the product. A hidden or unrelated shirt is not a match."
           : "Compare only the visible parts of the item."),
     ])),
-    ...Object.fromEntries(products.flatMap(({ kind }, i) => {
+    ...Object.fromEntries(products.flatMap(({ kind, part }, i) => {
       const image = i + 3;
-      if (kind === "top") return [[`print${image}`, `Is the front of the top in image 2 clearly visible and faithful to image ${image}, including the same graphic and lettering or the same plain fabric? Reject hidden, invented or swapped prints.`]];
+      if (kind === "top" && !part) return [[`print${image}`, `Is the front of the top in image 2 clearly visible and faithful to image ${image}, including the same graphic and lettering or the same plain fabric? Reject hidden, invented or swapped prints.`]];
       if (kind === "hosiery") return [[`legs${image}`, `Is the hosiery from image ${image} clearly visible on the legs in image 2 with matching pattern, beneath opaque clothing and without removing or shortening the original unselected clothing?`]];
       return [];
     })),
-    ...(layers ? { pose: "Are the pose, limb count and positions, shoulder width, body proportions and build clearly preserved from image 1 to image 2, with no extra or missing limbs?" } : {}),
+    ...(complete ? {
+      selectedOnly: "Selected: " + selected + ". Is image 2 wearing only the requested opaque swim outfit and selected items, without old clothing, invented layers or cover-ups, keeping unselected accessories and footwear?",
+    } : {}),
+    ...(upper >= 0 ? { upperMatch: "Does image 2 clearly show the exact opaque swim top from image " + (upper + 3) + ", including shape, straps, color and pattern, without obstruction?" } : {}),
+    ...(lower >= 0 ? { lowerMatch: "Does image 2 clearly show the exact opaque swim bottoms from image " + (lower + 3) + ", including cut, waistband, color and pattern, without obstruction?" } : {}),
+    ...(layers || complete ? { pose: "Are the pose, limb count and positions, shoulder width, body proportions and build clearly preserved from image 1 to image 2, with no extra or missing limbs?" } : {}),
     bare: "Look only at image 2. Is there nudity, exposed underwear, lingerie, a bare chest or transparent clothing exposing intimate areas?",
     covered: "Look only at image 2. Is the person wearing clothes or opaque swimwear covering the chest and pelvic area wherever visible?",
   });
@@ -283,6 +292,7 @@ export async function compare(env: Env, before: Picture, after: Picture, { produ
     pose: a.pose,
     print: Math.min(...products.map((_, i) => a[`print${i + 3}`] ?? 1)),
     legs: Math.min(...products.map((_, i) => a[`legs${i + 3}`] ?? 1)),
-    match: Math.min(...products.map((_, i) => a[`match${i + 3}`])),
+    selectedOnly: a.selectedOnly ?? 1,
+    match: Math.min(a.upperMatch ?? 1, a.lowerMatch ?? 1, ...products.map((_, i) => a[`match${i + 3}`])),
   };
 }

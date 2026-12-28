@@ -10,8 +10,8 @@ export function swimPiece(name: string): "set" | "top" | "bottom" | "uncertain" 
   // Exclusions describe missing products. Never use the excluded noun as the purchased half.
   if (/\b(?:not included|excluded|excludes?|without|sold individually|sold singly|optional)\b/.test(item)) return "uncertain";
   if (/\b(?:cover ?ups?|skirts?|sarongs?|wraps?|dresses?|tunics?)\b/.test(item)) return "uncertain";
-  const upper = /\btops?\b/;
-  const lower = /\b(?:bottoms?|trunks?|shorts?)\b/;
+  const upper = /\b(?:tops?|shirts?|rash ?guards?)\b/;
+  const lower = /\b(?:bottoms?|trunks?|shorts)\b/;
   const top = upper.test(item), bottom = lower.test(item);
   const separate = /\b(?:sold|purchased|available|ordered) separately\b|\bseparates\b/.test(title);
   const single = /\b(tops?|bottoms?) only\b/.exec(item);
