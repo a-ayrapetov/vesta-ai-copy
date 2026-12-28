@@ -13,7 +13,7 @@ import { ask, type Photo } from "./ai";
 import type { Env } from "./env";
 import { look, MAX_PHOTOS, mayRead } from "./eyes";
 import { deriveFitTags, fitGuidelines, hasFitSignal, scoreFit } from "./fit";
-import { answerByRules, missingSeparate, NOTHING, outfitLimits, withoutGroupLimit, previousItemRequest, priorOutfit, requestedSeparates } from "./rules";
+import { adviceOnly, answerByRules, missingSeparate, NOTHING, outfitLimits, withoutGroupLimit, previousItemRequest, priorOutfit, requestedSeparates } from "./rules";
 import { searchShops, ShopError, type ShopQuery } from "./shop";
 import { extractColorTerms, garmentOf, isHate, isLuxury, NEAR_HATE } from "./words";
 
@@ -237,6 +237,8 @@ function addingToLook(message: string, past: Past[]) {
 }
 
 export async function answer(env: Env, r: Request): Promise<Answer> {
+  const advice = adviceOnly(r.message);
+  if (advice) return { by: "rules", reply: advice, rails: [] };
   // Every photo is measured, whatever the planner makes of it and whatever the answer is
   const checking: Checking = r.photo ? mayRead(env, { content_type: r.photo.contentType, base64: r.photo.base64 }) : Promise.resolve(undefined);
   try {
@@ -311,6 +313,10 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
     else if (each) plan.total_usd = null;
     if (plan.copy_look && !r.photo) plan.copy_look = false;
     if (named.length) {
+      if (named.some(piece => piece.only)) {
+        plan.show_again = null;
+        plan.question = "";
+      }
       const proposed = plan.searches;
       // Keep a single matching display label without moving the actual search
       // or weakening any of the shopper's constraints on the row.
@@ -601,7 +607,8 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking, named:
     ? limits.some(q => q.maxPriceCents) ? "These alternatives are above your price limit." : "These alternatives are below your price range."
     : "";
   const partial = missingSeparate(named, full);
-  const summary = partial || (picked?.reply ?? (full.length ? "Here's what the stores have." : NOTHING));
+  const summary = partial || (!named.some(piece => piece.only) && picked?.reply) ||
+    (full.length ? "Here's what the stores have." : NOTHING);
   return {
     ...(r.photo && plan.photo_shows !== "model" && !(plan.copy_look && !SHOWS_PERSON.has(plan.photo_shows)) && (person || SHOWS_PERSON.has(plan.photo_shows)) ? { you: true } : {}),
     reply: [warning, summary, !partial && plan.question].filter(Boolean).join(" "),

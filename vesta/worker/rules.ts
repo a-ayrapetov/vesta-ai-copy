@@ -73,6 +73,7 @@ const boots = /\bboots?\b/i;
 const bag = /\b(?:bags?|handbags?|purses?|totes?|clutch(?:es)?)\b/i;
 const heels = /\b(?:heels?|pumps?|stilettos?)\b/i;
 const shoes = /\b(?:shoes?|sandals?|boots?|sneakers?|footwear)\b/i;
+const coverUp = /\bcover[ -]?ups?\b/i;
 const extras = [{ pattern: bag, label: "Bags" }, { pattern: heels, label: "Heels" }, { pattern: shoes, label: "Shoes" }];
 const categories = [
   { pattern: shirt, label: "Shirts" }, { pattern: hosiery, label: "Hosiery" },
@@ -99,14 +100,29 @@ function matchesPiece(pattern: RegExp, query: string, title: string) {
 /** An explicit shopping list takes priority over a complete look suggested from a photo.
  * Keep qualifiers (including band names) on their own piece. Leave open-ended
  * styling, negations and lists containing other garments to the normal planner. */
+export function adviceOnly(message: string) {
+  if (!/(?:^|[.!?,;]\s*)(?:please\s+)?(?:no shopping\b|(?:don['’]t|do not)\s+shop\b|no product (?:suggestions|recommendations)\b)/i.test(message)) return;
+  return /\b(?:sizes?|sizing|height|measurements?|fit)\b/i.test(message)
+    ? "Height alone can't guarantee a size. Compare your measurements with the brand’s size chart. Cut and stretch affect fit."
+    : "I’ll skip store searches. What styling question can I help with?";
+}
+
 export function requestedSeparates(message: string) {
   const limitedBoots = /^boots?\s+(?:under|up to|at most|below)\b/i.test(message);
   if (!limitedBoots && !categories.some(c => c.pattern.test(message))) return [];
   // Scope attaches to the requested garment. Do not mistake an excluded
   // accessory for a second slot, or consume an unrelated negation or color.
-  const direct = message.trim().replace(/[!?.]+$/, "").replace(/\s*,?\s+please$/i, "");
+  // Keep the recipient introduction out of the product's department. Treat a
+  // final inventory sentence as context, never as an extra shopping row.
+  const direct = message.trim().replace(/[!?.]+$/, "").replace(/\s*,?\s+please$/i, "")
+    .replace(/^i(?: am|['’]m) (?:a |an )?(?:man|woman) shopping for myself[.?!]\s+/i, "")
+    .replace(/[.?!]\s+(?=(?:no|without|skip|avoid)\s+)/i, ", ")
+    .replace(/,\s*separate (?:listings|offers|items)(?=,|$)/i, "");
   const prefix = /^(?:please\s+)?(?:i\s+)?(?:(?:show|find|get|give)(?:\s+me)?|want|need|would like)\s+/i;
-  const focus = direct.replace(prefix, "").replace(/^i\s+(?=(?:only|just)\s+)/i, "");
+  const scoped = direct.replace(prefix, "").replace(/^i\s+(?=(?:only|just)\s+)/i, "");
+  const owned = /[.?!]\s+(?:i (?:already )?(?:have|own)|keep (?:my|the))\s+(.+)$/i.exec(scoped);
+  const focus = owned && !/\b(?:add|show|find|want|need|order|buy|shop|instead|not|except|but)\b/i.test(owned[1])
+    ? scoped.slice(0, owned.index) : scoped;
   const start = /^(?:only|just)\s+(?:(?:want|need)\s+)?(?:an?\s+)?/i;
   const end = /(?:,\s*|\s+)(?:(?:and\s+)?nothing else|only|by itself|alone)$/i;
   // Separate terminal exclusions before parsing the requested slots. Unrelated
@@ -114,17 +130,17 @@ export function requestedSeparates(message: string) {
   const ban = /(?:,\s*|\s+)(?:but\s+)?(?:no|without|skip|avoid)\s+(.+)$/i.exec(focus);
   const forbidden: RegExp[] = [];
   if (ban) {
-    for (const word of ban[1].split(/\s+(?:or|and)\s+|,\s*/i)) {
+    for (const word of ban[1].split(/\s+(?:or|and)\s+|,\s*(?:(?:or|and)\s+)?/i)) {
       const token = word.replace(/^(?:an?|the)\s+/i, "");
-      const term = [...extras, { pattern: jeans }].find(c => c.pattern.exec(token)?.[0] === token);
+      const term = [...extras, { pattern: jeans }, { pattern: coat }, { pattern: coverUp }].find(c => c.pattern.exec(token)?.[0] === token);
       if (term) forbidden.push(term.pattern);
       else if (/^accessories$/i.test(token)) forbidden.push(...extras.map(c => c.pattern));
       else { forbidden.length = 0; break; }
     }
   }
   const wanted = ban && forbidden.length ? focus.slice(0, ban.index).trim() : focus;
-  const only = start.test(wanted) || end.test(wanted) || forbidden.length > 0;
-  if (only) message = wanted.replace(start, "").replace(end, "").replace(/^an?\s+/i, "");
+  const only = start.test(wanted) || end.test(wanted) || forbidden.length > 0 || focus !== scoped;
+  message = only ? wanted.replace(start, "").replace(end, "").replace(/^an?\s+/i, "") : direct;
   // A dress fills both clothing slots. In a constrained outfit use an allowed
   // complementary row even when the planner has omitted the outfit entirely.
   const outfit = /^(?:(?:make|build|put together|create|style)\s+)?(?:an?\s+)?(?:outfit|(?:full|whole|complete) look)\s+around\s+(?:an?\s+)?/i;
@@ -138,7 +154,8 @@ export function requestedSeparates(message: string) {
   // with my” belongs to the existing outfit. Keep prices on their own piece.
   const pair = boots.test(message) && /\band\b|[&+]/i.test(message);
   const namedBoots = pair || limitedBoots;
-  const allowed = only ? [...categories, ...extras] : namedBoots ? [...categories, { pattern: boots, label: "Boots" }] : categories;
+  const dressPair = dress.test(message) && /\band\b|[&+]/i.test(message) && extras.some(piece => piece.pattern.test(message));
+  const allowed = only || dressPair ? [...categories, ...extras] : namedBoots ? [...categories, { pattern: boots, label: "Boots" }] : categories;
   const excluded: string[] = [];
   message = message.replace(/(?:,\s*|\s+)(?:no|not|except|avoid|without)\s+([a-z]+)(?=[.?!]?$)/i, (phrase, word: string) => {
     if (!extractColorTerms(word).length) return phrase;
@@ -164,10 +181,12 @@ export function requestedSeparates(message: string) {
     }
   }
   const pieces = [];
-  for (const part of parts) {
+  for (const slot of parts) {
     // A reference after "that matches" describes the existing outfit.
-    const [requested] = part.split(/\b(?:that|to) (?:match(?:es)?|go(?:es)? with) (?:this|that|my|her|his|the)\b/i);
-    const kinds = allowed.filter(c => c.pattern.test(requested));
+    const [target] = slot.split(/\b(?:that|to) (?:match(?:es)?|go(?:es)? with) (?:this|that|my|her|his|the)\b/i);
+    // A matching reference supplies context, never a second required color.
+    const part = target.trim().replace(/\b(jacket|coat|dress|jeans|shirts?)\s+((?:x{1,3}|[2-6]x)[ls])(?=\s+(?:under|below|up to)|$)/i, "$1 size $2");
+    const kinds = allowed.filter(c => c.pattern.test(part));
     if (kinds.length !== 1) return [];
     const { pattern, label } = kinds[0];
     if (forbidden.some(p => p.test(part))) return [];
@@ -189,6 +208,8 @@ export function requestedSeparates(message: string) {
     const category = swimTop.test(part) ? "Swim tops" : swimBottom.test(part) ? "Swim bottoms" : label;
     const accepts = (title: string) => {
       if (forbidden.some(p => p.test(title))) return false;
+      if (only && (pattern === shirt || pattern === hosiery) && !pattern.test(title)) return false;
+      if (only && /\bt[ -]?shirts?\b/i.test(query) && !/\b(?:t[ -]?shirts?|tees?)\b/i.test(title)) return false;
       if ((only || parts.length > 1) && (pattern === dress || extras.some(c => c.pattern === pattern)) && !pattern.test(title)) return false;
       if (!matchesPiece(pattern, query, title)) return false;
       if (!colors.length && !excluded.length) return true;
@@ -197,7 +218,7 @@ export function requestedSeparates(message: string) {
       return soft || !colors.length || colors.some(c => listed.includes(c));
     };
     const strict = excluded.length > 0 || (!soft && colors.length > 0) || /\bunisex\b/i.test(part);
-    pieces.push({ label: category, query, audience, requestedSize: singleSize(part), prices: itemPrices(part), only, strict, colors,
+    pieces.push({ label: category, query, audience, requestedSize: singleSize(part), prices: itemPrices(part), only: only || target !== slot, strict, colors,
       accepts, sameKind: (title: string): boolean => pattern.test(title) || (pattern === jacket && /\bbombers?\b/i.test(title)),
       matches: (q: string, label: string = ""): boolean =>
       !forbidden.some(p => p.test(q + " " + label)) && pattern.test(q) && detectAnchorCategory(q.replace(pattern, "")) === "unknown" && words.every(word => fold(q + " " + label).includes(word)) &&
@@ -422,6 +443,8 @@ const single = (label: string, items: Item[]): Rail[] => (items.length ? [{ labe
 export async function answerByRules(r: Pick<Request, "message" | "photo" | "photoIntent" | "past" | "fit" | "closet" | "used"> &
     { audience?: ProfileAudience; requested?: ReturnType<typeof requestedSeparates> }): Promise<{ reply: string; rails: Rail[] }> {
   const { closet } = r;
+  const advice = adviceOnly(r.message);
+  if (advice) return { reply: advice, rails: [] };
   const earlier = r.past.map((p: Past) => p.ask).filter(Boolean).reverse(); // newest first
   const message = r.photo ? r.message : priorOutfit(r.message, earlier)?.subject ?? r.message;
   const shownNames = r.past.flatMap((p) => p.shown);
