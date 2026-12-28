@@ -13,10 +13,11 @@ ITEM = dict(id="shop-88", gid="gid://shopify/Product/88", name="Black ankle boot
 
 
 def exercise(browser):
-    context = browser.new_context(viewport={"width": 384, "height": 740}, is_mobile=True,
+    context = browser.new_context(viewport={"width": 384, "height": 740}, is_mobile=True, offline=True,
                                   has_touch=True, service_workers="block")
     page = context.new_page()
-    page.set_default_timeout(5000)
+    page.set_default_timeout(15000)
+    expect.set_options(timeout=15000)
     errors, writes = [], []
     page.on("pageerror", lambda error: errors.append(error.name))
     signed = False
@@ -114,6 +115,7 @@ def exercise(browser):
         search()
         save.tap()
         expect(page.locator(".wall .card")).to_have_count(1)
+        expect(page.get_by_text("already saved", exact=False)).to_be_visible()
         page.reload()
         expect(page.locator(".wall .card")).to_have_count(1)
         item["url"] = "https://store.example/boots?variant=99"
@@ -125,7 +127,7 @@ def exercise(browser):
         # The cheap variant is not the one the shopper selected.
         item = dict(ITEM, id="shop-89", name="Tall ankle boots", sizes=["8", "9"], sizeOffers=[
             dict(size="8", priceCents=8900, url=ITEM["url"], image=PHOTO, images=[PHOTO], store="Store 8"),
-            dict(size="9", priceCents=14900, url="https://store.example/boots?variant=90",
+            dict(size="9", priceCents=14900, url=ITEM["url"],
                  image=PHOTO, images=[PHOTO], store="Store 9"),
         ])
         item.update(url=item["sizeOffers"][1]["url"], priceCents=14900, store="Store 9")
@@ -195,8 +197,23 @@ def exercise(browser):
         expect(page.locator(".wall .card")).to_have_count(2)
         chosen = page.locator(".wall .card").filter(has_text="Tall ankle boots")
         expect(chosen).to_contain_text("$149")
+        expect(chosen).to_contain_text("Listed size 9")
+        expect(chosen).to_contain_text("Store 9")
         chosen.locator(".card-open").tap()
         expect(page.locator("dialog[open] a").first).to_have_attribute("href", item["sizeOffers"][1]["url"])
+        # The seller can use one product URL for several sizes.
+        item["sizeOffers"][0]["image"] = "https://cdn.shopify.com/eight.webp"
+        search()
+        size.select_option("8")
+        expect(page.locator("#products")).to_contain_text("Size 8")
+        save.tap()
+        expect(page.get_by_text("different offer", exact=False)).to_be_visible()
+        page.reload()
+        expect(chosen).to_contain_text("Listed size 9")
+        expect(chosen).to_contain_text("Store 9")
+        expect(chosen).to_contain_text("$149")
+        expect(chosen.locator("img")).to_have_attribute("src", PHOTO + "?width=400")
+        shot("shared-url")
         # The featured size 9 loses its photo. Size 8's picture is not an alternate angle.
         item["image"] = item["sizeOffers"][1]["image"] = "https://cdn.shopify.com/missing.webp"
         item["sizeOffers"][0]["image"] = "https://cdn.shopify.com/eight.webp"

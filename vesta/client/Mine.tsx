@@ -1,4 +1,5 @@
 import { visitorScope } from "./workspace";
+import { offerKey } from "../shared/offerKey";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { BodyProfileInput, ProfileAudience } from "../shared/bodyProfile";
 import { SIZE } from "../shared/asked";
@@ -151,21 +152,21 @@ export function MineProvider({ children }: { children: ReactNode }) {
     },
     dropChat: (id) => { setChats(shelf.current.filter((c) => c.id !== id)); void keep(store.removeChat(id)); },
     saved: saved.map((s) => s.item),
-    isSaved: (item) => saved.some(s => s.item.id === item.id && s.item.url === item.url),
+    isSaved: (item) => saved.some(s => s.item.id === item.id && offerKey(s.item) === offerKey(item)),
     addFromShop: async (item) => {
       const kept = await keep(store.saveShopOffer(item.id, { item, at: Date.now() }));
       if (!kept) return;
       setSaved(old => newest([kept.entry, ...old.filter(s => s.item.id !== item.id)]));
       if (kept.added) return "added";
-      return kept.entry.item.url === item.url ? "existing" : "different";
+      return offerKey(kept.entry.item) === offerKey(item) ? "existing" : "different";
     },
     toggleSaved: async (item) => {
-      const has = saved.some(s => s.item.id === item.id && s.item.url === item.url);
+      const has = saved.some(s => s.item.id === item.id && offerKey(s.item) === offerKey(item));
       const result = await keep(store.toggleOffer(pendingSaves.current, { item, at: Date.now() }, has).then(entry => ({ entry })));
       if (!result) return "Couldn't change Saved. Please try again.";
       const { entry } = result;
       setSaved(old => newest([...(entry ? [entry] : []), ...old.filter(s => s.item.id !== item.id)]));
-      return entry && entry.item.url !== item.url
+      return entry && offerKey(entry.item) !== offerKey(item)
         ? "A different offer is already saved." : "";
     },
     closet: pieces.map((p) => ({ id: p.id, name: p.name, image: address(p), images: [address(p)], sizes: [], about: "", owned: true })),

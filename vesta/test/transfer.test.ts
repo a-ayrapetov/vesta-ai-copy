@@ -1,4 +1,5 @@
 import { expect, test } from "vitest";
+import { offerKey } from "../shared/offerKey";
 import { additions, makeTransfer, readTransfer, MAX_BYTES } from "../shared/transfer";
 
 const image = "https://cdn.shopify.com/s/files/1/1.jpg";
@@ -25,6 +26,14 @@ test("a changed variant, existing profile or edited look on this phone wins", ()
   expect(additions({ ...empty, saved: [coat] }, file).looks).toEqual([look]);
   expect(additions({ ...empty, looks: [{ ...look, name: "New name" }] }, file).looks).toEqual([]);
   expect(additions({ ...empty, looks: [{ ...look, id: "other" }] }, file).looks).toEqual([]);
+});
+
+test("a backup cannot silently switch an outfit to a different size at the same URL", () => {
+  const other = { ...coat, sizes: ["L"] };
+  expect(additions({ ...empty, saved: [other] }, file).looks).toEqual([]);
+  const exact = { ...look, pieces: [offerKey(coat)] };
+  expect(makeTransfer({ ...origin, looks: [exact] }, true).file).toEqual(file);
+  expect(makeTransfer({ ...origin, saved: [other], looks: [exact] }, true).skipped).toBe(1);
 });
 
 test("backups omit body hints, private data and broken looks", () => {

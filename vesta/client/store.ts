@@ -1,4 +1,5 @@
 import { localKey, visitorScope } from "./workspace";
+import { legacyOffer, offerKey, type Offer } from "../shared/offerKey";
 import type { BodyProfileInput, ProfileAudience } from "../shared/bodyProfile";
 /** The phone's own storage (IndexedDB). Everything a person has in Vesta lives here and nowhere else. */
 export type Shelf = "chats" | "saved" | "closet" | "notes";
@@ -307,30 +308,49 @@ export async function saveShopOffer<T>(id: string, entry: T) {
 }
 
 /** A stale result must not remove a different size saved under the same product ID. */
-export async function removeSavedOffer<T extends { item: { url?: string } }>(id: string, url?: string) {
+export async function removeSavedOffer<T extends { item: Offer }>(item: Offer) {
+  const { id } = item;
+  const key = offerKey(item);
+  const matches = (row?: T) => row && offerKey(row.item) === key;
+  // Pin older looks to the outgoing size before another tab can reuse this URL.
+  const legacy = legacyOffer(item);
+  const pin = (looks: Look[] = [], save: (updated: Look[]) => void) => {
+    if (!looks.some(look => look.pieces.includes(legacy))) return;
+    save(looks.map(look => ({ ...look, pieces: look.pieces.map(piece => piece === legacy ? key : piece) })));
+  };
   const prior = await run<T | undefined>("saved", "readwrite", saved => {
     const check = saved.get(id);
-    check.onsuccess = () => { if (check.result && check.result.item.url === url) saved.delete(id); };
+    check.onsuccess = () => {
+      if (!matches(check.result)) return;
+      const notes = saved.transaction.objectStore("notes");
+      const read = notes.get(LOOKS);
+      read.onsuccess = () => pin(read.result, looks => notes.put(looks, LOOKS));
+      saved.delete(id);
+    };
     return check;
-  }, memory => {
-    const current = memory.get(id) as T | undefined;
-    if (current && current.item.url === url) memory.delete(id);
+  }, entries => {
+    const current = entries.get(id) as T | undefined;
+    if (matches(current)) {
+      const notes = memory.get("notes")!;
+      pin(notes.get(LOOKS) as Look[] | undefined, looks => notes.set(LOOKS, looks));
+      entries.delete(id);
+    }
     return current;
   });
-  return prior?.item.url === url ? undefined : prior;
+  return matches(prior) ? undefined : prior;
 }
 
 /** Rapid taps may reach the handler before the previous write paints. Only
  * chain this tab's taps, and still verify the actual offer in each transaction. */
-export async function toggleOffer<T extends { item: { id: string; url?: string } }>(
+export async function toggleOffer<T extends { item: Offer }>(
   pending: Map<string, Promise<T | undefined>>, entry: T, displayedAsSaved: boolean,
 ) {
-  const { id, url } = entry.item;
+  const { id } = entry.item;
   const earlier = pending.get(id);
   const change = (async () => {
     const committed = earlier && await earlier;
-    const remove = earlier ? !!committed && committed.item.url === url : displayedAsSaved;
-    if (remove) return removeSavedOffer<T>(id, url);
+    const remove = earlier ? !!committed && offerKey(committed.item) === offerKey(entry.item) : displayedAsSaved;
+    if (remove) return removeSavedOffer<T>(entry.item);
     return (await saveShopOffer(id, entry)).entry;
   })();
   pending.set(id, change);

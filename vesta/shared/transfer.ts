@@ -1,13 +1,13 @@
 import { z } from "zod";
 import { bodyProfileInputSchema, type BodyProfileInput } from "./bodyProfile";
 import { itemSchema } from "./offer";
+import { legacyOffer as offer, offerKey } from "./offerKey";
 import type { Item } from "./types";
 
 export const MAX_BYTES = 5_000_000;
 const MAX_ITEMS = 2000;
 type Look = { id: string; name: string; pieces: string[] };
 export type Local = { saved: Item[]; looks: Look[]; fit: BodyProfileInput | null };
-const offer = (item: Item) => JSON.stringify([item.id, item.url]);
 const distinct = (keys: string[]) => keys.length === new Set(keys).size;
 
 function publicLink(value: string) {
@@ -55,8 +55,11 @@ export function makeTransfer(local: Local, includeFit: boolean) {
     const parsed = item.strip().safeParse(s);
     return parsed.success && parsed.data.images.includes(parsed.data.image) ? [parsed.data] : [];
   });
-  const available = new Set(saved.map(offer));
-  const looks = local.looks.filter(l => l.pieces.every(key => available.has(key)));
+  // Keep version 1 portable. Only shorten a reference after checking its precise offer.
+  const available = new Map(saved.map(item => [offerKey(item), offer(item)]));
+  for (const item of saved) available.set(offer(item), offer(item));
+  const looks = local.looks.filter(l => l.pieces.every(key => available.has(key)))
+    .map(l => ({ ...l, pieces: l.pieces.map(key => available.get(key)!) }));
   const file = checkFile({ format: "Vesta", version: 1, saved, looks, fit: includeFit ? local.fit : null });
   return { file, skipped: local.saved.length - saved.length + local.looks.length - looks.length };
 }
@@ -65,7 +68,8 @@ export function makeTransfer(local: Local, includeFit: boolean) {
 export function additions(local: Local, file: TransferFile): Local {
   const ids = new Set(local.saved.map(s => s.id));
   const saved = file.saved.filter(s => !ids.has(s.id));
-  const available = new Set([...local.saved, ...saved].map(offer));
+  const localOffers = new Set([...local.saved, ...saved].map(offerKey));
+  const available = new Set(file.saved.filter(item => localOffers.has(offerKey(item))).map(offer));
   const looksById = new Set(local.looks.map(l => l.id));
   const names = new Set(local.looks.map(l => l.name.trim().toLowerCase()));
   const looks = file.looks.filter(l => {

@@ -720,6 +720,30 @@ test("stylist: overlapping taps on one offer preserve toggle order without chang
   await store.drop("saved", id);
 });
 
+test("Saved: stale removals and overlapping taps cannot remove another offer at the same URL", async () => {
+  const store = await import("../client/store");
+  const id = "shop-variant";
+  const item = { id, sizes: ["9"], priceCents: 14900, currency: "USD", store: "A",
+    image: "https://cdn.shopify.com/nine.jpg", url: "https://store.example/boots" };
+  const first = { item, at: 1 };
+  const pending = new Map<string, Promise<typeof first | undefined>>();
+  await store.saveShopOffer(id, first);
+  const legacy = { id: "legacy", name: "Old look", pieces: [JSON.stringify([item.id, item.url])] };
+  await store.put("notes", store.LOOKS, [legacy]);
+  for (const change of [{ sizes: ["8"] }, { priceCents: 14901 }, { store: "B" },
+    { image: "https://cdn.shopify.com/eight.jpg" }, { currency: "CAD" }]) {
+    const different = { item: { ...item, ...change }, at: 2 };
+    const tap = () => store.toggleOffer(pending, different, false);
+    expect(await Promise.all([tap(), tap()])).toEqual([first, first]);
+    expect(await store.toggleOffer(pending, different, true)).toEqual(first);
+    expect(await store.get("saved", id)).toEqual(first);
+  }
+  expect(await store.toggleOffer(pending, first, true)).toBeUndefined();
+  const looks = await store.get<typeof legacy[]>("notes", store.LOOKS);
+  expect(looks?.[0].pieces).not.toEqual(legacy.pieces);
+  await store.drop("notes", store.LOOKS);
+});
+
 test("storefront: overlapping saves in temporary storage keep the first offer until removal", async () => {
   const store = await import("../client/store");
   const id = "shop-88";
@@ -730,9 +754,9 @@ test("storefront: overlapping saves in temporary storage keep the first offer un
   expect(await store.all("saved")).toEqual([first]);
   await store.drop("saved", id);
   expect(await store.saveShopOffer(id, other)).toEqual({ entry: other, added: true });
-  expect(await store.removeSavedOffer(id, first.item.url)).toEqual(other);
+  expect(await store.removeSavedOffer(first.item)).toEqual(other);
   expect(await store.all("saved")).toEqual([other]);
-  expect(await store.removeSavedOffer(id, other.item.url)).toBeUndefined();
+  expect(await store.removeSavedOffer(other.item)).toBeUndefined();
   expect(await store.all("saved")).toEqual([]);
 });
 

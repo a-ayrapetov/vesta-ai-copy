@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import type { Item } from "../shared/types";
+import { offerKey as offer, legacyOffer } from "../shared/offerKey";
 import { garmentOf } from "../worker/words";
 import { money, photoAt } from "./api";
 import { Card, useOpenItem, useWear } from "./Rail";
@@ -10,8 +11,6 @@ import { useMine } from "./Mine";
 import * as store from "./store";
 import "./Saved.css";
 
-// A different offer for the same product must never silently replace a chosen variant.
-const offer = (item: Item) => JSON.stringify([item.id, item.url]);
 const price = (items: Item[]) => items.every(item => item.priceCents !== undefined && (!item.currency || item.currency === "USD"))
   ? money(items.reduce((sum, item) => sum + item.priceCents!, 0)) : "Check prices";
 
@@ -30,6 +29,7 @@ export function Saved({ message, savingOffer }: { message?: string; savingOffer?
     void store.get<store.Look[]>("notes", store.LOOKS).then(list => setLooks(list ?? []), (e: Error) => setNotice(e.message));
   }, []);
   const available = new Map(saved.map(item => [offer(item), item]));
+  for (const item of saved) available.set(legacyOffer(item), item);
   const chosen = keys.flatMap(key => available.get(key) ?? []);
   const selected = chosen.map(offer);
   const kinds = chosen.map(item => garmentOf(item.name)).filter(kind => kind !== "accessory" && kind !== "unknown");
