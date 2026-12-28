@@ -4,6 +4,7 @@
  * Requests up to two pages. Shop can throttle both HTTP and successful MCP responses.
  */
 import { extractColorTerms, isFake, isHate } from "./words";
+import { KIDS } from "../shared/asked";
 import { listedColor, sellerId, variantId } from "../shared/offer";
 import type { Item } from "../shared/types";
 import type { Audience } from "./words";
@@ -175,8 +176,9 @@ export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "
   };
 }
 
-const cache = new Map<string, { at: number; items: Item[] }>();
-const pending = new Map<string, { at: number; result: Promise<Item[]> }>();
+type CatalogBatch = { items: CatalogItem[]; partial?: boolean };
+const cache = new Map<string, { at: number; items: CatalogItem[] }>();
+const pending = new Map<string, { at: number; result: Promise<CatalogBatch> }>();
 let retryAt = 0;
 export function clearShopCache() {
   cache.clear();
@@ -184,10 +186,16 @@ export function clearShopCache() {
   retryAt = 0;
 }
 
-export async function searchShops(asked: ShopQuery): Promise<CatalogItem[]> {
+interface DirectCatalog {
+  forKids: boolean;
+  pieces: { offerColors?: OfferColors; accepts: (title: string, listedColor?: string) => boolean }[];
+}
+
+export async function searchShops(asked: ShopQuery, direct?: DirectCatalog): Promise<CatalogItem[]> {
   // The store refuses a range that ends below its start; the highest price is the one that matters
   const q = asked.minPriceCents && asked.maxPriceCents && asked.minPriceCents > asked.maxPriceCents ? { ...asked, minPriceCents: undefined } : asked;
-  const key = JSON.stringify(q);
+  // Direct eligibility is derived from the search text. Never reuse an unfiltered stylist result.
+  const key = JSON.stringify(direct ? ["direct", direct.forKids, q] : q);
   const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.items;
 
@@ -197,18 +205,18 @@ export async function searchShops(asked: ShopQuery): Promise<CatalogItem[]> {
     // Give each waiter its own timeout. Only plain item data crosses requests.
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      return await Promise.race([active.result, new Promise<never>((_, reject) => {
+      return (await Promise.race([active.result, new Promise<never>((_, reject) => {
         timer = setTimeout(() => reject(new ShopError("Store search timed out")), TIMEOUT_MS);
-      })]);
+      })])).items;
     } finally {
       clearTimeout(timer);
     }
   }
-  const result = loadItems(q);
+  const result = loadItems(q, direct);
   if (pending.size < 300 || active) pending.set(key, { at: Date.now(), result });
   try {
-    const items = await result;
-    if (pending.get(key)?.result !== result) return items;
+    const { items, partial } = await result;
+    if (partial || pending.get(key)?.result !== result) return items;
     if (cache.size >= 300) cache.clear();
     cache.set(key, { at: Date.now(), items });
     return items;
@@ -217,25 +225,45 @@ export async function searchShops(asked: ShopQuery): Promise<CatalogItem[]> {
   }
 }
 
-async function loadItems(q: ShopQuery): Promise<Item[]> {
+async function loadItems(q: ShopQuery, direct?: DirectCatalog): Promise<CatalogBatch> {
   const first = await fetchPage(q).catch(async (error) => {
     if (!(error instanceof ShopError) || !error.retryable) throw error;
     await new Promise((done) => setTimeout(done, 300 + Math.random() * 300));
     return fetchPage(q);
   });
-  let products = first.products;
-  if ((q.limit ?? 0) > PAGE && first.cursor) {
-    // A failed second page is not worth losing the first one
-    const second = await fetchPage(q, first.cursor).catch(() => null);
-    if (second) products = [...products, ...second.products];
-  }
   const seen = new Set<string>();
-  const items = products.map((p) => toItem(p, "USD", q)).filter((item): item is Item => {
-    if (!item || seen.has(item.name.toLowerCase())) return false;
-    seen.add(item.name.toLowerCase());
-    return true;
-  });
-  return items;
+  const items: CatalogItem[] = [];
+  const pieces = direct?.pieces.length ? direct.pieces : [undefined];
+  const firstMatch = new Map<number, CatalogItem>();
+  function collect(products: { title?: unknown }[]) {
+    for (const product of products) {
+      // Check the complete title before clipping or deduplicating the display name.
+      const title = direct ? plain(product?.title) : "";
+      if (direct && !direct.forKids && KIDS.test(title)) continue;
+      for (const [index, piece] of pieces.entries()) {
+        const item = toItem(product, "USD", piece ? { ...q, offerColors: piece.offerColors } : q);
+        if (!item || (piece && !piece.accepts(title, item.listedColor))) continue;
+        const key = item.name.toLowerCase();
+        if (seen.has(key)) break;
+        seen.add(key);
+        if (!firstMatch.has(index)) firstMatch.set(index, item);
+        items.push(item);
+        break;
+      }
+    }
+  }
+  collect(first.products);
+  if (first.cursor && (direct ? firstMatch.size < pieces.length : (q.limit ?? 0) > PAGE)) {
+    // Keep a usable first page on throttling. Never cache an outage as no matches.
+    const next = fetchPage(q, first.cursor);
+    const second = direct && !items.length ? await next : await next.catch(() => null);
+    if (second) collect(second.products);
+    else if (direct) return { items: items.slice(0, PAGE), partial: true };
+  }
+  if (!direct) return { items };
+  // A page of tees must not push the only matching stockings past the display limit.
+  const leads = [...firstMatch.values()];
+  return { items: [...leads, ...items.filter(item => !leads.includes(item))].slice(0, PAGE) };
 }
 
 function retryDelay(header: string | null): number {

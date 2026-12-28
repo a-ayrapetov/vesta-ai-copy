@@ -4,6 +4,10 @@
 
 Another tab could replace measurements after opt-in and before preparation. Save the profile edit marker at opt-in. Check the marker and the values when preparing the copy and inside the final download transaction. A mismatch clears the choice and preview, revokes any active file URL and requires a reload and fresh opt-in. The offline two-tab phone test covers clearing, replacing and re-entering identical numbers before preparation and after preview in Chromium and WebKit.
 
+## 2026-12-28 | Check direct store results before declaring a shortage
+
+Store search and the app’s direct search could accept posters, socks or an unrelated artist, or stop at the first page after every variant failed. Verify recognized shirt and hosiery requests against the full product title and seller option. When a requested piece is missing, follow one supplied cursor and keep space for both garments within ten results. Keep a useful partial page on a store error without caching the outage. No model or photo is used. Offline coverage includes both routes, seller, price, image and link from synthetic stock, child filters, price limits, cache separation and retry.
+
 ## 2026-12-28 | Recognize hyphenated hosiery titles from retail listings
 
 A nonbreaking hyphen or typographic dash in thigh highs, stay-ups or hold-ups no longer lets a second pair bypass the fitting checks. Classification normalizes the separator locally. The displayed title and stored offer are unchanged.

@@ -3,7 +3,7 @@ import { privacy } from "./privacy";
 import * as z from "zod";
 import { https, itemSchema, listedColor } from "../shared/offer";
 import { bodyProfileInputSchema } from "../shared/bodyProfile";
-import { FOR_KIDS, KIDS, singleSize, priceBounds } from "../shared/asked";
+import { FOR_KIDS, singleSize, priceBounds } from "../shared/asked";
 import type { ChatEvent, Item, Turn } from "../shared/types";
 import { ask } from "./ai";
 import * as data from "./data";
@@ -222,9 +222,12 @@ async function catalog(message: string, sizing: Pick<ShopQuery, "sizeOffers" | "
   if (isHate(message) || NEAR_HATE.test(message)) throw new HttpError(400, "Try a different description.");
   const query = productLimits(message);
   const pieces = requestedSeparates(query);
-  const offerColors = pieces.length === 1 ? pieces[0].offerColors : undefined;
-  const matches = await searchShops({ query, limit: 10, offerColors, ...priceBounds(query), ...sizing });
-  return FOR_KIDS.test(message) ? matches : matches.filter(item => !KIDS.test(item.name));
+  const piece = pieces.length === 1 ? pieces[0] : undefined;
+  // Only narrow a direct list when we can verify every requested product.
+  // Otherwise a mixed request could quietly lose a different garment.
+  const verified = pieces.every(p => p.verifyProduct) ? pieces : [];
+  return searchShops({ query, limit: 10, offerColors: piece?.offerColors, ...priceBounds(query), ...sizing },
+    { forKids: FOR_KIDS.test(message), pieces: verified });
 }
 
 /** No visitor cookie, private profile, uploads or AI fallback on this endpoint. */
