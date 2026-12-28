@@ -1,3 +1,6 @@
+import { shopChoice } from "../shared/offer";
+import { offerKey } from "../shared/offerKey";
+import { additions, makeTransfer, readTransfer } from "../shared/transfer";
 import { runInNewContext } from "node:vm";
 import { it, expect } from "vitest";
 import source from "../client/public/shop/store.js?raw";
@@ -80,4 +83,50 @@ it("keeps an unreported size unknown even when every legacy field collides", () 
   const result = toItem(product, "USD", { sizeOffers: true });
   expect(cardFor(result)).toMatchObject({ sizeLabel: "", item: { sizes: [] } });
   expect(cardFor(result, "M")).toMatchObject({ sizeLabel: "M", item: { sizes: ["M"] } });
+});
+
+const common = { ...base, id: "shop-10", name: "Dress", currency: "USD", images: [red], sizes: ["M"], about: "" };
+const known = { ...common, variantId: "gid://shopify/ProductVariant/7", sellerId: "gid://shopify/Shop/5" };
+
+it.each(["try", "save"] as const)("passes the exact seller and variant across a scoped %s handoff", action => {
+  const scope = "e".repeat(32);
+  const pick = (change: object, workspace = scope) => shopChoice(
+    JSON.stringify({ item: { ...known, ...change }, action, at: 1, scope }), 1, action, workspace);
+  expect(pick({ scope: "forged", secret: "not-a-product-field", owned: true })).toEqual(known);
+  expect(pick({}, "a".repeat(32))).toBeNull();
+  for (const bad of ["", "token=private", "https://user:password@example.invalid", "x".repeat(201), "v\n", "../other"]) {
+    expect(pick({ variantId: bad })).toBeNull();
+    expect(pick({ sellerId: bad })).toBeNull();
+  }
+  expect(pick({ variantId: "gid://shopify/Shop/7" })).toBeNull();
+  expect(pick({ sellerId: "gid://shopify/Shop/7?token=test" })).toBeNull();
+  expect(pick({ variantId: "v-8", sellerId: "merchant_8" })).toMatchObject({ variantId: "v-8", sellerId: "merchant_8" });
+});
+
+it("a stale variant cannot remove a Saved item even when every displayed field collides", async () => {
+  const store = await import("../client/store");
+  const row = { item: known, at: 1 };
+  await store.saveShopOffer(known.id, row);
+  try {
+    const historic = JSON.stringify([common.id, common.url, ["m"], common.store, common.currency, common.priceCents, common.image]);
+    expect(offerKey(common)).toBe(historic);
+    for (const stale of [common, { ...known, variantId: "B" }, { ...known, sellerId: "B" },
+      { ...known, variantId: undefined }, { ...known, sellerId: undefined }]) {
+      expect(offerKey(stale)).not.toBe(offerKey(known));
+      expect(await store.removeSavedOffer(stale)).toEqual(row);
+      expect(await store.get("saved", known.id)).toEqual(row);
+    }
+    expect(await store.removeSavedOffer(known)).toBeUndefined();
+  } finally { await store.drop("saved", known.id); }
+});
+
+it("importing a backup cannot bind an outfit to a different variant or unknown legacy choice", () => {
+  const look = { id: "look", name: "Run", pieces: [offerKey(known)] };
+  const source = { saved: [known], looks: [look], fit: null };
+  const backup = readTransfer(JSON.stringify(makeTransfer(source, false).file));
+  expect(backup.saved).toEqual([known]);
+  for (const item of [common, { ...known, variantId: "other" }, { ...known, sellerId: "other" }]) {
+    expect(additions({ ...source, looks: [], saved: [item] }, backup).looks).toEqual([]);
+  }
+  expect(additions({ ...source, looks: [] }, backup).looks).toHaveLength(1);
 });

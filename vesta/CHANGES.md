@@ -6,6 +6,7 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 
 
 
+
 ## 2026-12-27 | Preserve references and category synonyms
 
 Two existing offline tests turned red after explicit query matching. A coordinating coat was mistaken for a second request before the shopper could see shirts. Bomber listings with no literal jacket noun lost the recorded sizes. Classify the requested phrase before the styling reference and recognize bomber jackets while still requiring the selected color. Retain the grouping control in test/server.test.ts.
@@ -19,6 +20,13 @@ An ambiguous bikini listing could be returned for a full set and then blocked at
 The two selected references previously followed the shirt path. A fastened coat blocked a complete outfit and a generic match could hide a substituted half. The fitting now maps both halves to their original images, requests no extra layers and verifies each component and the independent body comparison. A single half keeps the other garment. Unclear contents and duplicate slots stop before model inspection. Ask suppresses a conflicting shortcut in either order. The adult, identity, opacity, consent, moderation and spending gates still apply.
 
 An independent challenge also showed that single swim garments and jeans lacked the pose question. Request it for every preview, retaining full-outfit side-by-side review. Synthetic regression evidence in test/tryon-quality.test.ts and test/swim.test.ts. True photo quality and media permission remain open.
+
+## 2026-12-27 | Seller and variant identity in Saved
+
+| Shopper problem | Change | Evidence |
+|---|---|---|
+| A sign-in handoff discarded store IDs. A stale card could remove a different offer with identical visible details. | Validate the optional catalog identifiers and retain them for save, fitting and backup. Compare both IDs along with the visible offer. Keep existing exact outfit keys byte for byte when neither ID is known. | Four failures on ccc55ba. All 19 focused checks passed offline including guest scope, malformed identifiers, stale removal, legacy saved entries and conflicting outfit imports. |
+
 
 ## 2026-12-27 | Product pages shared by several variants
 

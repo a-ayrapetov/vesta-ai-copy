@@ -1,9 +1,14 @@
 import * as z from "zod";
 
 export const https = z.string().max(2000).refine((u) => u.startsWith("https://"), "must be an https link");
+// Public catalog references only. Never interpret a variant or seller as a link or login.
+const variantId = z.string().max(200).regex(/^(?:gid:\/\/shopify\/ProductVariant\/)?[\w-]+$/);
+const sellerId = z.string().max(200).regex(/^(?:gid:\/\/shopify\/Shop\/)?[\w-]+$/);
 export const itemSchema = z.object({
   id: z.string().regex(/^shop-[\w-]{1,80}$/),
   gid: z.string().startsWith("gid://shopify/").max(120).optional(),
+  variantId: variantId.optional(),
+  sellerId: sellerId.optional(),
   name: z.string().min(1).max(200),
   image: https,
   images: z.array(https).max(5),
