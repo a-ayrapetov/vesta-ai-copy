@@ -3,10 +3,13 @@ import { answer } from "../worker/stylist";
 import { clearShopCache } from "../worker/shop";
 import type { Env } from "../worker/env";
 
-const scenario = vi.hoisted(() => ({ planned: false }));
+const scenario = vi.hoisted(() => ({ planned: false, query: "" }));
 vi.mock("../worker/ai", () => ({
   ask: async (_: unknown, call: { maxTokens: number; parse: (plan: object) => unknown }) =>
-    scenario.planned && call.maxTokens === 1200 ? call.parse({
+    scenario.planned && call.maxTokens === 1200 ? call.parse(scenario.query ? {
+      audience: "any", photo_shows: "none", asks_for: "one garment",
+      searches: [{ label: "Item", query: scenario.query }],
+    } : {
       audience: "any", photo_shows: "shopper", photo_note: "Black leather trench coat", asks_for: "outfit",
       searches: [{ label: "Coats", query: "leather trench coat" }],
     }) : null,
@@ -32,7 +35,9 @@ const decoys = [
   "Motörhead sweatshirt", "Motörhead hoodie", "Black leather trench coat", "Black ankle socks",
   "Fishnet tights print T-shirt", "Stockings sewing pattern PDF", "Stockings garter belt",
 ];
-async function find(text: string, titles: string[], plan: boolean) {
+async function find(text: string, titles: string[], plan: boolean, query = "") {
+  clearShopCache();
+  scenario.query = query;
   scenario.planned = plan;
   const queries: string[] = [];
   vi.stubGlobal("fetch", async (_url: string, init: RequestInit) => {
@@ -50,7 +55,7 @@ async function find(text: string, titles: string[], plan: boolean) {
     return Response.json({ result: { structuredContent: { products } } });
   });
   const result = await answer({} as Env, { message: text, audience: "any", closet: [], past: [], used: new Set(),
-    photo: { contentType: "image/jpeg", base64: "" }, photoIntent: "me" });
+    ...(query ? {} : { photo: { contentType: "image/jpeg", base64: "" }, photoIntent: "me" as const }) });
   expect(result.by).toBe(plan ? "ai" : "rules");
   const items = result.rails.flatMap(r => r.items);
   return { items, titles: items.map(i => i.name), queries, reply: result.reply };
@@ -81,5 +86,23 @@ for (const planned of [true, false]) {
   ] as const)("check the complete request %s, planner " + planned, async (text, right, wrong, expected) => {
     const result = await find(text, [...wrong, ...right], planned);
     expect(result.titles).toEqual(expected);
+  });
+}
+
+for (const planned of [false, true]) {
+  test.each([
+    ["motorhead shirts", tee, "Metallica T-shirt"],
+    ["stockings", tights, "Ankle socks"],
+    ["motorhead shirts", "Motörhead Cap Sleeve T-Shirt", "Motörhead T-Shirt Cap"],
+    ["motorhead shirts", "Motörhead T-shirt with patch pocket", "Motörhead T-shirt patch"],
+    ["motorhead shirts", "Motörhead patch-pocket tee", "Motörhead tee iron-on patch"],
+    ["motorhead shirts", "Motörhead Cap-sleeve T-shirt", "Motörhead poster"],
+  ])("a single search for %s retains %s and rejects %s, planned " + planned, async (query, actual, wrong) => {
+    for (const prefix of ["I want ", "Only "]) {
+      const mixed = await find(prefix + query, [wrong, actual], planned, query);
+      expect(mixed.titles).toEqual([actual]);
+      const absent = await find(prefix + query, [wrong], planned, query);
+      expect(absent.titles).toEqual([]);
+    }
   });
 }

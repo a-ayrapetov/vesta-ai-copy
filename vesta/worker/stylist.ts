@@ -286,7 +286,10 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
     }
     const firstLabel = plan?.searches[0]?.label.toLowerCase();
     const strict = pieces.length === 1 && pieces[0].strict ? pieces[0] : undefined;
-    const named = keep || r.photoIntent || pieces.length > 1 || pieces.some(piece => piece.only || piece.requestedSize || piece.audience !== "any" ||
+    // An aligned search term is not evidence that the store returned that
+    // artist or garment. Run the same product check for a single request.
+    const named = keep || r.photoIntent || pieces.length > 1 || pieces.some(piece => piece.verifyProduct || piece.only ||
+      piece.requestedSize || piece.audience !== "any" ||
       // Multiple phrasings of one row share the shopper's constraints. A
       // conflicting alternate cannot turn a required color into a preference.
       (piece.strict && (piece.prices.maxPriceCents || plan?.asks_for === "one garment" ||

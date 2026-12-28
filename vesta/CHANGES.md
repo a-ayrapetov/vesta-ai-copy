@@ -1,5 +1,9 @@
 # What changed in Vesta, and why
 
+## 2026-12-28 | Apply the same catalog checks to one shirt or one pair of stockings
+
+Even a correct search phrase can return another artist or a pair of socks. Vesta checks single-item results when the plan agrees with the request. A cap sleeve and a patch pocket describe shirt construction. They no longer cause a shirt to be rejected as a hat or a patch.
+
 ## 2026-12-28 | Check what the store is selling before offering a shirt or hosiery
 
 A search for a named shirt can return another artist, a plain tee or a poster. Hosiery searches sometimes include socks and sewing patterns. Vesta checks the product title for the requested garment and the distinctive words in the shirt request before ranking or choosing pieces. It treats accented and unaccented spellings alike and keeps the matching piece if only one is available. Tests include mixed stock in both orders and a simulated reviewer giving every item a high score. This checks listing relevance. Artwork, actual stock and the finished fitting still require separate verification.

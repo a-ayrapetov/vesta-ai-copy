@@ -95,7 +95,10 @@ function shirtPhrase(words: string[]) {
 }
 
 function sellsPiece(kind: RegExp, title: string, phrase: string) {
-  if (otherProduct.test(title)) return false;
+  // These modifiers describe a shirt's construction. Still reject a separate
+  // patch, hat or other product elsewhere in the same listing.
+  const product = title.replace(/\b(?:cap[ -]sleeves?|patch[ -]pockets?)\b/gi, " ");
+  if (otherProduct.test(product)) return false;
   if (kind === hosiery) {
     return hosiery.test(title) && !shirt.test(title) &&
       !/\b(?:garter belts?|suspender belts?|socks?|mittens?|christmas|ornaments?)\b/i.test(title);
@@ -291,10 +294,11 @@ export function requestedSeparates(message: string) {
     const noun = pattern === clothing ? (audience === "feminine" ? "women's clothing" : "men's clothing") : match[0].toLowerCase();
     const query = [...words, noun].join(" ").slice(0, 90);
     const category = swimTop.test(part) ? "Swim tops" : swimBottom.test(part) ? "Swim bottoms" : label;
+    const verifyProduct = pattern === shirt || pattern === hosiery;
     const phrase = pattern === shirt ? shirtPhrase(words) : "";
     const accepts = (title: string, listedColor?: string) => {
       if (forbidden.some(p => p.test(title))) return false;
-      if ((pattern === shirt || pattern === hosiery) && !sellsPiece(pattern, title, phrase)) return false;
+      if (verifyProduct && !sellsPiece(pattern, title, phrase)) return false;
       if (only && /\bt[ -]?shirts?\b/i.test(query) && !/\b(?:t[ -]?shirts?|tees?)\b/i.test(title)) return false;
       if ((only || parts.length > 1) && (pattern === dress || extras.some(c => c.pattern === pattern)) && !pattern.test(title)) return false;
       if (!matchesPiece(pattern, query, title)) return false;
@@ -305,7 +309,7 @@ export function requestedSeparates(message: string) {
     };
     const strict = excluded.length > 0 || (!soft && colors.length > 0) || /\bunisex\b/i.test(part);
     const offerColors = strict ? { required: soft ? [] : colors, excluded } : undefined;
-    pieces.push({ label: category, query, audience, offerColors, requestedSize: singleSize(part), prices: itemPrices(part), only: only || target !== slot, strict, colors,
+    pieces.push({ label: category, query, audience, offerColors, verifyProduct, requestedSize: singleSize(part), prices: itemPrices(part), only: only || target !== slot, strict, colors,
       accepts, sameKind: (title: string): boolean => pattern.test(title) || (pattern === jacket && /\bbombers?\b/i.test(title)),
       matches: (q: string, label: string = ""): boolean =>
       !forbidden.some(p => p.test(q + " " + label)) && pattern.test(q) && detectAnchorCategory(q.replace(pattern, "")) === "unknown" && words.every(word => fold(q + " " + label).includes(word)) &&
