@@ -5,6 +5,10 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 
 
 
+## 2026-12-27 | Preserve references and category synonyms
+
+Two existing offline tests turned red after explicit query matching. A coordinating coat was mistaken for a second request before the shopper could see shirts. Bomber listings with no literal jacket noun lost the recorded sizes. Classify the requested phrase before the styling reference and recognize bomber jackets while still requiring the selected color. Retain the grouping control in test/server.test.ts.
+
 ## 2026-12-27 | Align the discovery and fitting listing checks
 
 An ambiguous bikini listing could be returned for a full set and then blocked at fitting. Require the same explicit contents for search results and fitting, including when a top mentions separately sold matching bottoms. A product title is insufficient to verify opacity. Keep the product inspection. Test explicit terms, department and size in test/discovery.test.ts.

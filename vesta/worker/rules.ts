@@ -79,7 +79,8 @@ const categories = [
 // A store can suggest a cover-up, a separate or a dress shirt for a whole garment.
 // Exclude contradictory titles before ranking, including when vision is offline.
 function matchesPiece(pattern: RegExp, query: string, title: string) {
-  if (pattern === jacket || pattern === coat) return pattern.test(title);
+  if (pattern === jacket) return jacket.test(title) || /\bbombers?\b/i.test(title);
+  if (pattern === coat) return coat.test(title);
   if (pattern === shirt && /\bdress shirts?\b/i.test(query)) return /\bdress[ -]shirts?\b/i.test(title);
   if (pattern === dress) return dress.test(title) && !/\bdress (?:shirts?|shoes?|pants|socks?)\b/i.test(title);
   if (pattern !== swim) return true;
@@ -118,7 +119,9 @@ export function requestedSeparates(message: string) {
   }
   const pieces = [];
   for (const part of parts) {
-    const kinds = categories.filter(c => c.pattern.test(part));
+    // A reference after "that matches" describes the existing outfit.
+    const [requested] = part.split(/\b(?:that|to) (?:match(?:es)?|go(?:es)? with) (?:this|that|my|her|his|the)\b/i);
+    const kinds = categories.filter(c => c.pattern.test(requested));
     if (kinds.length !== 1) return [];
     const { pattern, label } = kinds[0];
     const audience = department(part);
