@@ -187,6 +187,10 @@ export function productLimits(message: string) {
 // A shopper can ask for advice at either end of a question. Check this
 // before planning so a suggested catalog lookup cannot override the request.
 export function adviceOnly(message: string) {
+  // A request to stop is complete on its own. Do not match a qualified
+  // exclusion such as "don't show me any more products over $50".
+  const stop = /(?:^|[.!?;]\s*)(?:please\s+)?(?:stop (?:searching|shopping|looking(?: for (?:items|products))?)|no more (?:searches|shopping|items|products)|(?:don['’]t|do not) (?:show|suggest|recommend) (?:me )?(?:any )?more (?:items|products))(?:,? please)?\s*(?=$|[.!?;])/i;
+  if (stop.test(message)) return "I won’t search for more products.";
   const optOut = /\b(?:advice only|(?:no|without) (?:shopping|store searches|product (?:suggestions|recommendations))|without (?:searching|browsing) (?:the )?(?:stores?|catalog))\b/i;
   const instruction = /\b(?:don['’]t|do not)\s+(?:shop|(?:search|browse) (?:the )?(?:stores?|catalog)|(?:show|recommend|suggest) (?:me )?(?:any )?(?:items?|products?))\b/i;
   if (optOut.test(message) || instruction.test(message)) return clothingAdvice(message);
@@ -548,9 +552,9 @@ interface Search { audience: Audience; forKids: boolean; prices: ReturnType<type
 const forShopper = (items: Item[], s: Search) => s.forKids ? items : items.filter((item) => !KIDS.test(item.name));
 
 /** Search order, nudged by the fit profile; items already shown are left out. */
-function choose(found: Item[], s: Search, count: number): Item[] {
+function choose(found: Item[], s: Search, count: number, canReoffer?: (item: Item) => boolean): Item[] {
   const picks = rankByColor(forShopper(found, s), s.colors ?? [])
-    .filter((item) => !s.used.has(item.id))
+    .filter((item) => !s.used.has(item.id) || canReoffer?.(item))
     .map((item, i) => {
       const fit = hasFitSignal(s.fit) ? scoreFit(deriveFitTags(`${item.name} ${item.about}`), s.fit) : null;
       return { item: fit && fit.score > 0 && fit.reasons[0] ? { ...item, fitNote: fit.reasons[0] } : item, rank: i - (fit?.score ?? 0) };
@@ -563,7 +567,7 @@ function choose(found: Item[], s: Search, count: number): Item[] {
 }
 
 /** One rail per garment, searched side by side. */
-type SearchPiece = { label: string; query: string; audience?: Audience; accepts?: (title: string, listedColor?: string) => boolean; colors?: string[];
+type SearchPiece = { canReoffer?: (item: Item) => boolean; label: string; query: string; audience?: Audience; accepts?: (title: string, listedColor?: string) => boolean; colors?: string[];
   requestedSize?: string; requirePricedSize?: boolean; offerColors?: OfferColors; prices?: ReturnType<typeof priceBounds> };
 
 async function searchLook(pieces: SearchPiece[], s: Search): Promise<Rail[]> {
@@ -574,7 +578,7 @@ async function searchLook(pieces: SearchPiece[], s: Search): Promise<Rail[]> {
   if (results.every((r) => r.status === "rejected")) throw new ShopError("no search answered");
   return results
     .map((r, i) => ({ label: pieces[i].label, items: r.status === "fulfilled"
-      ? choose(r.value.filter(item => pieces[i].accepts?.(item.name, item.listedColor) ?? true), { ...s, colors: pieces[i].colors ?? s.colors }, 5) : [] }))
+      ? choose(r.value.filter(item => pieces[i].accepts?.(item.name, item.listedColor) ?? true), { ...s, colors: pieces[i].colors ?? s.colors }, 5, pieces[i].canReoffer) : [] }))
     .filter((rail) => rail.items.length > 0);
 }
 
