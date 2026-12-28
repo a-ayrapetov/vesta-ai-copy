@@ -4,7 +4,7 @@ import type { Item } from "../shared/types";
 import { fitResults, money, photoAt } from "./api";
 import { Icon } from "./icons";
 import { useMine } from "./Mine";
-import { guardOfferGap, OfferPhoto, OfferSummary, Steps } from "./Offers";
+import { guardOfferGap, OfferColor, offerName, OfferPhoto, OfferSummary, Steps } from "./Offers";
 import { TryOn } from "./TryOn";
 
 // React also delivers close events from the Android photo chooser to the containing dialog.
@@ -31,7 +31,7 @@ function ProductPhotos({ item }: { item: Item }) {
       <div className="gallery" ref={gallery} tabIndex={photos.length > 1 ? 0 : undefined}
         onScroll={({ currentTarget: el }) => setIndex(Math.round(el.scrollLeft / el.clientWidth))}>
         {photos.map((src, i) => <div key={i} className="photo-frame">
-          <OfferPhoto src={photoAt(src, 900)} alt={i === 0 ? item.name : `${item.name}, photo ${i + 1}`} />
+          <OfferPhoto src={photoAt(src, 900)} alt={i === 0 ? offerName(item) : `${offerName(item)}, photo ${i + 1}`} />
         </div>)}
       </div>
       {photos.length > 1 && <>
@@ -85,6 +85,7 @@ export function Sheet({ item, onItem, onClose }: { item: Item; onItem: (item: It
             <ProductPhotos key={item.id} item={item} />
             <div className="sheet-text">
               <h2 id="sheet-name">{item.name}</h2>
+              <OfferColor item={item} />
               <p className="sheet-price">
                 <span className="price">{item.priceCents !== undefined ? money(item.priceCents) : "Check price"}</span>
                 {item.store}

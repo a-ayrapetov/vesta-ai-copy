@@ -70,6 +70,13 @@
   font: normal clamp(1.32rem, 1.85vw, 1.58rem)/1.12 var(--offer-serif);
   letter-spacing: -.025em;
 }
+.offer-color, .fitting-items .offer-color {
+  display: block;
+  color: var(--wine, #702037);
+  font: 600 1rem/1.35 var(--body);
+  letter-spacing: normal;
+  overflow-wrap: anywhere;
+}
 .card .card-save {
   top: 6px;
   right: 6px;

@@ -174,7 +174,7 @@ it("Saved, details and fitting give the same guidance after an upgrade", async (
     const { Card } = await import("../client/Rail");
     const { TryOn } = await import("../client/TryOn");
     const { Sheet } = await import("../client/Sheet");
-    for (const item of [known, { ...known, listedSize: "M" }]) {
+    for (const item of [known, { ...known, listedSize: "M" }, { ...known, name: "Blue jeans", listedColor: "Red" }]) {
       const screens = [
         createElement(Card, { item, showSizes: true }),
         createElement(Sheet, { item, onItem() {}, onClose() {} }),
@@ -183,6 +183,10 @@ it("Saved, details and fitting give the same guidance after an upgrade", async (
       ];
       for (const screen of screens) {
         const html = renderToStaticMarkup(screen);
+        if ("listedColor" in item) {
+          expect(html).toMatch(/Color Red/i);
+          expect(html).toContain("Blue jeans");
+        }
         if ("listedSize" in item) expect(html).toContain("Listed size M");
         else {
           expect(html).not.toContain("Listed size M");
@@ -237,7 +241,7 @@ it("matches color and size on a single priced offer and preserves that seller th
   }
   const store = toItem(multicolorJeans, "USD", { ...blueMedium, sizeOffers: true });
   expect(store?.sizeOffers).toEqual([{ size: "M", variantId: blueJeans.id, sellerId: blueJeans.seller.id, url: blueJeans.url,
-    image: blueJeans.media[0].url, store: blueJeans.seller.name, priceCents: 5000 }]);
+    image: blueJeans.media[0].url, store: blueJeans.seller.name, listedColor: "Blue", priceCents: 5000 }]);
   expect(toItem(multicolorJeans, "USD", { ...blueMedium, requestedSize: "l" })).toBeNull();
 });
 it("a missing color or an unrelated gallery cannot substantiate the requested option", () => {
@@ -247,4 +251,68 @@ it("a missing color or an unrelated gallery cannot substantiate the requested op
 });
 it("an excluded color is filtered even without a positive color", () => {
   expect(toItem(multicolorJeans, "USD", { ...blueMedium, offerColors: { required: [], excluded: ["red"] } })?.url).toBe(blueJeans.url);
+});
+
+it.each(["Color", "Colour", "Colorway", "Colourway"])("keeps a neutral search neutral and labels the actual %s", option => {
+  for (const title of ["Blue jeans", "Red jeans", "Straight leg jeans"]) {
+    for (const firstCheap of [false, true]) for (const reverse of [false, true]) {
+      const variants = multicolorJeans.variants.map((v, i) => ({
+        ...v, price: { ...v.price, amount: (i === 0) === firstCheap ? 1900 : 5000 },
+        options: [{ ...v.options[0], name: option }, v.options[1]],
+      }));
+      const winner = variants[firstCheap ? 0 : 1];
+      const listing = { ...multicolorJeans, title, variants: reverse ? variants.reverse() : variants };
+      const result = toItem(listing, "USD", { requestedSize: "M" });
+      expect(result).toMatchObject({ name: title, listedColor: winner.options[0].label, listedSize: "M",
+        priceCents: 1900, image: winner.media[0].url, url: winner.url, variantId: winner.id, sellerId: winner.seller.id });
+      expect(result?.images).toEqual([winner.media[0].url]);
+    }
+  }
+});
+
+it("never identifies a mixed-color gallery as an exact variant image on a neutral search", () => {
+  const product = { ...multicolorJeans, variants: [{ ...redJeans, media: [] }, blueJeans] };
+  expect(toItem(product, "USD", { requestedSize: "M" })).toMatchObject({ url: blueJeans.url, listedColor: "Blue" });
+});
+
+it("a size change transfers its chosen color to the card, Saved and fitting", () => {
+  const product = { ...multicolorJeans, variants: [
+    { ...redJeans, options: [redJeans.options[0], { name: "Size", label: "S" }] }, blueJeans,
+  ] };
+  const listing = toItem(product, "USD", { sizeOffers: true });
+  expect(cardFor(listing).item).toMatchObject({ listedColor: "Red", listedSize: "S" });
+  const item = cardFor(listing, "M").item;
+  for (const action of ["save", "try"] as const) {
+    expect(shopChoice(JSON.stringify({ action, at: 2, item }), 2, action)).toMatchObject({
+      name: product.title, url: blueJeans.url, listedSize: "M", listedColor: "Blue", priceCents: 5000,
+    });
+  }
+  const legacy = { ...listing, sizeOffers: [{ ...medium, listedColor: undefined }] };
+  expect(cardFor(legacy, "M").item.listedColor).toBeUndefined();
+});
+
+it("preserves chosen colors across backup and detects a different or legacy offer", () => {
+  const selected = { ...known, listedColor: "Red" };
+  const look = { id: "look", name: "Run", pieces: [offerKey(selected)] };
+  const backup = readTransfer(JSON.stringify(makeTransfer({ saved: [selected], looks: [look], fit: null }, false).file));
+  expect(backup.saved).toEqual([selected]);
+  expect(backup.looks).toHaveLength(1);
+  expect(offerKey(selected)).toBe(offerKey({ ...known, listedColor: "red" }));
+  for (const item of [known, { ...known, listedColor: "Blue" }]) {
+    expect(offerKey(item)).not.toBe(offerKey(selected));
+    expect(additions({ saved: [item], looks: [], fit: null }, backup).looks).toEqual([]);
+  }
+});
+
+it("rejects unusable or misleading color labels at the Shop boundary", () => {
+  for (const listedColor of ["", "    ", "a".repeat(81), "Red\nBlue", "Red\u202eGold", "<img>"]) {
+    expect(shopChoice(JSON.stringify({ at: 2, item: { ...known, listedColor } }), 2)).toBeNull();
+  }
+});
+
+it("checks the product name and the option together before displaying an offer", () => {
+  const product = { ...multicolorJeans, title: "WWII style jeans", variants: [
+    { ...redJeans, options: [{ name: "Colour", label: "SS" }, redJeans.options[1]] }, blueJeans,
+  ] };
+  expect(toItem(product, "USD", { requestedSize: "M" })).toMatchObject({ url: blueJeans.url, listedColor: "Blue" });
 });

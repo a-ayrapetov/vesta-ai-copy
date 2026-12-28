@@ -6,7 +6,7 @@ import { swimPiece } from "../shared/swim";
 import { garmentOf } from "../worker/words";
 import { money, photoAt } from "./api";
 import { Card, useOpenItem, useWear } from "./Rail";
-import { guardOfferGap, OfferPhoto } from "./Offers";
+import { guardOfferGap, OfferColor, offerName, OfferPhoto } from "./Offers";
 import { Icon } from "./icons";
 import { useMine } from "./Mine";
 import * as store from "./store";
@@ -110,19 +110,19 @@ export function Saved({ message, savingOffer }: { message?: string; savingOffer?
           {chosen.length ? <>
             <ul className="look-pieces">
               {chosen.map(item => <li key={item.id}>
-                <button aria-label={`View ${item.name}`} onClick={event => {
+                <button aria-label={`View ${offerName(item)}`} onClick={event => {
                   event.currentTarget.focus({ preventScroll: true });
                   open(item);
                 }}>
                   <span className="look-photo"><OfferPhoto src={photoAt(item.image, 400)} /></span>
-                  <span className="look-piece-name">{item.name}</span>
+                  <span className="look-piece-name">{item.name}<OfferColor item={item} /></span>
                   {item.store && <span className="look-store">{item.store}</span>}
                   <span className="look-offer">
                     <strong>{price([item])}</strong>
                     {item.sizes.length === 1 && <span className="look-piece-size">{offerSizes(item)}</span>}
                   </span>
                 </button>
-                <button className="look-take" aria-label={`Take out ${item.name}`} onClick={() => toggle(offer(item))}><Icon name="close" /></button>
+                <button className="look-take" aria-label={`Take out ${offerName(item)}`} onClick={() => toggle(offer(item))}><Icon name="close" /></button>
               </li>)}
             </ul>
             <p className="quiet small-print">Saved prices exclude tax and shipping. Check the current price and select your size again at the store.</p>
@@ -159,7 +159,7 @@ export function Saved({ message, savingOffer }: { message?: string; savingOffer?
         const key = offer(item), picked = selected.includes(key);
         return <Card key={item.id} item={item} showSizes>
           <button className="button small pick-piece" aria-pressed={picked}
-            aria-label={`${picked ? "Remove from" : "Add to"} look: ${item.name}`}
+            aria-label={`${picked ? "Remove from" : "Add to"} look: ${offerName(item)}`}
             disabled={busy || (!picked && chosen.length === 4)} onClick={() => toggle(key)}>
             <Icon name={picked ? "close" : "plus"} />{picked ? "In look" : "Add to look"}
           </button>

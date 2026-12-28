@@ -1,6 +1,6 @@
 import type { Item } from "./types";
 
-export type Offer = Pick<Item, "id"> & Partial<Pick<Item, "url" | "sizes" | "store" | "currency" | "priceCents" | "image" | "variantId" | "sellerId" | "listedSize">>;
+export type Offer = Pick<Item, "id"> & Partial<Pick<Item, "url" | "sizes" | "store" | "currency" | "priceCents" | "image" | "variantId" | "sellerId" | "listedSize" | "listedColor">>;
 
 /** A merchant can reuse its product page across sizes, sellers and prices. */
 export function offerKey(item: Offer) {
@@ -9,6 +9,7 @@ export function offerKey(item: Offer) {
   // Preserve old exact outfit references byte for byte. Unknown IDs cannot match known ones.
   if (item.variantId !== undefined || item.sellerId !== undefined) fields.push(item.variantId, item.sellerId);
   if (item.listedSize !== undefined) fields.push(["listed", item.listedSize.trim().toLowerCase()]);
+  if (item.listedColor !== undefined) fields.push(["color", item.listedColor.trim().toLowerCase()]);
   return JSON.stringify(fields);
 }
 

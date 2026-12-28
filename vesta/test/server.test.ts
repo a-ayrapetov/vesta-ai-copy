@@ -1430,7 +1430,7 @@ test.each([publicSearch, "/api/search"])("select color before comparing offers o
   expect(response.status).toBe(200);
   const items = direct ? allItems(response.data) : response.data.items;
   const exact = { priceCents: 5000, url: variants[1].url, store: "Store 1", image: variants[1].media[0].url,
-    variantId: variants[1].id, sellerId: variants[1].seller.id };
+    variantId: variants[1].id, sellerId: variants[1].seller.id, listedColor: "Blue" };
   expect(items).toMatchObject([{ ...exact, sizes: ["M"] }]);
   if (direct) expect(items[0].listedSize).toBe("M");
   else expect(items[0].sizeOffers).toEqual([{ ...exact, size: "M" }]);

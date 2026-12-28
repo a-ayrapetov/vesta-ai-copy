@@ -489,8 +489,8 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking, named:
       // garment even when the planner supplied other categories alongside it.
       const piece = named.find(p => p.label === s.label) ??
         (strict?.sameKind(s.query.query ?? "") ? strict : undefined);
-      const items = results[i].filter((item) => fits(item) && (!piece || piece.accepts(item.name)) &&
-        (!strict || piece || !strict.sameKind(item.name) || strict.accepts(item.name)) &&
+      const items = results[i].filter((item) => fits(item) && (!piece || piece.accepts(item.name, item.listedColor)) &&
+        (!strict || piece || !strict.sameKind(item.name) || strict.accepts(item.name, item.listedColor)) &&
         !seen.has(item.id) && seen.add(item.id));
       items.forEach((item) => shows.set(item.id, s.looks));
       // Three searches for a party dress are one choice of party dresses, taken from each in turn

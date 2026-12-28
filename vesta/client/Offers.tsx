@@ -19,6 +19,15 @@ export function OfferPhoto({ src, alt = "", lazy }: { src: string; alt?: string;
     : <span className="no-photo">Photo unavailable</span>;
 }
 
+/** A product title can describe another color. Keep the seller’s offer distinct. */
+export function offerName(item: Pick<Item, "name" | "listedColor">) {
+  return item.listedColor ? item.name + ", Color " + item.listedColor : item.name;
+}
+
+export function OfferColor({ item }: { item: Item }) {
+  return item.listedColor ? <span className="offer-color">Color {item.listedColor}</span> : null;
+}
+
 /** A listed size is not a selection or a promise of stock. */
 export function OfferSummary({ item, showSizes }: { item: Item; showSizes?: boolean }) {
   const sizes = offerSizes(item, showSizes);
@@ -29,6 +38,7 @@ export function OfferSummary({ item, showSizes }: { item: Item; showSizes?: bool
         {sizes && <span className="card-sizes">{sizes}</span>}
       </span>}
       <span className="card-name">{item.name}</span>
+      <OfferColor item={item} />
       {item.store && <span className="card-store">{item.store}</span>}
     </>
   );

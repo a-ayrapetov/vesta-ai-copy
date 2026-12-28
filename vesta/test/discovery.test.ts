@@ -548,3 +548,11 @@ test.each([true, false])("an exact option can supply color for a neutral listing
   });
   expect(result.items.map(item => item.url)).toEqual([blue.url]);
 });
+
+test.each([true, false])("use the chosen blue option even when the product title describes red, planner %s", async planned => {
+  const result = await discover("Find blue jeans size M up to $50. Don't show me products in red.", "feminine", planned, false, {
+    title: "Red jeans", offers: [cheapRed, blue], plan: { searches: [{ label: "Jeans", query: "blue jeans" }] },
+  });
+  expect(result.items).toMatchObject([{ name: "Red jeans", listedColor: "Blue", priceCents: 5000,
+    variantId: blue.id, image: blue.media[0].url, url: blue.url }]);
+});

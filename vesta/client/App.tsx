@@ -4,6 +4,7 @@ import { Link, Route, Switch, useLocation } from "wouter";
 import type { Turn } from "../shared/types";
 import { shopChoice } from "../shared/offer";
 import { chat, ExpiredPhoto, lang, Offline, searchStores } from "./api";
+import { offerName } from "./Offers";
 import { rememberMe } from "./TryOn";
 import { Ask, type QuestionRequest, type Sent, type ShownTurn } from "./Ask";
 import { Closet } from "./Closet";
@@ -69,13 +70,14 @@ function Vesta() {
     if (!item) setShopNote("This selection expired or was incomplete. Choose it again in Shop.");
     else {
       setSavingOffer(true);
-      setShopNote("Saving " + item.name + "…");
+      const title = offerName(item);
+      setShopNote("Saving " + title + "…");
       void mine.addFromShop(item).then(result => {
         setSavingOffer(false);
         if (location.pathname !== "/saved") return;
         const messages = {
-          added: item.name + (mine.temporary ? " added for this tab only." : " added to Saved."),
-          existing: item.name + " is already saved.",
+          added: title + (mine.temporary ? " added for this tab only." : " added to Saved."),
+          existing: title + " is already saved.",
           different: "You saved a different offer for this piece. Remove the old one first to switch offers.",
         };
         setShopNote(result ? messages[result] : "");

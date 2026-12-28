@@ -4,7 +4,7 @@
  * Requests up to two pages. Shop can throttle both HTTP and successful MCP responses.
  */
 import { extractColorTerms, isFake, isHate } from "./words";
-import { sellerId, variantId } from "../shared/offer";
+import { listedColor, sellerId, variantId } from "../shared/offer";
 import type { Item } from "../shared/types";
 import type { Audience } from "./words";
 
@@ -50,11 +50,13 @@ function httpsUrl(value: unknown): string | null {
   }
 }
 
-type SizeOffer = Pick<Item, "url" | "store" | "image" | "variantId" | "sellerId"> & { size: string; priceCents: number };
+type SizeOffer = Pick<Item, "url" | "store" | "image" | "variantId" | "sellerId" | "listedColor"> & { size: string; priceCents: number };
 type CatalogItem = Item & { sizeOffers?: SizeOffer[]; featuredSize?: string | null };
 
 function identity(variant: any) {
+  const color = plain(colorOption(variant.options)?.label);
   return {
+    ...(color ? { listedColor: color } : {}),
     variantId: variant.id ? variantId.safeParse(variant.id).data : undefined,
     sellerId: variant.seller?.id ? sellerId.safeParse(variant.seller.id).data : undefined,
   };
@@ -74,6 +76,8 @@ export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "
   if (!Array.isArray(product?.variants)) return null;
   const size = (options: any) => Array.isArray(options) ? options.find(o => /size/i.test(o?.name ?? "")) : undefined;
   const sizes = size(product.options)?.values;
+  const name = plain(product.title);
+  if (!name || isHate(String(product.title)) || isHate(name)) return null;
   const colors = bounds.offerColors;
   const hasColors = Boolean(colorOption(product.options)) || product.variants.some((v: any) => colorOption(v?.options));
   const checkColor = colors && (colors.required.length > 0 || colors.excluded.length > 0) && hasColors;
@@ -97,8 +101,8 @@ export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "
   const photos = new Map<unknown, string[]>();
   for (const v of product.variants) photos.set(v, pictures(v?.media));
   const assigned = new Set([...photos.values()].flat());
-  // A gallery that mixes colors cannot identify which offer it depicts.
-  const gallery = checkColor ? [] : pictures(product.media).filter(url => !assigned.has(url));
+  // Even without a color preference, a shared gallery cannot establish the selected option.
+  const gallery = hasColors ? [] : pictures(product.media).filter(url => !assigned.has(url));
   let variant, selected;
   const wanted = bounds.requestedSize?.toLowerCase();
   for (const v of product.variants) {
@@ -106,7 +110,9 @@ export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "
     const key = sizeKey(label);
     const amount = v?.price?.amount;
     const image = photos.get(v)?.[0] ?? gallery[0];
-    const eligible = (!checkColor || matchesColor(plain(colorOption(v?.options)?.label), colors)) &&
+    const color = plain(colorOption(v?.options)?.label);
+    const eligible = (!color || (listedColor.safeParse(color).success && !isHate(color) && !isHate(name + " " + color))) &&
+      (!checkColor || matchesColor(color, colors)) &&
       !!image && v?.availability?.available !== false && v?.price?.currency === currency &&
       Number.isInteger(amount) && amount > 0 && amount >= (bounds.minPriceCents ?? 0) && amount <= (bounds.maxPriceCents ?? Infinity) &&
       !blocked.has(key) && !!httpsUrl(v.url);
@@ -141,13 +147,8 @@ export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "
   if (!variant) return null;
   const images = [...(photos.get(variant) ?? []), ...gallery];
   const price = variant.price;
-  const name = plain(product.title);
-  const color = plain(colorOption(variant.options)?.label);
-  // Keep the catalog name. For a neutral title, display the selected option
-  // so the shopper can see which color belongs to this price and photo.
-  const label = checkColor && color && !extractColorTerms(name).length ? name + " · " + color : name;
   const listedSize = selected === variant ? plain(size(variant.options)?.label) : "";
-  if (!name || isHate(String(product.title)) || isHate(label) || isFake(String(product.title), price.amount)) return null;
+  if (isFake(String(product.title), price.amount)) return null;
   const rating = product.rating ?? variant.rating;
   const availableSizes = [...labels].filter(label => !blocked.has(sizeKey(label)) &&
     (checkColor ? offers.get(label) === true : offers.get(label) !== false)).slice(0, 20);
@@ -155,7 +156,7 @@ export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "
   return {
     id: `shop-${String(product.id).split("/").pop()}`,
     gid: String(product.id),
-    name: label.length > 110 ? `${label.slice(0, 107)}...` : label,
+    name: name.length > 110 ? name.slice(0, 107) + "..." : name,
     image: images[0],
     images: Array.from(new Set(images)).slice(0, 5),
     url: httpsUrl(variant.url)!,

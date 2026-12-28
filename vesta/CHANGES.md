@@ -1,5 +1,9 @@
 # What changed in Vesta, and why
 
+## 2026-12-28 | Show the selected color beside the catalog name
+
+A store can name a product “Blue jeans” and sell red jeans under that name. Vesta keeps the catalog title and displays the selected offer’s color separately in Shop, results, detail, Saved and fitting. Choosing a different size updates the color with the seller, price, photo and link. An older item without a color stays unlabelled. Backups preserve the selected option and a different color cannot silently replace a saved choice. Color options require a photo attached to the variant. Fitting uses a fixed color vocabulary and takes the exact shade from that reference. Local tests cover both price orders, conflicting names, unknown colors and synthetic fitting requests. Actual retailer stock and visual fidelity need separate checks.
+
 ## 2026-12-28 | Match the actual seller’s color and size
 
 Two sellers can offer the same listed size in different colors. Vesta checks the requested and excluded colors on each variant before comparing prices. It keeps the winning seller, image, link and listed size together. A product gallery shared across colors cannot replace the requested variant’s missing image.

@@ -267,14 +267,14 @@ export function requestedSeparates(message: string) {
     const noun = pattern === clothing ? (audience === "feminine" ? "women's clothing" : "men's clothing") : match[0].toLowerCase();
     const query = [...words, noun].join(" ").slice(0, 90);
     const category = swimTop.test(part) ? "Swim tops" : swimBottom.test(part) ? "Swim bottoms" : label;
-    const accepts = (title: string) => {
+    const accepts = (title: string, listedColor?: string) => {
       if (forbidden.some(p => p.test(title))) return false;
       if (only && (pattern === shirt || pattern === hosiery) && !pattern.test(title)) return false;
       if (only && /\bt[ -]?shirts?\b/i.test(query) && !/\b(?:t[ -]?shirts?|tees?)\b/i.test(title)) return false;
       if ((only || parts.length > 1) && (pattern === dress || extras.some(c => c.pattern === pattern)) && !pattern.test(title)) return false;
       if (!matchesPiece(pattern, query, title)) return false;
       if (!colors.length && !excluded.length) return true;
-      const listed = extractColorTerms(title.replace(/\bgrey\b/gi, "gray"));
+      const listed = extractColorTerms((listedColor ?? title).replace(/\bgrey\b/gi, "gray"));
       if (excluded.some(c => listed.includes(c))) return false;
       return soft || !colors.length || colors.some(c => listed.includes(c));
     };
@@ -456,7 +456,7 @@ export const NOTHING = "I searched and found nothing new for that. Try other wor
 export function rankByColor(found: Item[], colors: string[]): Item[] {
   if (colors.length === 0) return found;
   const tier = (item: Item) => {
-    const name = item.name.toLowerCase();
+    const name = (item.listedColor ?? item.name).toLowerCase();
     if (colors.some((c) => name.includes(c))) return 0;
     return extractColorTerms(name).length === 0 ? 1 : 2;
   };
@@ -483,7 +483,7 @@ function choose(found: Item[], s: Search, count: number): Item[] {
 }
 
 /** One rail per garment, searched side by side. */
-type SearchPiece = { label: string; query: string; audience?: Audience; accepts?: (title: string) => boolean; colors?: string[];
+type SearchPiece = { label: string; query: string; audience?: Audience; accepts?: (title: string, listedColor?: string) => boolean; colors?: string[];
   requestedSize?: string; offerColors?: OfferColors; prices?: ReturnType<typeof priceBounds> };
 
 async function searchLook(pieces: SearchPiece[], s: Search): Promise<Rail[]> {
@@ -494,7 +494,7 @@ async function searchLook(pieces: SearchPiece[], s: Search): Promise<Rail[]> {
   if (results.every((r) => r.status === "rejected")) throw new ShopError("no search answered");
   return results
     .map((r, i) => ({ label: pieces[i].label, items: r.status === "fulfilled"
-      ? choose(r.value.filter(item => pieces[i].accepts?.(item.name) ?? true), { ...s, colors: pieces[i].colors ?? s.colors }, 5) : [] }))
+      ? choose(r.value.filter(item => pieces[i].accepts?.(item.name, item.listedColor) ?? true), { ...s, colors: pieces[i].colors ?? s.colors }, 5) : [] }))
     .filter((rail) => rail.items.length > 0);
 }
 

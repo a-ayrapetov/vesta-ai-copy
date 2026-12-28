@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { offerName } from "./Offers";
 import { ANDROID_APP } from "./api";
 import { additions, makeTransfer, MAX_BYTES, readTransfer, type Local, type TransferFile } from "../shared/transfer";
 import { useMine } from "./Mine";
@@ -158,7 +159,7 @@ export function Transfer() {
         <p role="status">{preview.data.saved.length} saved {preview.data.saved.length === 1 ? "piece" : "pieces"}, {preview.data.looks.length} {preview.data.looks.length === 1 ? "outfit" : "outfits"}{preview.data.fit && ", plus fit settings and any measurements"}</p>
         {preview.data.saved.length + preview.data.looks.length > 0 &&
           <ul>{preview.data.looks.map(l => <li key={l.id}>{l.name}</li>)}
-            {preview.data.saved.map(s => <li key={s.id}>{s.name} · {new URL(s.url!).hostname}</li>)}</ul>}
+            {preview.data.saved.map(s => <li key={s.id}>{offerName(s)} · {new URL(s.url!).hostname}</li>)}</ul>}
         {preview.skipped > 0 && <p>{preview.skipped} skipped. {preview.kind === "export" ?
           "Only supported store items and complete outfits are included." : "Existing pieces, outfits and fit settings stay unchanged."}</p>}
         <div className="actions">

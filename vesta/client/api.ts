@@ -68,7 +68,7 @@ export async function suggestClosetName(id: string, photo: string, immediate = f
 
 /** The shopper's photo, dressed in these pieces. The caller frees the address when done. */
 export async function wear(photo: string, items: Item[], allowBasics: boolean, signal?: AbortSignal): Promise<{ address: string; picture: Blob; note: string; included: Item[] }> {
-  const res = await send("POST", "tryon", { photo, allowBasics, garments: items.map((i) => ({ name: i.name, image: i.image })) }, "image/*", signal);
+  const res = await send("POST", "tryon", { photo, allowBasics, garments: items.map((i) => ({ name: i.name, image: i.image, listedColor: i.listedColor })) }, "image/*", signal);
   const blob = await res.blob().catch(() => { throw new Offline(); });
   if (!blob.type.startsWith("image/")) throw new Offline();
   // A response can arrive after another tab cleared this workspace.

@@ -8,6 +8,8 @@ export interface Item {
   sellerId?: string;
   /** Shop matched this size to the exact displayed listing. A legacy size array alone cannot prove this. */
   listedSize?: string;
+  /** Color option on this particular merchant offer. A product title can describe another variant. */
+  listedColor?: string;
   name: string;
   image: string;
   images: string[];

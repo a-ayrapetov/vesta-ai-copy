@@ -32,7 +32,7 @@ const PICTURES = 4;
 /** The rest of the daily limit is kept for the chat, which is what people come for. */
 const SHARE_OF_LIMIT = 0.8;
 
-export interface Garment { name: string; image: string }
+export interface Garment { name: string; image: string; listedColor?: string }
 
 /** The shopper may reopen the local review. No upload is authorized by this error. */
 export class PreviewMismatch extends HttpError {
@@ -94,6 +94,7 @@ type GarmentColor = z.infer<typeof garmentColor>;
 const jacketFront = z.enum(["single breasted", "double breasted", "unclear"]);
 const suitLower = z.enum(["trousers", "skirt", "shorts", "unclear"]);
 type ReferenceDetails = {
+  listedColor?: string;
   color?: GarmentColor;
   front?: z.infer<typeof jacketFront>;
   lower?: z.infer<typeof suitLower>;
@@ -257,6 +258,15 @@ function placement(name: string): ProductKind {
   return detectAnchorCategory(name);
 }
 
+// Only a color from the controlled palette may enter a caption. The reference photo still
+// decides the exact shade. Never use a merchant option to classify a garment.
+function colorCue(g: ReferenceDetails) {
+  if (!g.listedColor) return "";
+  const known = garmentColor.safeParse(g.listedColor.toLowerCase().replace(/^grey$/, "gray")).data;
+  return known ? " (selected color is " + known + ", copy the reference shade even if the title differs)"
+    : " (take the exact color from the reference, ignoring any color in the title)";
+}
+
 // Keep the selling name for placement. Only the generator needs a short caption.
 function promptLabel(name: string) {
   if (name.length <= 70) return name;
@@ -282,7 +292,7 @@ export function arrange(person: Picture, head: Box, garments: ({ name: string; p
   for (let i = 0; i < garments.length; i += each) {
     const [a, b] = garments.slice(i, i + each);
     const n = pictures.length;
-    words.push(`${promptLabel(a.name)} (image ${n}${b ? ", left" : ""})`, ...(b ? [`${promptLabel(b.name)} (image ${n}, right)`] : []));
+    words.push(`${promptLabel(a.name)}${colorCue(a)} (image ${n}${b ? ", left" : ""})`, ...(b ? [`${promptLabel(b.name)}${colorCue(b)} (image ${n}, right)`] : []));
     pictures.push(b ? sideBySide(a.picture, b.picture, SMALL) : within(a.picture, SMALL));
   }
   if (pair || (kinds.length > 1 && kinds.includes("swimsuit"))) {
@@ -317,7 +327,7 @@ export function arrange(person: Picture, head: Box, garments: ({ name: string; p
       : " Leave bare wrists, fingers and neck bare wherever they are bare in image 0.";
     return {
       pictures, basics: [], change: undefined,
-      prompt: `Replace the entire outfit in image 0 including any coat and its belt with the ${label} from image 2: ${garments[0].name}. ${kinds[0] === "swimsuit" ? "Replace the old clothing throughout its original footprint. No extra layers or cover-up. Preserve body shape and never invent hidden anatomy." : "Edit only the area the new " + kinds[0] + " covers, including the visible skin it will cover."}${pieces}${fastening} Match the exact color, cut, pattern and details in image 2, including the exact shade. Fully opaque fabric, fully dressed. Face from image 1. Preserve image 0 framing, build, hair, background, stance and accessories. Keep visible hands in place and hidden hands hidden.${personal}${feet}${cropped ? " Keep the original close crop above the waist." : ""}`,
+      prompt: `Replace the entire outfit in image 0 including any coat and its belt with the ${label} from image 2: ${garments[0].name}${colorCue(garments[0])}. ${kinds[0] === "swimsuit" ? "Replace the old clothing throughout its original footprint. No extra layers or cover-up. Preserve body shape and never invent hidden anatomy." : "Edit only the area the new " + kinds[0] + " covers, including the visible skin it will cover."}${pieces}${fastening} Match the exact color, cut, pattern and details in image 2, including the exact shade. Fully opaque fabric, fully dressed. Face from image 1. Preserve image 0 framing, build, hair, background, stance and accessories. Keep visible hands in place and hidden hands hidden.${personal}${feet}${cropped ? " Keep the original close crop above the waist." : ""}`,
     };
   }
   if (!parts.includes("top") && kinds.includes("top") && !kinds.includes("hosiery") && !kinds.some(fullOutfit)) {
@@ -383,7 +393,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       // Keep the complete sanitized title for framing, placement and both product checks.
       if (!photo) return null;
       const name = g.name.replace(/[^\p{L}\p{N} '&-]/gu, " ").replace(/\s+/g, " ").trim() || "this piece";
-      return { position, part: parts[position], kind: kinds[position], name, photo, picture: open(Uint8Array.from(atob(photo.base64), (c) => c.charCodeAt(0))) };
+      return { position, part: parts[position], kind: kinds[position], name, listedColor: g.listedColor, photo, picture: open(Uint8Array.from(atob(photo.base64), (c) => c.charCodeAt(0))) };
     } catch {
       return null; // The selected item cannot be inspected. Stop before drawing.
     }

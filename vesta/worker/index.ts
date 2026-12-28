@@ -1,7 +1,7 @@
 import { privacy } from "./privacy";
 /** The public shop and the private app, API and MCP endpoint. */
 import * as z from "zod";
-import { https, itemSchema } from "../shared/offer";
+import { https, itemSchema, listedColor } from "../shared/offer";
 import { bodyProfileInputSchema } from "../shared/bodyProfile";
 import { FOR_KIDS, KIDS, singleSize, priceBounds } from "../shared/asked";
 import type { ChatEvent, Item, Turn } from "../shared/types";
@@ -369,7 +369,7 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, 
       const input = await body(request, z.object({
         allowBasics: z.boolean().optional(),
         photo: z.string().max(MAX_BODY),
-        garments: z.array(z.object({ name: z.string().min(1).max(200), image: https.refine(fromStore, "must be a store photo") })).min(1).max(4),
+        garments: z.array(z.object({ name: z.string().min(1).max(200), listedColor: listedColor.optional(), image: https.refine(fromStore, "must be a store photo") })).min(1).max(4),
       }));
       await throttle(request, env, "tryon", owner, "That's a lot at once. Give me a minute.");
       const photo = readPhoto(input.photo);

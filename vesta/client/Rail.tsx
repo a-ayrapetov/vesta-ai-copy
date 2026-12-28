@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Item, Rail as RailData } from "../shared/types";
 import { lang, photoAt } from "./api";
-import { guardOfferGap, OfferPhoto, OfferSummary, Steps } from "./Offers";
+import { guardOfferGap, offerName, OfferPhoto, OfferSummary, Steps } from "./Offers";
 import { Hook, Icon } from "./icons";
 import { useMine } from "./Mine";
 import { LookSheet, Sheet } from "./Sheet";
@@ -51,7 +51,7 @@ export function Card({ item, children, showSizes }: { item: Item; children?: Rea
         <OfferSummary item={item} showSizes={showSizes} />
       </button>
       {!item.owned && (
-        <button className="card-save" aria-pressed={kept} aria-label={`${kept ? "Remove from saved" : "Save"}: ${item.name}`} onClick={() => void mine.toggleSaved(item).then(setSaveProblem)}>
+        <button className="card-save" aria-pressed={kept} aria-label={`${kept ? "Remove from saved" : "Save"}: ${offerName(item)}`} onClick={() => void mine.toggleSaved(item).then(setSaveProblem)}>
           <Icon name="saved" filled={kept} />
         </button>
       )}

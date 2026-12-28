@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { offerSizes } from "../shared/offerKey";
 import type { Item } from "../shared/types";
+import { OfferColor, offerName } from "./Offers";
 import { Icon } from "./icons";
 import { PhotoButton } from "./PhotoButton";
 import { PersonButton, PersonPicker } from "./PersonPicker";
@@ -26,7 +27,7 @@ function selectionProblem(message: string, slots: number[], chosen: Item[], rows
   const labels = slots.map(slot => {
     const item = chosen[slot - 1];
     const size = offerSizes(item, true);
-    return "Piece " + rows[slot - 1] + " · " + item.name + (size ? " · " + size : "") + (item.store ? " · " + item.store : "");
+    return "Piece " + rows[slot - 1] + " · " + offerName(item) + (size ? " · " + size : "") + (item.store ? " · " + item.store : "");
   });
   const reason = message.replace(/^Pieces? [0-9, ]+ unavailable[.]\s*/i, "");
   const next = slots.length === chosen.length
@@ -265,7 +266,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
       <h2 id="sheet-name">{multiple ? "This look on you" : "Try it on"}</h2>
       {problem && <p ref={refusal} tabIndex={-1} role="alert">{problem}</p>}
       {photo && !problem && (picture
-        ? <img className="worn" src={picture} alt={`You wearing ${pieces.map((i) => i.name).join(", ")}`} />
+        ? <img className="worn" src={picture} alt={`You wearing ${pieces.map(offerName).join(", ")}`} />
         : <div className="dressing">
           <p role="status">Creating and checking your preview. This can take about a minute.</p>
           <div className="dressing-photo"><img src={photo} alt="Your photo" /></div>
@@ -285,13 +286,14 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
             return <li key={index} className={choosing ? "piece-choice" : undefined}>
               <img src={photoAt(item.image, 180)} alt="" />
               <div>{choosing && <span>Piece {index + 1}</span>}<strong>{item.name}</strong>
+                <OfferColor item={item} />
                 <span>{[item.priceCents !== undefined ? money(item.priceCents) : "", sizes,
                   seller ? "" : item.store].filter(Boolean).join(" · ")}</span>
                 {seller && <a tabIndex={0} className="seller-link" href={item.url} target="_blank" rel="noopener noreferrer"
-                  aria-label={`View at ${seller}, ${item.name}`}>View at {seller} ↗</a>}
+                  aria-label={`View at ${seller}, ${offerName(item)}`}>View at {seller} ↗</a>}
               </div>
               {choosing && <label>
-                <input type="checkbox" aria-label={[`Try on ${item.name}`, sizes, item.store, `Piece ${index + 1}`].filter(Boolean).join(", ")} checked={included}
+                <input type="checkbox" aria-label={[`Try on ${offerName(item)}`, sizes, item.store, `Piece ${index + 1}`].filter(Boolean).join(", ")} checked={included}
                   disabled={reading || writing || !!solo || (included && selected.length === 1)}
                   onChange={e => changePiece(index, e.target.checked)} />
               </label>}
@@ -318,6 +320,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
       </label>}
       {saved && saved !== photo && <button type="button" className="link" disabled={writing || reading} onClick={() => void keepPhoto()}>Remove saved photo</button>}
       {storageIssue && <p role="alert" className="problem">{storageIssue}</p>}
+      {items.length === 1 && photo && !problem && <OfferColor item={items[0]} />}
       {items.length === 1 && <a tabIndex={0} className="seller-link" href={items[0].url} target="_blank" rel="noopener noreferrer">
         View at {items[0].store || "the store"} ↗
       </a>}

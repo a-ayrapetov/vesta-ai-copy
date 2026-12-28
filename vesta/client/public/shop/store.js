@@ -137,6 +137,7 @@ function card(item, sizeLabel) {
   details.className = "offer";
   details.append(label("strong", money.format(item.priceCents / 100)));
   if (sizeLabel) details.append(" ", label("span", "Size " + sizeLabel));
+  if (item.listedColor) details.append(" ", label("span", "Color " + item.listedColor));
   const seller = item.store || new URL(item.url).hostname;
   const store = document.createElement("small");
   store.append(label("span", "Shop at " + seller + "\u00a0↗"));
@@ -176,6 +177,7 @@ products.addEventListener("touchend", event => {
 function sameOffer(item, offer) {
   return item.url === offer.url && item.priceCents === offer.priceCents &&
     item.image === offer.image && item.store === offer.store &&
+    item.listedColor === offer.listedColor &&
     item.variantId === offer.variantId && item.sellerId === offer.sellerId;
 }
 
@@ -195,6 +197,7 @@ function render() {
       if (size.value) sizeLabel = offer.size;
       else knownSize = undefined; // A price filter did not choose a size.
       Object.assign(item, { priceCents: offer.priceCents, url: offer.url, store: offer.store,
+        listedColor: offer.listedColor,
         variantId: offer.variantId, sellerId: offer.sellerId, image: offer.image, images: featured ? item.images : [offer.image] });
     }
     if (item.priceCents <= ceiling) {
