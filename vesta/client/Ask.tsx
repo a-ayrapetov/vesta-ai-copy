@@ -376,9 +376,14 @@ function Composer({ text, setText, busy, first, onAsk, box, photo, problem, onPh
     el.style.height = `${Math.min(el.scrollHeight, 140)}px`;
   }, [text, photo]);
 
+  // The offline queue can accept a second tap before React clears this draft.
+  // Release the latch only after a new draft or attachment has actually rendered.
+  const submitted = useRef(false);
+  useLayoutEffect(() => { submitted.current = false; }, [text, photo]);
   const send = (item?: Attachment, shopOnly = false) => {
     const message = text.trim() || (item?.photoIntent === "look" ? "Find this look" : item ? "What would suit me?" : "");
-    if (!message || busy || (shopOnly && item)) return;
+    if (!message || busy || submitted.current || (shopOnly && item)) return;
+    submitted.current = true;
     onAsk(shopOnly ? { message, shopOnly: true } : {
       message, photo: item?.photo, photoIntent: item?.photoIntent, photoReviewed: item ? true : undefined,
     });

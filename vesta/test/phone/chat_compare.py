@@ -9,6 +9,7 @@ def probe(browser,w,h,scale):
     key=f'{engine}-{w}-{h}-{scale}'
     cheap=dict(BOOTS[0],priceCents=6450)
     high=dict(BOOTS[1],priceCents=8325)
+    # Some historical store responses carry null for an absent variant label.
     rows=[high,cheap]
     page, sends, issues=open_chat(browser,w,h,rows,scale=scale)
     page.set_default_timeout(4800)

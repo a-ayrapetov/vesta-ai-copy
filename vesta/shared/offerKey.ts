@@ -8,8 +8,8 @@ export function offerKey(item: Offer) {
   const fields = [item.id, item.url, sizes, item.store, item.currency, item.priceCents, item.image];
   // Preserve old exact outfit references byte for byte. Unknown IDs cannot match known ones.
   if (item.variantId !== undefined || item.sellerId !== undefined) fields.push(item.variantId, item.sellerId);
-  if (item.listedSize !== undefined) fields.push(["listed", item.listedSize.trim().toLowerCase()]);
-  if (item.listedColor !== undefined) fields.push(["color", item.listedColor.trim().toLowerCase()]);
+  if (item.listedSize != null) fields.push(["listed", item.listedSize.trim().toLowerCase()]);
+  if (item.listedColor != null) fields.push(["color", item.listedColor.trim().toLowerCase()]);
   return JSON.stringify(fields);
 }
 

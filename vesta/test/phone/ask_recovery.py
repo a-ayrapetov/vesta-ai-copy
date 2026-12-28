@@ -13,7 +13,8 @@ SCOPE = "b" * 32
 QUESTIONS = ["First question", "Second question"]
 
 
-async def exercise(browser, case):
+async def exercise(browser, case, *, burst=False):
+    questions = [f"Outfit {i}" for i in range(10)] if burst else QUESTIONS
     ctx = await browser.new_context(viewport={"width": 384, "height": 740}, is_mobile=True, has_touch=True,
                                     service_workers="block", offline=True)
     ctx.set_default_timeout(8000)
@@ -68,7 +69,11 @@ async def exercise(browser, case):
 
     async def ask(words):
         await page.locator(".composer textarea").fill(words)
-        await page.locator(".composer .go").click()
+        button = page.locator(".composer .go")
+        if burst:
+            await button.evaluate("b=>{for(let i=0;i<30;i++) b.click()}")
+        else:
+            await button.click()
 
     try:
         await page.goto(ORIGIN + "/")
@@ -95,7 +100,7 @@ async def exercise(browser, case):
         elif case == "interrupted":
             # The first tap sends an offline draft for the first time. Later taps
             # may have lost a paid answer and must respect the no-AI notice.
-            await ask(QUESTIONS[0])
+            await ask(questions[0])
             retry = page.get_by_role("button", name="Try now", exact=True)
             await expect(retry).to_be_visible()
             assert not posts
@@ -103,38 +108,41 @@ async def exercise(browser, case):
             await retry.click()
             notice = page.locator(".turn [role=alert]")
             await expect(notice).to_contain_text("retry without AI")
-            assert posts == [(QUESTIONS[0], 0, False)], posts
+            assert posts == [(questions[0], 0, False)], posts
             await retry.click()
             await expect(notice).to_contain_text("retry without AI")
             await retry.click()
-            await expect(page.locator(".turn .reply")).to_have_text("Reply to " + QUESTIONS[0])
-            assert posts == [(QUESTIONS[0], 0, flag) for flag in (False, True, True)], posts
+            await expect(page.locator(".turn .reply")).to_have_text("Reply to " + questions[0])
+            assert posts == [(questions[0], 0, flag) for flag in (False, True, True)], posts
         elif case == "failed":
             await page.evaluate("window.connected = true")
-            await ask(QUESTIONS[0])
+            await ask(questions[0])
             await page.get_by_role("button", name="Send it again", exact=True).click()
-            await expect(page.locator(".turn .reply")).to_have_text("Reply to " + QUESTIONS[0])
-            assert posts == [(QUESTIONS[0], 0, False)] * 2, posts
+            await expect(page.locator(".turn .reply")).to_have_text("Reply to " + questions[0])
+            assert posts == [(questions[0], 0, False)] * 2, posts
         else:
-            for count, words in enumerate(QUESTIONS, 1):
+            for count, words in enumerate(questions, 1):
                 await ask(words)
                 await expect(page.get_by_role("button", name="Try now", exact=True)).to_have_count(count)
             assert not posts
-            second = page.locator(".turn").filter(has_text=QUESTIONS[1]).get_by_role("button", name="Try now")
+            second = page.locator(".turn").filter(has_text=questions[1]).get_by_role("button", name="Try now")
             await page.evaluate("window.connected = true")
             if case == "manual":
-                await second.click()  # Connection restored before the browser's online event.
+                if burst:
+                    await second.evaluate("b=>{for(let i=0;i<30;i++) b.click()}")
+                else:
+                    await second.click()  # Connection restored before the browser's online event.
             else:
-                await page.evaluate("dispatchEvent(new Event('online'))")
+                await page.evaluate("n=>{for(let i=0;i<n;i++)dispatchEvent(new Event('online'))}", 40 if burst else 1)
             await asyncio.wait_for(first.wait(), 5)
-            assert posts == [(QUESTIONS[0], 0, False)], posts
+            assert posts == [(questions[0], 0, False)], posts
             await expect(second).to_be_disabled(timeout=1000)
             release.set()
-            replies = ["Reply to " + q for q in QUESTIONS]
+            replies = ["Reply to " + q for q in questions]
             await expect(page.locator(".turn .reply")).to_have_text(replies)
             await page.reload()
             await expect(page.locator(".turn .reply")).to_have_text(replies)
-            assert posts == [(q, i, False) for i, q in enumerate(QUESTIONS)], posts
+            assert posts == [(q, i, False) for i, q in enumerate(questions)], posts
         assert not errors, errors
         print(browser.browser_type.name, "PASS Ask", case)
     finally:
@@ -148,6 +156,8 @@ async def main():
             async with await engine.launch(headless=True) as browser:
                 for case in ("interrupted", "failed", "fit", "manual", "reconnect"):
                     await exercise(browser, case)
+                for case in ("manual", "reconnect"):
+                    await exercise(browser, case, burst=True)
 
 
 if __name__ == "__main__":
