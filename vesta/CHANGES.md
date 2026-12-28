@@ -4,6 +4,12 @@ Anisa's original is untouched: `AnisaAl/vesta-ai-copy`, and the `main` branch he
 branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git log -- vesta`.
 
 
+## 2026-12-27 | Mixed exclusions and recovery
+
+| Shopper problem | Change | Evidence |
+|---|---|---|
+| A denied top and cropped shoes used to be omitted while drawing the blouse. | Retain all choices, explain both exclusions at original positions 1 and 3, and verify the separate blouse on a newly confirmed request. | Legacy subset expectation reproduced at 464d3fc. New assertions require no dispatch or comparison for the blocked set and one reference for the new choice. |
+
 ## 2026-12-27 | Dispatch and checkout
 
 | Shopper problem | Change | Evidence |

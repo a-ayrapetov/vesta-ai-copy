@@ -252,11 +252,17 @@ test("a scarf must appear even when the clothes should stay the same", async () 
   expect(answer.status).toBe(503);
 });
 
-test("exclude the rejected product and shoes outside the frame from the product comparison", async () => {
-  const { answer, checks } = await preview(["Mesh top", "White blouse", "Black boots"], [{}], { input: { bare2: 0.98 }, framing: { hips: false, feet: false } });
-  expect(answer.status).toBe(200);
-  expect(checks[0].images.slice(2)).toEqual([{ content_type: "image/png", base64: Buffer.from(references[1]).toString("base64") }]);
-  expect(checks[0].questions.match4).toBeUndefined();
+test("a denied first product and cropped shoes require fresh confirmation for the blouse", async () => {
+  const { answer, checks, drawn } = await preview(["Mesh top", "White blouse", "Black boots"], [{}], { input: { bare2: 0.98 }, framing: { hips: false, feet: false } });
+  expect(answer.status).toBe(422);
+  expect(answer.data.message).toMatch(/Pieces 1, 3 unavailable.*verify.*knees up/i);
+  expect(drawn).toBe(0);
+  expect(checks).toHaveLength(0);
+
+  const solo = await preview(["White blouse"], [{}], { framing: { hips: false, feet: false } });
+  expect(solo.answer.status).toBe(200);
+  expect(solo.checks[0].images).toHaveLength(3);
+  expect(solo.checks[0].questions.match4).toBeUndefined();
 });
 
 test.each<Scores>([{ face: 0.84 }, { face: undefined }, { rest: 0.89 }, { rest: undefined }, { adult: 0.89 }, { minor: 0.11 }, { person: 0.49 }])(
