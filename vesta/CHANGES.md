@@ -8,6 +8,10 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 
 
 
+## 2026-12-27 | Respect both a named garment cap and an outfit ceiling
+
+Two stated limits previously erased the shared cap. A single explicit final total is recognized separately from a qualified earlier piece price. Filter the added item at its own price first and check the final total after ranking. Keeping a $20 shirt leaves $54 of $74 even when the boots alone allow $59. Red 48/66 targeted, green 339/339 discovery controls with no, aligned and incomplete plan in test/discovery.test.ts. Offline USD listings, treatment of other currencies unchanged.
+
 ## 2026-12-27 | A question has one live owner through saving
 
 Six of eight controlled, offline three-tab recoveries duplicated the request when an automatic or manual attempt overlapped a held response. Hold the same browser lock for the random question ID across every attempt and answer write, release on close and bound the older-browser lease. A competing tab does not rewrite the outbox. Recheck age even for deliberate resends of an interrupted photo. Stamp measurement edits locally to invalidate delayed answers after clearing and re-entering identical values. Hide measurements and the measuring action after a form conflict. Preserve temporary edits only in local form state. Offline regression in test/server.test.ts and CPU headless cross-tab probes. No personal pictures.

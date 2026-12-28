@@ -415,3 +415,36 @@ for (const mode of ["boots", "both", "fallback"]) test.each([74, 73])(
       expect(result.reply).toMatch(/budget|total|under|limit|within/i);
     }
   });
+
+
+for (const planMode of ["absent", "aligned", "boots"]) {
+  const boots = planMode === "absent" ? "boots" : "leather boots";
+  const searches = [{ label: "Boots", query: "leather boots" }];
+  if (planMode === "aligned") searches.push({ label: "Stockings", query: "stockings" });
+  const plan = { asks_for: "one garment", searches };
+  for (const term of ["in total", "total"]) {
+    test.each([5400, 5401, 5900])("retained price and mixed cap %i " + term + " " + planMode, async amount => {
+      const result = await discover("Keep the shirt and add boots up to $59, $74 " + term, "masculine", planMode !== "absent", false, {
+        plan, prior: ["Band shirt $20"], stock: [boots], perQuery: { [boots]: amount },
+      });
+      expect(result.calls).toHaveLength(1);
+      expect(result.calls[0].ceiling).toBe(5400);
+      expect(result.items.map(i => i.priceCents)).toEqual(amount === 5400 ? [5400] : []);
+    });
+  }
+  for (const order of ["stockings under $20 and boots", "boots and stockings under $20"]) {
+    for (const connector of [" ", ", "]) {
+      test.each([70, 74, 80])("combine scope for " + order.replace("$", "USD ") + " cap %i " + planMode + connector, async total => {
+        const result = await discover(order + connector + "$" + total + " total", "feminine", planMode !== "absent", false, {
+          plan, stock: [boots, "stockings"], perQuery: { stockings: 1500, [boots]: 5900 },
+        });
+        expect(result.calls.map(c => c.query).sort()).toEqual([boots, "stockings"]);
+        expect(result.calls.find(c => c.query === "stockings")?.ceiling).toBe(2000);
+        if (total < 74) {
+          expect(result.items).toEqual([]);
+          expect(result.reply).toContain("$70");
+        } else expect(result.items.map(i => i.priceCents).sort()).toEqual([1500, 5900]);
+      });
+    }
+  }
+}

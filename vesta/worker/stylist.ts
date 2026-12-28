@@ -13,7 +13,7 @@ import { ask, type Photo } from "./ai";
 import type { Env } from "./env";
 import { look, MAX_PHOTOS, mayRead } from "./eyes";
 import { deriveFitTags, fitGuidelines, hasFitSignal, scoreFit } from "./fit";
-import { answerByRules, missingSeparate, NOTHING, outfitLimits, previousItemRequest, priorOutfit, requestedSeparates } from "./rules";
+import { answerByRules, missingSeparate, NOTHING, outfitLimits, withoutGroupLimit, previousItemRequest, priorOutfit, requestedSeparates } from "./rules";
 import { searchShops, ShopError, type ShopQuery } from "./shop";
 import { extractColorTerms, garmentOf, isHate, isLuxury, NEAR_HATE } from "./words";
 
@@ -209,14 +209,13 @@ function conversation(r: Request): string {
 function addingToLook(message: string, past: Past[]) {
   const follow = /^\s*(?:please[ ,]+)?keep\s+(?:the |that |this )?(.+?)\s+(?:and\s+)?add\s+(.+)$/i.exec(message);
   if (!follow) return;
-  // Here a ceiling before the shared total belongs to the single addition.
-  const { total, each } = outfitLimits(message.replace(
-    /((?:under|up to|at most|below)\s*\$\s*\d+(?:\.\d{1,2})?)(?=\s*,?\s*\$\s*\d+(?:\.\d{1,2})?\s+total\b)/i,
-    "$1 each"));
+  const { total, each } = outfitLimits(message);
   if (!total && !each) return;
   const subject = follow[1].trim();
-  const extra = follow[2].replace(/,\s*(?=(?:\$\s*\d|under |up to |total |budget ))/ig, " ");
-  if (!total) return { extra, cap: each!, note: "" };
+  const extra = withoutGroupLimit(follow[2]);
+  const own = priceBounds(extra, 1).maxPriceCents;
+  const limit = Math.min(each ?? Infinity, own ?? Infinity);
+  if (!total) return { extra, cap: limit, note: "" };
   const words = subject.toLowerCase().match(/[a-z0-9]+/g) ?? [];
   const previous = past.at(-1)?.shown ?? [];
   const candidates = previous.filter(line => {
@@ -228,7 +227,7 @@ function addingToLook(message: string, past: Past[]) {
   const kept = Number(value[1]) * 100 + Number((value[2] ?? "").padEnd(2, "0"));
   if (!Number.isSafeInteger(kept) || kept <= 0) return { note: "Confirm the price of the piece you’re keeping." };
   if (kept >= total) return { note: "There’s no budget left for another piece at that total." };
-  const cap = Math.min(total - kept, each ?? total);
+  const cap = Math.min(total - kept, limit);
   return { extra, cap, note: "The piece you kept was listed at " + dollars(kept) + ". That leaves up to " + dollars(cap) + " for the new piece." };
 }
 

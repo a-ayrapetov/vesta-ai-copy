@@ -100,7 +100,8 @@ function matchesPiece(pattern: RegExp, query: string, title: string) {
  * Keep qualifiers (including band names) on their own piece. Leave open-ended
  * styling, negations and lists containing other garments to the normal planner. */
 export function requestedSeparates(message: string) {
-  if (!categories.some(c => c.pattern.test(message))) return [];
+  const limitedBoots = /^boots?\s+(?:under|up to|at most|below)\b/i.test(message);
+  if (!limitedBoots && !categories.some(c => c.pattern.test(message))) return [];
   // Scope attaches to the requested garment. Do not mistake an excluded
   // accessory for a second slot, or consume an unrelated negation or color.
   const direct = message.trim().replace(/[!?.]+$/, "").replace(/\s*,?\s+please$/i, "");
@@ -136,7 +137,8 @@ export function requestedSeparates(message: string) {
   // “Shirt for her and boots” requests both. A reference after “to go
   // with my” belongs to the existing outfit. Keep prices on their own piece.
   const pair = boots.test(message) && /\band\b|[&+]/i.test(message);
-  const allowed = only ? [...categories, ...extras] : pair ? [...categories, { pattern: boots, label: "Boots" }] : categories;
+  const namedBoots = pair || limitedBoots;
+  const allowed = only ? [...categories, ...extras] : namedBoots ? [...categories, { pattern: boots, label: "Boots" }] : categories;
   const excluded: string[] = [];
   message = message.replace(/(?:,\s*|\s+)(?:no|not|except|avoid|without)\s+([a-z]+)(?=[.?!]?$)/i, (phrase, word: string) => {
     if (!extractColorTerms(word).length) return phrase;
@@ -150,8 +152,8 @@ export function requestedSeparates(message: string) {
   // Do not turn a trailing outfit budget into a third item, or split
   // thousands at their thousands separator. The total is enforced after ranking.
   const { total, each } = outfitLimits(message);
-  const garments = total || each ? request.replace(/,\s*(?:(?:under|up to|at most)\s+)?(?:\$\s*)?\d+(?:,\d{3})*(?:\.\d{1,2})?\s+(?:in total|total|each|apiece|altogether|together)[.!?]?$/i, "") : request;
-  const parts = garments.replace(swimPair, "set").split(/\s*(?:,|&|\+|\band\b)\s*/i).filter(Boolean);
+  const garments = total || each ? withoutGroupLimit(request) : request;
+  const parts = garments.replace(swimPair, "set").split(/\s*(?:,(?!\d{3}\b)|&|\+|\band\b)\s*/i).filter(Boolean);
   if (!parts.length || parts.length > 2) return [];
   if (parts.length === 2 && swim.test(message)) {
     // "Bikini top and bottoms" names two pieces. "Bikini set" names one listing.
@@ -177,7 +179,7 @@ export function requestedSeparates(message: string) {
     const match = pattern.exec(part)!;
     const suffix = part.slice(match.index + match[0].length).trim();
     // Never cut a list short at a price, brand, second sentence or recipient.
-    if (suffix && !/^(?:[.?!]|that (?:fit|match|go with)|to (?:fit|match|go with)|in |for |under |over |size |with (?:my|this|her|his)|\$)/i.test(suffix)) return [];
+    if (suffix && !/^(?:[.?!]|that (?:fit|match|go with)|to (?:fit|match|go with)|in |for |under |up to |at most |below |over |size |with (?:my|this|her|his)|\$)/i.test(suffix)) return [];
     if (detectAnchorCategory(part.slice(0, match.index)) !== "unknown" ||
         (!/^(?:that (?:match|go with)|to (?:match|go with)|with (?:my|this|her|his))/i.test(suffix) && detectAnchorCategory(suffix) !== "unknown")) return [];
     const prefix = part.slice(0, match.index).split(/\b(?:order|buy|shop|find|show|want|need|get|give|looking for)\b/i).pop()!;
@@ -215,9 +217,16 @@ export function missingSeparate(pieces: ReturnType<typeof requestedSeparates>, r
 // Tie a qualifier to its own amount. Height and age elsewhere in the message say nothing about the budget.
 const OUTFIT_PRICE = /(?:\$\s*|\busd\s*|\b(?:(?<!air )max(?:imum)?|under|below|up to|at most|budget(?: of| is)?)\s*(?::\s*)?(?:\$\s*)?|\b(?=\d[\d,.]*\s*(?:dollars?|usd|bucks|total|each|apiece)\b))(\d+(?:,\d{3})*(?:\.\d{1,2})?)\b(?:\s*(?:dollars?|usd|bucks)\b)?/gi;
 const PER_ITEM = /\b(?:each|apiece|per (?:item|piece|garment))\b/i;
+// Strip just the final, labelled budget before extracting local item limits.
+// The optional comma separates the amount from the garment, not two items.
+export function withoutGroupLimit(text: string) {
+  return text.replace(/(?:,\s*|\s+)(?:(?:under|up to|at most)\s+)?(?:\$\s*)?\d+(?:,\d{3})*(?:\.\d{1,2})?\s+(?:in total|total|each|apiece|altogether|together)[.!?]?$/i, "");
+}
+
 export function outfitLimits(text: string): { total?: number; each?: number } {
   const outfit = /\b(?:outfit|total|altogether|together|for everything|all in|whole look|entire look)\b/i.test(text);
   if ((!outfit && !PER_ITEM.test(text)) || /\b(?:eur|euros?|gbp|pounds?|cad|aud|jpy)\b|[€£¥]/i.test(text)) return {};
+  const plainItems = withoutGroupLimit(text);
   const prices = [];
   for (const match of text.matchAll(OUTFIT_PRICE)) {
     const before = text.slice(Math.max(0, match.index - 30), match.index).trimEnd();
@@ -229,9 +238,15 @@ export function outfitLimits(text: string): { total?: number; each?: number } {
     const each = /^(?:max(?:imum)?\s+)?(?:each|apiece|per (?:item|piece|garment))\b/i.test(after) || /\b(?:each|per (?:item|piece|garment))\s*:?$/i.test(before);
     const total = /^(?:in total|total|altogether|together|for everything|all in|for the (?:whole|entire) (?:look|outfit))\b/i.test(after) || /\btotal(?: budget)?\s*:?$/i.test(before);
     if (prices.length === 2 || (each && total)) return {};
-    prices.push({ cents, each, total });
+    prices.push({ cents, each, total, at: match.index });
   }
   if (prices.length === 1) return prices[0].each ? { each: prices[0].cents } : outfit ? { total: prices[0].cents } : {};
+  // Earlier local ceilings belong only to their rows. The explicitly
+  // labelled trailing amount still caps the combined selection.
+  const last = prices.at(-1);
+  if (prices.length === 2 && last?.total && last.at >= plainItems.length &&
+      !prices[0].total && !prices[0].each && /\b(?:under|below|up to|at most)\b/i.test(plainItems))
+    return { total: last.cents };
   const total = prices.filter(p => p.total && !p.each), each = prices.filter(p => p.each && !p.total);
   return prices.length === 2 && total.length === 1 && each.length === 1 ? { total: total[0].cents, each: each[0].cents } : {};
 }
