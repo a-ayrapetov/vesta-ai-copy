@@ -166,7 +166,9 @@ export const soldName = (title: string) => title.split(/\b(?:(?:shown|styled|pic
 // The elastic or lace top of a stocking is a band, not a shirt. Conversely,
 // a fishnet shirt or shoe describes a material and must keep its own slot.
 export function hosieryName(title: string) {
-  const name = soldName(title);
+  // Retail listings also use nonbreaking hyphens and typographic dashes.
+  // Normalize the classification input only, preserving the actual offer.
+  const name = soldName(title).replace(/[\u2010-\u2015]/g, "-");
   if (!/\b(?:stockings|pantyhose|hosiery|tights|fishnets|stay[ -]?ups|hold[ -]?ups|thigh[ -]?highs)\b/i.test(name)) return false;
   if (SHOES.test(name) || /\bsocks?\b/i.test(name)) return false;
   const item = name.replace(/\b(?:control|lace|comfort|smooth|silicone|elastic|ribbed|wide|soft|grip)[ -]tops?\b|\btop[ -]bands?\b/gi, "");

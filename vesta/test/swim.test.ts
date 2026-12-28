@@ -100,6 +100,31 @@ it.each([
   expect(garmentOf(title)).toBe(kind);
 });
 
+it.each(["\u2010", "\u2011", "\u2012", "\u2013", "\u2014", "\u2015"])(
+  "recognize hosiery across typographic joins %s without editing the offer", async join => {
+    vi.stubGlobal("navigator", { userAgent: "test" });
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    try {
+      const { competingPieces } = await import("../client/Saved");
+      const { firstLook } = await import("../client/Ask");
+      const other = rail("Stockings", "Classic black pantyhose");
+      for (const name of ["Sheer thigh" + join + "highs", "Lace" + join + "top stay" + join + "ups", "Lace hold" + join + "ups"]) {
+        const row = rail("Tights", name);
+        const original = structuredClone(row);
+        expect(garmentOf(name)).toBe("hosiery");
+        for (const pair of [[row, other], [other, row]]) {
+          expect(firstLook(pair)).toEqual([pair[0].items[0]]);
+          expect(competingPieces(pair.map(r => r.items[0]))).toBe(true);
+        }
+        expect(row).toEqual(original);
+      }
+      expect(garmentOf("Thigh" + join + "high boots")).toBe("shoes");
+      expect(garmentOf("Thigh" + join + "high socks")).not.toBe("hosiery");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
 it("thigh highs compete with stay-ups in Saved without blocking real boots or socks", async () => {
   vi.stubGlobal("navigator", { userAgent: "test" });
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
