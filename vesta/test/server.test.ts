@@ -401,6 +401,22 @@ test("a refused photo keeps its private plan and bytes out of stores even with n
 const good = (over: { plan?: object; eyes?: (q: string, n: number) => number; picks?: number[] } = {}) => (call: AiCall) =>
   isEyes(call) ? sees(over.eyes ?? ((q) => (/very same garment|under 18|underwear/.test(q) ? 0.02 : 0.95)), call.input) : isPlan(call) ? says(plan(over.plan)) : says({ picks: over.picks ?? [1, 2, 3], reply: "Black leather, cut close." });
 
+test.each([true, false])("unmatched size keeps the requested label without a stock claim, planner %s", async planned => {
+  const { browser, storeCalls } = await server({
+    ai: planned ? good({ plan: { asks_for: "one garment", searches: [{ label: "Jacket", query: "black jacket" }] } }) : undefined,
+    store: () => ({ result: { structuredContent: { products: [{
+      id: "sample", title: "Black jacket", options: [{ name: "Size", values: [{ label: "M" }] }],
+      variants: [{ options: [{ name: "Size", label: "M" }], price: { amount: 5200, currency: "USD" },
+        url: "https://fixture.invalid/jacket-M", media: [{ url: "https://cdn.shopify.com/jacket.jpg" }] }],
+    }] } } }),
+  });
+  const { data } = await (await browser()).say("Black jacket size XL under $70");
+  expect(storeCalls.length).toBeGreaterThan(0);
+  expect(data.rails).toEqual([]);
+  expect(data.reply).toMatch(/size XL\b/);
+  expect(data.reply).not.toMatch(/sold out|out of stock|doesn.t exist|will fit/i);
+});
+
 // ---------- who gets in ----------
 
 const storefrontMark = '<meta name="vesta-page" content="storefront">';

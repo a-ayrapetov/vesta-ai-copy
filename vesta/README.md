@@ -43,7 +43,7 @@ See [CLOUDFLARE.md](CLOUDFLARE.md) before deploying. Keep existing site credenti
 
 ## How the stylist makes an answer
 
-1. **Plan.** DeepSeek V4.1 Flash reads the message, recent chat, and any selected photo or closet items. It writes store searches. A question like “Which is cheapest?” or “Do these come in M?” can use the last displayed listings directly, without a new search or AI charge.
+1. **Plan.** DeepSeek V4.1 Flash reads the message, recent chat, and any selected photo or closet items. It writes store searches. Questions like “Which is cheapest?”, “Which jacket is cheaper and by how much?” and “Do these come in M?” can use the last displayed listings directly, without a new search or AI charge. A price difference requires two comparable listings with prices.
 2. **Search.** Shopify's store search returns live items with prices and links. Anything over budget is dropped here.
 3. **Look.** Cloudflare's clef-2 looks at up to 32 product photos, 64 for an outfit, and says how surely each shows what was asked. With a photo of the shopper it also drops what they already have on.
    What nobody finds under one name is searched once more under its other name.

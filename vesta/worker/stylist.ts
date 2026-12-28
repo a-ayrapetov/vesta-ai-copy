@@ -14,7 +14,7 @@ import { listingReply, revisedPiece } from "./chatFollowup";
 import type { Env } from "./env";
 import { look, MAX_PHOTOS, mayRead } from "./eyes";
 import { deriveFitTags, fitGuidelines, hasFitSignal, scoreFit } from "./fit";
-import { adviceOnly, productLimits, answerByRules, missingSeparate, NOTHING, outfitLimits, withoutGroupLimit, previousItemRequest, priorOutfit, requestedSeparates } from "./rules";
+import { adviceOnly, productLimits, answerByRules, missingSeparate, noMatchingOffer, NOTHING, outfitLimits, withoutGroupLimit, previousItemRequest, priorOutfit, requestedSeparates } from "./rules";
 import { searchShops, ShopError, type ShopQuery } from "./shop";
 import { extractColorTerms, garmentOf, isHate, isLuxury, NEAR_HATE } from "./words";
 
@@ -592,7 +592,10 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking, named:
   rails.splice(0, rails.length, ...rails.filter((rail) => !missing.includes(rail)));
 
   const numbered = rails.flatMap((rail, i) => rail.items.map((item) => ({ rail: i, item })));
-  if (numbered.length === 0) return { reply: NOTHING, rails: closetRail, by: "ai", ...unseen(about) };
+  if (numbered.length === 0) {
+    const size = searches.length === 1 ? searches[0].query.requestedSize : undefined;
+    return { reply: noMatchingOffer(size), rails: closetRail, by: "ai", ...unseen(about) };
+  }
   let n = 0;
   const sized = SIZE.test(r.message) || r.past.some((t) => SIZE.test(t.ask));
   const list = rails.map((rail) => `## ${rail.label}\n${rail.items.map((item) => `${++n}. ${item.name} | ${dollars(item.priceCents)} | ${item.store}${match.get(item.id) === undefined ? "" : ` | ${Math.round(match.get(item.id)! * 100)}% match`}${sized && item.sizes.length ? ` | sizes: ${item.sizes.join(", ")}` : ""}`).join("\n")}`).join("\n");

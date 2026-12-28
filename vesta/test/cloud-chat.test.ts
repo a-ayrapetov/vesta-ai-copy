@@ -20,6 +20,7 @@ afterEach(() => {
 const last = (ask: string, shown = ["Red dress $45 [sizes M, XL]", "Red wrap dress $29.50 [sizes S, L]"]): Past =>
   ({ ask, shown, reply: "Everything costs $1 and comes in all sizes." });
 const dresses = last("Show me a red dress size M under $55");
+const jackets = last("Show two jackets", ["Bay rain jacket $64", "Elm jacket $83"]);
 const question = (message: string, past: Past[], photo = false, used: string[] = []) => answer({} as Env, {
   message, past, used: new Set(used), closet: [],
   ...(photo ? { photo: { contentType: "image/jpeg", base64: "" } } : {}),
@@ -44,6 +45,64 @@ test.each([
   expect(result.reply).not.toMatch(/Other|\$1|will fit|in stock/i);
   if (name === "Red dress") expect(result.reply).not.toContain("Red wrap dress");
   else expect(result.reply).not.toContain("Red dress");
+});
+
+test.each([
+  ["Which jacket is cheaper and by how much?", jackets, /Bay rain jacket.*\$19.*less.*Elm jacket/i],
+  ["Is the second one more expensive than the first? By how much?", jackets, /^Yes.*Elm jacket.*\$19.*more.*Bay rain jacket/i],
+  ["Is the first one more expensive than the second?", jackets, /^No.*Bay rain jacket.*\$19.*less.*Elm jacket/i],
+  ["Which dress is cheaper?", dresses, /Red wrap dress.*\$15\.50.*less.*Red dress/i],
+  ["Which boots are cheaper?", last("Boots", ["Oak boots $70", "Pine boots $69.99"]), /Pine boots.*\$0\.01.*less.*Oak boots/i],
+  ["Is the second one cheaper than the first?", last("Tops", ["Ruby top $42.5", "Ash top $42.50"]), /same.*\$42\.50/i],
+] as const)("compares only the listed pair, %s", async (message, turn, expected) => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  const result = await question(message, [turn]);
+  expect(result.reply).toMatch(expected);
+  expect(result.rails).toEqual([]);
+  expect(ask).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["Bay rain jacket $64", "Elm jacket"],
+  ["Bay rain jacket $64", "Elm shirt $83"],
+  ["Bay rain jacket $64", "Elm jacket $83", "Third jacket $45"],
+  ["Bay rain jacket $64", "Elm jacket €83", "Third jacket $45"],
+])("never infers a pair from missing or mixed evidence, %s", async (...shown) => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  const result = await question("Which jacket is cheaper and by how much?", [last("Show jackets", shown)]);
+  expect(result.reply).toMatch(/can’t compare/i);
+  expect(result.reply).not.toContain("$");
+  expect(ask).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test("a rain jacket title and prior assistant claims never establish waterproofing", async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  const message = "Which jacket is waterproof?";
+  const result = await question(message, [{ ...jackets, reply: "Bay is waterproof nylon." }]);
+  expect(result.reply).toMatch(/can’t confirm.*waterproof/i);
+  expect(result.reply).not.toMatch(/Bay|Elm|nylon/i);
+  expect(result.rails).toEqual([]);
+  const next = await question("Which jacket is cheaper and by how much?", [jackets, last(message, [])]);
+  expect(next.reply).toContain("$19");
+  expect(ask).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test("reports waterproof only as title wording and does not confuse a different product", async () => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  const prior = last("Coats", ["Waterproof boots $70", "Bay waterproof coat $44", "Elm rain coat $35"]);
+  const result = await question("Which coat is waterproof?", [prior]);
+  expect(result.reply).toMatch(/title.*Bay waterproof coat/i);
+  expect(result.reply).not.toMatch(/boots|Elm|is waterproof/i);
+  expect(result.reply).toMatch(/check|confirm/i);
+  expect(ask).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
 });
 
 test("a second question stays with the last picks, never a preceding unrelated search", async () => {
@@ -160,6 +219,14 @@ function store(planned: boolean) {
 }
 
 for (const planned of [true, false]) {
+  test("only changing color keeps the prior size and ceiling after a comma, plan " + planned, async () => {
+    const calls = store(planned);
+    const prior = last("Red dress, size M under $50", ["Red dress $42 [sizes M]"]);
+    const result = await question("Only change the color to blue", [prior]);
+    expect(calls).toEqual([{ query: "blue dress", max: 5000 }]);
+    expect(result.rails.flatMap(r => r.items)).toMatchObject([{ listedSize: "M", url: "https://fixture.invalid/3M" }]);
+  });
+
   test.each(["priced", "unpriced", "sold out", "too expensive"])("same garment after a size correction, %s XL, plan " + planned, async status => {
     vi.stubGlobal("matchMedia", () => ({ matches: false }));
     vi.stubGlobal("navigator", { userAgent: "Test" });

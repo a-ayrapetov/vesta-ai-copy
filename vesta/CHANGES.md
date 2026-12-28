@@ -4,6 +4,10 @@
 
 Vesta keeps a quoted or title-cased multiword design such as Green Day together. A separate shirt color still filters actual variants. A tour poster graphic on a T-shirt can qualify. A paper poster, phone case, downloadable design, quilt, doll accessory or knitting pattern cannot stand in for the requested garment. Tests use controlled listings with the right item, a misleading item, or both. A product title alone cannot verify printing or live availability.
 
+## 2026-12-28 | Compare two offers and explain missing sizes
+
+Six of fifteen conversations failed in a separate shopper replay. Price comparisons now compute the difference in cents between two displayed listings. A waterproofing question distinguishes what the seller calls the item from what the evidence can confirm. A request to change only the color preserves the original size and price cap. If a search cannot confirm the requested size, say which size and suggest changing another filter. Two missing-size checks and fourteen comparison and correction checks failed before the changes.
+
 ## 2026-12-28 | Preserve the seller's selected color during a correction
 
 When the product title describes the default red jeans, switching to navy needs the actual seller's navy offer in the requested size. Both search paths dropped that offer while combining chat corrections with variant selection. Pass the selected color through the garment check. The new regression tests require the exact seller, color, image, price, size and link. Try-on keeps the selected color cue when a product reference is framed more tightly.
