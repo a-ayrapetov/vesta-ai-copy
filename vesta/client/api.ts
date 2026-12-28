@@ -2,7 +2,7 @@ import { drawPhoto } from "./photoCanvas";
 import { localKey, visitorScope } from "./workspace";
 import type { ChatEvent, ChatRequest, Item, Turn } from "../shared/types";
 import type { BodyProfileInput } from "../shared/bodyProfile";
-import { isCurrentPage, StorageError, whileUnnamed, reviewedFit, withFit, sameFit, withQuestion } from "./store";
+import { isCurrentPage, StorageError, whileUnnamed, reviewedFit, withFit, sameFit, withQuestion, queueCurrent, QUESTION_LIFETIME } from "./store";
 
 /** No connection, or one that never answers, as in a tunnel. Then the same thing can simply be sent again later. */
 export class Offline extends Error {
@@ -19,11 +19,18 @@ async function send(method: string, path: string, body?: unknown, accept?: strin
   return dispatch(method, path, body, accept, stop, patience);
 }
 
-async function dispatch(method: string, path: string, body?: unknown, accept = "application/json", stop?: AbortSignal, patience = PATIENCE_MS): Promise<Response> {
+export class ExpiredPhoto extends StorageError {}
+
+async function dispatch(method: string, path: string, body?: unknown, accept = "application/json", stop?: AbortSignal, patience = PATIENCE_MS,
+  photoAt?: number): Promise<Response> {
   let res: Response;
   const signal = AbortSignal.any ? AbortSignal.any([AbortSignal.timeout(patience), ...(stop ? [stop] : [])]) : stop;
+  const serialized = body ? JSON.stringify(body) : undefined;
+  // Ownership, deletion checks and preparing the request can use up the final
+  // moment of the original approval. No await before initiating this fetch.
+  if (photoAt !== undefined && !queueCurrent(photoAt, QUESTION_LIFETIME)) throw new ExpiredPhoto();
   try {
-    res = await fetch(`/api/${path}`, { method, headers: { accept, ...(visitorScope ? { "x-vesta-visitor": visitorScope } : {}), ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined, signal });
+    res = await fetch(`/api/${path}`, { method, headers: { accept, ...(visitorScope ? { "x-vesta-visitor": visitorScope } : {}), ...(body ? { "content-type": "application/json" } : {}) }, body: serialized, signal });
   } catch {
     throw new Offline();
   }
@@ -93,14 +100,14 @@ export async function fitResults<T>(path: "picks" | "similar", fit: BodyProfileI
 
 /** Sends a message; `onLooking` runs as soon as Vesta knows what she is searching for. */
 export async function chat(request: Omit<ChatRequest, "chatId"> & { mine: { fit?: BodyProfileInput | null; closet: { id: string; name: string }[] }; retryWithoutAI?: boolean },
-  onLooking: (labels: string[]) => void, chatId: string, pieceId?: string, questionId?: string): Promise<Turn> {
+  onLooking: (labels: string[]) => void, chatId: string, pieceId?: string, questionId?: string, reviewedAt?: number): Promise<Turn> {
   let sentFit: BodyProfileInput | null = null;
   let version: string | undefined;
   const res = await withQuestion(chatId, pieceId, (pieces, savedFit, stamp) => {
     version = stamp;
     const mine = { ...request.mine, fit: sameFit(request.mine.fit ?? null, savedFit) ? savedFit : null, closet: request.mine.closet.filter(piece => pieces.has(piece.id)) };
     sentFit = mine.fit;
-    return dispatch("POST", "chat", { ...request, mine }, "application/x-ndjson", undefined, 45_000);
+    return dispatch("POST", "chat", { ...request, mine }, "application/x-ndjson", undefined, 45_000, request.photo ? reviewedAt ?? NaN : undefined);
   }, questionId);
   const turn = await readTurn(res, onLooking);
   return sentFit ? reviewedFit(sentFit, version, turn) : turn;

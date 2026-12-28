@@ -8,6 +8,10 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 
 
 
+## 2026-12-27 | Check the original review time at the final photo send
+
+Synthetic cross-tab QA advanced the clock across 12 hours during the last IndexedDB read. Both automatic first send and an intentional manual retry still sent a marker after expiry, in both offline mobile engines. The original timestamp now travels only as a local argument. Recheck it after encoding the request immediately before fetch. Missing, future and expired times stop dispatch and require a fresh review. The failed question retains the words and discards the attachment. No cap, consent, model or store access changed. Red and green in test/server.test.ts. No real media.
+
 ## 2026-12-27 | A busy upload cannot become an automatic recovery
 
 Two offline tabs loaded one approved synthetic marker. If the first was interrupted, the second tab could send a photo again after the coordination lock ended. Both Chromium and WebKit reproduced this issue. The observing page now discards its file and wardrobe reference, marks the local question as needing new review and leaves the owner's durable record alone. Only text may remain eligible for automatic recovery. A shopper must select the source again in the observing tab. The interrupted owner still has its deliberate, time-limited retry. Unit evidence in test/server.test.ts. Never include real photo content in the replay.
