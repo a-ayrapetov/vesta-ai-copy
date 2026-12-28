@@ -163,13 +163,15 @@ const SHOES = /\b(shoes?|boots?|booties|sneakers?|trainers?|heels?|pumps?|sandal
 // the fitting service. Keep the original merchant title for display.
 export const soldName = (title: string) => title.split(/\b(?:(?:shown|styled|pictured|worn|paired|modelled|modeled|style|wear|pair|pairs)\s+with|to\s+match)\b/i, 1)[0].trim();
 
+export const HOSIERY_NOUN = /\b(?:stockings|pantyhose|hosiery|tights|fishnets|stay[ -]?ups|hold[ -]?ups|thigh[ -]?highs)\b/i;
+
 // The elastic or lace top of a stocking is a band, not a shirt. Conversely,
 // a fishnet shirt or shoe describes a material and must keep its own slot.
 export function hosieryName(title: string) {
   // Retail listings also use nonbreaking hyphens and typographic dashes.
   // Normalize the classification input only, preserving the actual offer.
   const name = soldName(title).replace(/[\u2010-\u2015]/g, "-");
-  if (!/\b(?:stockings|pantyhose|hosiery|tights|fishnets|stay[ -]?ups|hold[ -]?ups|thigh[ -]?highs)\b/i.test(name)) return false;
+  if (!HOSIERY_NOUN.test(name)) return false;
   if (SHOES.test(name) || /\bsocks?\b/i.test(name)) return false;
   const item = name.replace(/\b(?:control|lace|comfort|smooth|silicone|elastic|ribbed|wide|soft|grip)[ -]tops?\b|\btop[ -]bands?\b/gi, "");
   return detectAnchorCategory(item) === "unknown";

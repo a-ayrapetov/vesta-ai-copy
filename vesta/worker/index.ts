@@ -10,7 +10,7 @@ import * as data from "./data";
 import { HttpError, type Env } from "./env";
 import { getIdeas, refreshIdeas } from "./ideas";
 import { mcp } from "./mcp";
-import { productLimits, railsForFit, requestedSeparates } from "./rules";
+import { adviceOnly, directPieces, productLimits, railsForFit } from "./rules";
 import { searchShops, ShopError, type ShopQuery } from "./shop";
 import { answer, withFitNote, type Past } from "./stylist";
 import { fromStore } from "./eyes";
@@ -221,11 +221,12 @@ async function storefront(request: Request, env: Env, url: URL): Promise<Respons
 async function catalog(message: string, sizing: Pick<ShopQuery, "sizeOffers" | "requestedSize"> = {}) {
   if (isHate(message) || NEAR_HATE.test(message)) throw new HttpError(400, "Try a different description.");
   const query = productLimits(message);
-  const pieces = requestedSeparates(query);
+  if (adviceOnly(query)) return [];
+  const pieces = directPieces(query);
   const piece = pieces.length === 1 ? pieces[0] : undefined;
-  // Only narrow a direct list when we can verify every requested product.
-  // Otherwise a mixed request could quietly lose a different garment.
-  const verified = pieces.every(p => p.verifyProduct) ? pieces : [];
+  // Keep the sold-product check on each shirt or hosiery slot. Its
+  // companions still have their own garment, color and exclusion checks.
+  const verified = pieces.some(p => p.verifyProduct) ? pieces : [];
   return searchShops({ query, limit: 10, offerColors: piece?.offerColors, ...priceBounds(query), ...sizing },
     { forKids: FOR_KIDS.test(message), pieces: verified });
 }

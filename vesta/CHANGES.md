@@ -1,5 +1,9 @@
 # What changed in Vesta, and why
 
+## 2026-12-28 | Keep direct search checks when another garment is named
+
+The store could return unrelated shirts, socks and posters when a shopper joined two pieces with the word with or added jeans or boots. Direct search now checks a recognized list of up to four garments and uses the fitting classifier for hosiery aliases. The merchant query and displayed titles stay intact. Explicit requests to skip shopping stop before the catalog. The two-piece chat planner retains its limit. Synthetic controls cover both direct routes, owned pieces, access, size, price and availability.
+
 ## 2026-12-28 | Check direct store results before declaring a shortage
 
 Store search and the app’s direct search could accept posters, socks or an unrelated artist, or stop at the first page after every variant failed. Verify recognized shirt and hosiery requests against the full product title and seller option. When a requested piece is missing, follow one supplied cursor and keep space for both garments within ten results. Keep a useful partial page on a store error without caching the outage. No model or photo is used. Offline coverage includes both routes, seller, price, image and link from synthetic stock, child filters, price limits, cache separation and retry.

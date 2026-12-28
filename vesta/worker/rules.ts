@@ -12,7 +12,7 @@ import { clothingAdvice } from "./advice";
 import { readNamedProduct } from "./namedProducts";
 import { searchShops, ShopError, type OfferColors } from "./shop";
 import type { Past, Request } from "./stylist";
-import { detectAnchorCategory, detectAudience, extractColorTerms, type Audience, type Garment } from "./words";
+import { detectAnchorCategory, detectAudience, extractColorTerms, HOSIERY_NOUN, hosieryName, soldName, type Audience, type Garment } from "./words";
 
 const MAX_CARDS = 8;
 
@@ -106,14 +106,14 @@ function shirtPhrase(words: string[]) {
   return tokens.join(" ").replace(/[^a-z0-9]+/g, " ").trim();
 }
 
-function sellsPiece(kind: RegExp, title: string, phrase: string) {
+function sellsPiece(kind: RegExp, title: string, phrase: string, direct: boolean) {
   // These modifiers describe a shirt's construction. Still reject a separate
   // patch, hat or other product elsewhere in the same listing.
   const product = title.replace(/\b(?:cap[ -]sleeves?|patch[ -]pockets?)\b/gi, " ")
     .replace(/\bposter(?=[ -]+(?:graphic|print)[ -]+(?:t[ -]?shirts?|tees?)\b)/gi, " ");
   if (otherProduct.test(product) || craftProduct.test(product) || nonHuman.test(product)) return false;
   if (kind === hosiery) {
-    return hosiery.test(title) && !shirt.test(title) &&
+    return (direct ? hosieryName(title) : hosiery.test(title)) && !shirt.test(title) &&
       !/\b(?:garter belts?|suspender belts?|socks?|mittens?|christmas|ornaments?)\b/i.test(title);
   }
   if (!shirt.test(title) || /\b(?:shirt[ -]dress(?:es)?|sweatshirts?|hoodies?)\b/i.test(title)) return false;
@@ -209,6 +209,22 @@ function shoppingClauses(text: string) {
  * Keep qualifiers (including band names) on their own piece. Leave open-ended
  * styling, negations and lists containing other garments to the normal planner. */
 export function requestedSeparates(message: string, includeSingleAccessory = false) {
+  return parsePieces(message, includeSingleAccessory, false);
+}
+
+/** Direct search can return up to four named categories in one feed. Normalize
+ * the request for classification only. The store still gets the original query. */
+export function directPieces(message: string) {
+  const order = message.replace(/[\u2010-\u2015]/g, "-")
+    .replace(/\s+(?:to (?:go|pair|wear) )?with (?:my|this|that|these|those|his|her)\s+[^,;.!?]+[.!?]?$/i,
+      reference => /\b(?:replace|add|find|want|need|new|buy|order)\b/i.test(reference) ? reference : "");
+  const named = (part: string) => HOSIERY_NOUN.test(part) || [...categories, ...extras].some(c => c.pattern.test(part));
+  const joined = order.split(/\s+with\s+/i);
+  const list = joined.every(named) ? joined.join(" and ") : order;
+  return parsePieces(list.replace(HOSIERY_NOUN, "stockings"), false, true);
+}
+
+function parsePieces(message: string, includeSingleAccessory: boolean, directSearch: boolean) {
   const original = message.trim().replace(/[!?.]+$/, "");
   const requestText = shoppingClauses(original);
   const hasContext = requestText !== original;
@@ -272,7 +288,7 @@ export function requestedSeparates(message: string, includeSingleAccessory = fal
   const { total, each } = outfitLimits(message);
   const garments = total || each ? withoutGroupLimit(request) : request;
   const parts = scopeLocalPrice(garments).replace(swimPair, "set").split(/\s*(?:,(?!\d{3}\b)|&|\+|\band\b)\s*/i).filter(Boolean);
-  if (!parts.length || parts.length > 2) return [];
+  if (!parts.length || parts.length > (directSearch ? 4 : 2)) return [];
   if (parts.length === 2 && swim.test(message)) {
     // "Bikini top and bottoms" names two pieces. "Bikini set" names one listing.
     const second = parts[1].replace(/^matching\s+/i, "");
@@ -315,7 +331,8 @@ export function requestedSeparates(message: string, includeSingleAccessory = fal
     const phrase = design ? fold(design).replace(/[^a-z0-9]+/g, " ").trim() : pattern === shirt ? shirtPhrase(words) : "";
     const accepts = (title: string, listedColor?: string) => {
       if (forbidden.some(p => p.test(title))) return false;
-      if (verifyProduct && !sellsPiece(pattern, title, phrase)) return false;
+      if (directSearch) title = soldName(title);
+      if (verifyProduct && !sellsPiece(pattern, title, phrase, directSearch)) return false;
       if (only && /\bt[ -]?shirts?\b/i.test(query) && !/\b(?:t[ -]?shirts?|tees?)\b/i.test(title)) return false;
       if ((only || parts.length > 1) && (pattern === dress || extras.some(c => c.pattern === pattern)) && !pattern.test(title)) return false;
       if (!matchesPiece(pattern, query, title)) return false;

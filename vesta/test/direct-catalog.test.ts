@@ -24,6 +24,37 @@ function page(products: ReturnType<typeof product>[], cursor?: string) {
   return { result: { structuredContent: { products, pagination: { has_next_page: !!cursor, cursor } } } };
 }
 
+// The same inventory should work regardless of whether the shopper uses
+// "and" or "with". Expected IDs refer to the products actually for sale.
+const band = product(10, "Mot\u00f6rhead England T-shirt");
+const pair = "I want motorhead shirts and stockings.";
+const hosiery = product(11, "Black lace-top stockings");
+const wrong = [product(3, "Metallica shirt"), product(4, "Red ankle socks"), product(5, "Mot\u00f6rhead shirt poster")];
+type Case = [string, ReturnType<typeof product>[], ReturnType<typeof product>[], number[]];
+const mixed: Case[] = [
+  ...["motorhead shirts and stockings", "motorhead shirt and stockings", "motorhead tee and stockings",
+    "motorhead tee with stockings", "motorhead shirt with stockings", "motorhead t-shirt and stockings",
+    "motorhead tee and black stockings", "Mot\u00f6rhead tee and black stockings",
+    "I want a Mot\u00f6rhead tee and black stockings", "I want a Mot\u00f6rhead tee with black stockings",
+    "I want a Mot\u00f6rhead shirt with black stockings", "I want a Mot\u00f6rhead shirt and black stockings"]
+    .map((query): Case => [query, wrong, [band, hosiery], [10, 11]]),
+  ...["Black stockings", "Black tights", "Black pantyhose", "Black thigh highs", "Black thigh-highs",
+    "Black stay-ups", "Black hold ups", "Black lace top stockings", "Black fishnet stockings", "Black thigh\u2011highs"]
+    .map((name): Case => [pair, wrong, [band, product(11, name)], [10, 11]]),
+  [pair, wrong, [band, hosiery], [10, 11]],
+  [pair, [band, ...wrong], wrong, [10]],
+  [pair, [hosiery, ...wrong], [band], [10, 11]],
+  ["I want motorhead shirts and thigh highs.", wrong, [band, product(11, "Black thigh highs")], [10, 11]],
+  ["stockings", wrong, [product(11, "Lace stay-ups")], [11]],
+  ["stockings", [product(1, "Sheer thigh-high boots"), product(2, "Black fishnet shirt")], [hosiery], [11]],
+  ["motorhead shirts", wrong, [], []],
+  ["motorhead shirt and black stockings", wrong, [band, hosiery], [10, 11]],
+  ["motorhead shirt and black stockings", [product(2, "Red stockings"), ...wrong], [band, hosiery], [10, 11]],
+  ["I want a Mot\u00f6rhead tee with black stockings", wrong, [band, hosiery], [10, 11]],
+  ["I want motorhead shirts and stockings and boots.", wrong, [band, hosiery, product(12, "Black leather boots")], [10, 11, 12]],
+  ["motorhead shirts and jeans", wrong, [band, product(14, "Straight blue jeans")], [10, 14]],
+];
+
 for (const path of ["/api/store-search", "/api/search"]) {
   const member = path === "/api/search";
   async function fixture(store: (cursor?: string) => unknown) {
@@ -40,8 +71,43 @@ for (const path of ["/api/store-search", "/api/search"]) {
       expect(reply.status).toBe(200);
       return member ? reply.data.rails.flatMap((rail: { items: unknown[] }) => rail.items) : reply.data.items;
     };
-    return { search, send, storeCalls, aiCalls };
+    return { search, send, storeCalls, aiCalls, browser };
   }
+
+  test.each(mixed)("mixed direct %s on " + path + " (%#)", async (message, first, second, expected) => {
+    const { search, storeCalls } = await fixture(cursor => cursor ? page(second) : page(first, "next"));
+    const items = await search(message);
+    expect(items.map((item: { id: string }) => item.id).sort()).toEqual(expected.map(id => "shop-" + id).sort());
+    expect(storeCalls.map(call => call.pagination.cursor)).toEqual([undefined, "next"]);
+    expect(storeCalls.every(call => call.query === message)).toBe(true);
+  });
+
+  test("mixed direct opt-out and access checks precede any store request on " + path, async () => {
+    const { search, send, storeCalls, browser } = await fixture(() => page([band, hosiery]));
+    const blocked = await browser(member);
+    expect((await blocked.send("POST", path, { message: pair }, { origin: "https://elsewhere.invalid" })).status).toBe(403);
+    if (member) expect((await (await browser(false)).send("POST", path, { message: pair })).status).toBe(401);
+    expect(await search(pair + " Please don't search stores.")).toEqual([]);
+    expect((await send("nazi shirts with black stockings")).status).toBe(400);
+    expect(storeCalls).toHaveLength(0);
+  });
+
+  test("mixed direct limits survive both pages on " + path, async () => {
+    const { search, storeCalls } = await fixture(cursor => cursor ? page([band, hosiery]) : page([
+      product(1, band.title, [variant(1, "XL", "Black")]),
+      product(2, "Black tights", [variant(2, "M", "Black", 3001)]),
+      product(3, "Kids black stockings"),
+    ], "next"));
+    const items = await search("motorhead shirts with black stockings size M up to $30");
+    expect(items).toMatchObject([{ id: "shop-10", sizes: ["M"] },
+      { id: "shop-11", sizes: ["M"] }]);
+    expect(storeCalls.map(call => call.filters.price.max)).toEqual([3000, 3000]);
+  });
+
+  test("mixed direct matching references stay out of the shopping list on " + path, async () => {
+    const { search } = await fixture(() => page([...wrong, band, hosiery]));
+    expect(await search("Find a motorhead tee to go with my black stockings")).toMatchObject([{ id: "shop-10" }]);
+  });
 
   test.each([
     ["Motorhead shirts", ["Metallica shirt", "Motörhead shirt poster"], "Motörhead Tee"],
