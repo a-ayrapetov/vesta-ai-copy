@@ -1,5 +1,9 @@
 # What changed in Vesta, and why
 
+## 2026-12-28 | Match a shirt design without relying on capitalization
+
+Shoppers often type an artist’s name in lowercase. Vesta preserves the full phrase before dropping common words or interpreting a color. It still checks a single color request and a separate color in front of the name against the selected variant. The tests use four multiword artist names and deliberately misleading alternatives across both search paths, with and without stockings.
+
 ## 2026-12-28 | Separate a design name from the garment color
 
 Vesta keeps a quoted or title-cased multiword design such as Green Day together. A separate shirt color still filters actual variants. A tour poster graphic on a T-shirt can qualify. A paper poster, phone case, downloadable design, quilt, doll accessory or knitting pattern cannot stand in for the requested garment. Tests use controlled listings with the right item, a misleading item, or both. A product title alone cannot verify printing or live availability.

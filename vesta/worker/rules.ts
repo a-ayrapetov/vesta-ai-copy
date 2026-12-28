@@ -95,12 +95,17 @@ const shirtDescriptors = /^(?:short|long|sleeved?|sleeveless|fitted|regular|rela
 function namedDesign(prefix: string) {
   const quoted = /["“]([^"”]+)["”]/.exec(prefix);
   if (quoted && /[a-z0-9]/.test(fold(quoted[1]))) return quoted[1];
-  const groups = prefix.match(/\p{Lu}[\p{L}\d'-]*(?:\s+\p{Lu}[\p{L}\d'-]*)+/gu) ?? [];
-  for (const group of groups) {
-    const terms = fold(group).split(/\s+/);
-    if (!extractColorTerms(group).length || terms.some(w => shirtDescriptors.test(w))) continue;
-    const ordinary = /^(?:dark|light|bright|pale|solid|forest|sky|men'?s|women'?s|the|a|an|in|for|and|or)$/;
-    if (terms.some(w => !extractColorTerms(w).length && !ordinary.test(w))) return group;
+  // Read the words before throwing away common terms. Casing is not
+  // evidence of identity. Ignore separate size, cut, fabric and audience words.
+  const ordinary = /^(?:dark|light|bright|pale|solid|forest|sky|men'?s|women'?s|the|a|an|in|for|and|or|me|my|please|size|colour|color|band)$/i;
+  const groups = prefix.match(/[\p{L}\d'-]+/gu) ?? [];
+  const terms = groups.filter(w => !shirtDescriptors.test(w) && !ordinary.test(w));
+  const hue = (word: string) => extractColorTerms(word).length > 0;
+  // A separate color before a design still constrains the selected offer.
+  if (terms.length >= 3 && hue(terms[0]) && terms.slice(1).some(hue)) terms.shift();
+  if (terms.length > 1 && terms.some(hue) && terms.some(w => !hue(w))) {
+    const phrase = terms.join(" ");
+    if (prefix.includes(phrase)) return phrase;
   }
   return "";
 }
