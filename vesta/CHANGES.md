@@ -1,5 +1,11 @@
 # What changed in Vesta, and why
 
+## 2026-12-28 | Read both shopping options above the follow-up field
+
+On a 320 by 640 phone the input area covered both boot names and sellers, and the bottom tabs clipped Add to look after saving. Compact chat spacing now gives the product details more room. On shorter phones the two secondary actions share a row when both are available. Saved uses the existing compact spacing for short phones. Touch targets, photos, product data and consent steps stay intact.
+
+After building, run `python -B test/phone/chat_results.py`. The same fixture failed in Chromium and WebKit before the change. Both now show the prices, a listed size, an unknown size and both sellers at 320, 384, 430 and 1280 pixels. At 320 the first saved piece can be added to a look for the displayed $68. These checks use offline stores and browser viewports.
+
 ## 2026-12-28 | Match a shirt design without relying on capitalization
 
 Shoppers often type an artist’s name in lowercase. Vesta preserves the full phrase before dropping common words or interpreting a color. It still checks a single color request and a separate color in front of the name against the selected variant. The tests use four multiword artist names and deliberately misleading alternatives across both search paths, with and without stockings.

@@ -239,6 +239,40 @@ main { min-width: 0; padding-bottom: var(--bottom); }
 }
 .ask .track, .ask .card button, .ask .idea .button { scroll-margin-block-end: 11rem; }
 
+/* On short phones give the first two offers room above the follow-up field.
+   Keep the regular large-text, landscape and photo review layouts. */
+@container (19rem <= width <= 30rem) {
+  @media (min-height: 561px) and (max-height: 780px) {
+    .turn:has(.rail) { padding-top: .65rem; gap: .75rem; }
+    .turn:has(.rail) > h2 { font-size: clamp(1.55rem, 7.8vw, 2rem); }
+    .turn:has(.rail) > .reply { margin-top: -.25rem; font-size: 1rem; line-height: 1.35; }
+    .turn .rail-heading { margin-bottom: .35rem; }
+    .turn .rail-heading h3 { font-size: 1.55rem; }
+  }
+  @media (min-height: 561px) and (max-height: 700px) {
+    .ask:has(.turn) .composer:has(.pick-link):not(.photo-draft) {
+      display: grid;
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+      align-items: center;
+      column-gap: .65rem;
+    }
+    .composer > :is(.composer-row, .problem) { grid-column: 1 / -1; }
+    .ask:has(.turn) .composer:has(.pick-link) :is(.pick-link, .store-search) {
+      font-size: .875rem;
+      line-height: 1.2;
+      min-height: 48px;
+      text-align: left;
+      text-wrap: balance;
+    }
+  }
+}
+
+@container (19rem <= width < 23.5rem) {
+  @media (min-height: 561px) and (max-height: 780px) {
+    .turn .offer-line { flex-direction: column; }
+  }
+}
+
 /* Pages */
 .page { padding: clamp(1.15rem, 3vw, 3.25rem) var(--gutter) 3rem; }
 .page > .button.main:has(.icon) { width: min(100%, 26rem); }
