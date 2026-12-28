@@ -4565,7 +4565,7 @@ test("storefront review: try and save the displayed offer without closing the vi
   expect(viewer).toContain('id="piece-try"');
   expect(viewer).toContain('id="piece-save"');
   expect(viewer).toContain("Try it on");
-  expect(viewer).toContain("Save to outfit");
+  expect(viewer).toContain('id="piece-save" type="button">Save item</button>');
 });
 
 test("storefront keyboard: reach both seller links in WebKit's controls-only Tab order", async () => {
