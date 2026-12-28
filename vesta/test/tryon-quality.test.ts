@@ -200,6 +200,28 @@ test.each([undefined, NaN, -1, 1.1])("invalid final product score %s stops witho
   expect(drawn).toBe(1);
 });
 
+test.each([{}, { shoes2: 0.95 }, { hat2: 0.94 }])("Oxford shirt checks survive catalog styling %j", async input => {
+  const hidden = await preview(["Blue Oxford shirt"], [{}], { input: { ...input, visibleFront: 0.1 } });
+  expect(hidden.answer.status).toBe(422);
+  expect(hidden.drawn).toBe(0);
+  const { answer, checks } = await preview(["Classic Oxford Shirt"], [{ print3: 0.1 }], { input, framing: { feet: false } });
+  expect(answer.status).toBe(503);
+  expect(checks[0].questions.print3).toBeDefined();
+  expect(checks[0].questions.preserved).toBeDefined();
+});
+
+test("Oxford shirt and Oxford shoes are reviewed in separate slots, with feet required only for shoes", async () => {
+  const pair = ["Oxford shirt", "Leather Oxfords"];
+  const { answer, checks } = await preview(pair, [{}]);
+  expect(answer.status).toBe(200);
+  expect(checks[0].questions.print3).toBeDefined();
+  expect(checks[0].questions.match4.instructions).toContain("exact shoes");
+  const cropped = await preview(pair, [{}], { framing: { feet: false } });
+  expect(cropped.answer.status).toBe(422);
+  expect(cropped.answer.data.unavailable).toEqual([2]);
+  expect(cropped.drawn).toBe(0);
+});
+
 const longShorts = "Kancan Hazel Vintage Faded Light Blue Soft Stretch Cotton Distressed Button Fly High-Rise Denim Shorts";
 const bottoms = [longShorts, "Kancan High-Rise Denim Short", "Tennis skort", "French terry joggers", "High rise denim shorts"];
 
@@ -215,6 +237,8 @@ test.each([
   ...bottoms.map(name => [name, "bottom"]),
   ["Crewneck sweatshirt", "top"], ["Short-sleeve shirt", "top"], ["Dress shirt", "top"],
   ["T-shirt dress", "dress"], ["Leather high-tops", "shoes"],
+  ["Oxford shirt dress", "dress"], ["Blue Oxford shirt", "top"], ["Oxford dress shirt", "top"], ["Cotton Oxford button-down", "top"],
+  ["Leather Oxfords", "shoes"], ["Oxford shoes", "shoes"], ["Black leather Oxford", "shoes"],
 ])("both fitting attempts place %s as %s and verify it against the source", async (name, kind) => {
   const { answer, checks, aiCalls } = await preview([name], [{ match3: 0.02 }, { match3: 0.97 }]);
   expect(answer.status).toBe(200);

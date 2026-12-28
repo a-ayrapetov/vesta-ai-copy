@@ -13,7 +13,7 @@ import { spentToday } from "./data";
 import { HttpError, type Env } from "./env";
 import { compare, fullOutfit, inspect, loadPhoto, isGrown, toBase64, type TryOnSelection } from "./eyes";
 import { cover, open, save, sideBySide, within, type Box, type Picture } from "./pictures";
-import { detectAnchorCategory, type Garment as Category } from "./words";
+import { detectAnchorCategory, footwearName, oxfordShirt, type Garment as Category } from "./words";
 
 /**
  * The small model first, the big one when the check turns its picture down. On 2026-12-25 five people were dressed by both:
@@ -51,7 +51,6 @@ type Belt = (typeof beltTypes)[number];
 const headSchema = z.object({ head: z.object({ left: percent, top: percent, right: percent, bottom: percent }).nullable(), hips: z.boolean(), feet: z.boolean(), footwear: z.enum(footwearTypes).optional(), jewelry: z.enum(jewelryTypes).catch("unclear"), necklace: z.enum(jewelryTypes).catch("unclear"), belt: z.enum(beltTypes).catch("unclear") });
 /** Worn with clothes, not instead of them. */
 const WORN_WITH = /\b(bags?|clutch(es)?|cross.?body|totes?|purses?|backpacks?|satchels?|wallets?|bracelets?|bangles?|necklaces?|chokers?|pendants?|earrings?|hoops|studs|rings?|watch(es)?|belts?|scarf|scarves|beanies?|caps?|hats?|ties?|gloves?|mittens?|tights|socks?|stockings|glasses|sunglasses|shades|hair ?clips?|headbands?|jewel(le)?ry)\b/i;
-const SHOES = /\b(shoes?|boots?|booties|sneakers?|trainers?|heels?|pumps?|sandals?|loafers?|oxfords?|brogues?|derbys?|derbies|mules?|slides?|clogs?|flats|slippers?|moccasins?|flip.?flops?|high.?tops?|low.?tops?)\b/i;
 
 /** Where the head is, in pixels, with some room around it (null when it can't be seen), and whether the hips and the feet are in the photo. Null when nobody could look. */
 async function readPerson(env: Env, photo: Photo, p: Picture): Promise<{ head: Box | null; hips: boolean; feet: boolean; footwear: Footwear; jewelry: Jewelry; necklace: Jewelry; belt: Belt } | null> {
@@ -248,11 +247,11 @@ function placement(name: string): ProductKind {
   const swim = swimPiece(name);
   if (swim === "set") return "swimsuit";
   if (swim === "top" || swim === "bottom") return swim;
-  if (SHOES.test(name)) return "shoes";
+  if (footwearName(name)) return "shoes";
   if (suitSet(name)) return "suit";
   if (/\b(?:t[- ]?shirt|shirt) dress(?:es)?\b/i.test(name)) return "dress";
   if (/\b(?:denim shorts?|skorts?|joggers?)\b/i.test(name)) return "bottom";
-  if (/\bsweatshirts?\b/i.test(name)) return "top";
+  if (oxfordShirt(name) || /\bsweatshirts?\b/i.test(name)) return "top";
   if (/\b(?:stockings|pantyhose|hosiery|tights)\b/i.test(name) &&
       detectAnchorCategory(name.replace(/\b(?:control|lace|comfort|smooth|silicone)[ -]top\b/gi, "")) === "unknown") return "hosiery";
   return detectAnchorCategory(name);
@@ -434,9 +433,11 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   }));
   // Nobody wears two pairs of jeans; tops and jackets can be layered
   const worn = new Set<string>();
-  // A store model's shoes or hat do not change a known outfit into a footwear or hat order.
-  const shoes = new Set(clothes.filter((c, i) => !c.part && !fullOutfit(c.kind) && c.kind !== "hosiery" && (SHOES.test(c.name) || found.shoes[i])));
-  const hats = new Set(clothes.filter((c, i) => !c.part && !fullOutfit(c.kind) && c.kind !== "hosiery" && found.hat[i]));
+  // A catalog model's shoes or hat cannot turn a known shirt into an
+  // accessory and bypass its print check. Infer only unresolved accessories.
+  const accessory = (kind: ProductKind) => kind === "unknown" || kind === "accessory";
+  const shoes = new Set(clothes.filter((c, i) => c.kind === "shoes" || (accessory(c.kind) && found.shoes[i])));
+  const hats = new Set(clothes.filter((c, i) => accessory(c.kind) && !shoes.has(c) && found.hat[i]));
   const decent = clothes.filter((c, i) => {
     if (!found.wearable[i]) return false;
     const kind = shoes.has(c) ? "shoes" : c.kind;

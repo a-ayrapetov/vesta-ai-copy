@@ -157,5 +157,18 @@ export function detectAudience(text: string): Audience {
   return "any";
 }
 
+const SHOES = /\b(shoes?|boots?|booties|sneakers?|trainers?|heels?|pumps?|sandals?|loafers?|oxfords|brogues?|derbys?|derbies|mules?|slides?|clogs?|flats|slippers?|moccasins?|flip.?flops?|high.?tops?|low.?tops?)\b/i;
+
+// Oxford can be the weave of a shirt. Explicit shoe nouns and a pair of
+// Oxfords still identify footwear, including in a styled product title.
+export const oxfordShirt = (name: string) => /\boxford\b/i.test(name) &&
+  /\b(?:shirts?|blouses?|polos?|button[ -]downs?)\b/i.test(name);
+export const footwearName = (name: string) => SHOES.test(name) || (/\boxford\b/i.test(name) && !oxfordShirt(name));
+
 /** A suit jacket is a jacket, whatever else the words say. */
-export const garmentOf = (words: string): Garment => (/\b(blazers?|jackets?|coats?)\b/i.test(words) ? "outerwear" : /\b(shoes?|oxfords?|brogues?|derb(?:y|ies)|loafers?|boots?|sneakers?|heels?|pumps?)\b/i.test(words) ? "shoes" : detectAnchorCategory(words));
+export function garmentOf(words: string): Garment {
+  if (/\b(blazers?|jackets?|coats?)\b/i.test(words)) return "outerwear";
+  if (footwearName(words)) return "shoes";
+  if (oxfordShirt(words)) return /\bshirt[ -]dress(?:es)?\b/i.test(words) ? "dress" : "top";
+  return detectAnchorCategory(words);
+}
