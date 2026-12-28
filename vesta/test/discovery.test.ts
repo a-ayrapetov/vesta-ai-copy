@@ -383,14 +383,35 @@ for (const intent of [true, false]) for (const available of [true, false]) {
     });
 }
 
-test.each(["Stockings under $20 and boots", "Boots and stockings under $20"])(
-  "per-piece bound limits just the named stockings: case %#", async message => {
-    const result = await discover(message, "masculine", true, false, {
-      plan: { asks_for: "one garment", searches: [{label: "Boots", query: "leather boots"}] },
-      stock: ["stockings", "leather boots"], perQuery: { stockings: 1500, "leather boots": 5900 },
+for (const mode of ["boots", "both", "fallback"]) test.each(["Stockings under $20 and boots", "Boots and stockings under $20"])(
+  "per-piece bound limits just the named stockings: case %#, mode " + mode, async message => {
+    const boots = mode === "fallback" ? "boots" : "leather boots";
+    const searches = [{label: "Boots", query: "leather boots"}];
+    if (mode === "both") searches.push({label: "Stockings", query: "stockings"});
+    const result = await discover(message, "masculine", mode !== "fallback", false, {
+      plan: { asks_for: "one garment", searches },
+      stock: ["stockings", boots], perQuery: { stockings: 1500, [boots]: 5900 },
     });
     expect(result.calls.find(row => row.query === "stockings")?.ceiling).toBe(2000);
-    expect(result.calls.find(row => row.query === "leather boots")?.ceiling).toBeUndefined();
-    expect(result.items.map(i => i.name).sort()).toEqual(["leather boots", "stockings"]);
+    expect(result.calls.find(row => row.query === boots)?.ceiling).toBeUndefined();
+    expect(result.items.map(i => i.name).sort()).toEqual([boots, "stockings"]);
     expect(result.items.map(i => i.priceCents).sort()).toEqual([1500, 5900]);
+  });
+
+
+for (const mode of ["boots", "both", "fallback"]) test.each([74, 73])(
+  "combined cap after both items: %i " + mode, async total => {
+    const boots = mode === "fallback" ? "boots" : "leather boots";
+    const searches = [{label: "Boots", query: "leather boots"}];
+    if (mode === "both") searches.push({label: "Stockings", query: "stockings"});
+    const result = await discover("Stockings and boots, $" + total + " total", "feminine", mode !== "fallback", false, {
+      plan: { asks_for: "one garment", searches },
+      stock: ["stockings", boots], perQuery: { stockings: 1500, [boots]: 5900 },
+    });
+    expect(result.calls.map(row => row.query)).toEqual(["stockings", boots]);
+    if (total === 74) expect(result.items.map(i => i.priceCents).sort()).toEqual([1500, 5900]);
+    else {
+      expect(result.items).toEqual([]);
+      expect(result.reply).toMatch(/budget|total|under|limit|within/i);
+    }
   });

@@ -147,7 +147,11 @@ export function requestedSeparates(message: string) {
   if (/\b(?:don't|don’t|not|no|without|except|avoid|instead|wearing|own|closet|outfit|christmas|what|how|style my|my shirt|my stockings)\b/i.test(message)) return [];
   const request = message.replace(/^.*?\b(?:i (?:want|need|would like)|i['’]d like|i['’]m looking for|looking for|and (?:want|need))\s+/i, prefix =>
     categories.some(c => c.pattern.test(prefix)) ? prefix : "");
-  const parts = request.replace(swimPair, "set").split(/\s*(?:,|&|\+|\band\b)\s*/i).filter(Boolean);
+  // Do not turn a trailing outfit budget into a third item, or split
+  // thousands at their thousands separator. The total is enforced after ranking.
+  const { total, each } = outfitLimits(message);
+  const garments = total || each ? request.replace(/,\s*(?:(?:under|up to|at most)\s+)?(?:\$\s*)?\d+(?:,\d{3})*(?:\.\d{1,2})?\s+(?:in total|total|each|apiece|altogether|together)[.!?]?$/i, "") : request;
+  const parts = garments.replace(swimPair, "set").split(/\s*(?:,|&|\+|\band\b)\s*/i).filter(Boolean);
   if (!parts.length || parts.length > 2) return [];
   if (parts.length === 2 && swim.test(message)) {
     // "Bikini top and bottoms" names two pieces. "Bikini set" names one listing.
@@ -372,7 +376,9 @@ type SearchPiece = { label: string; query: string; audience?: Audience; accepts?
 
 async function searchLook(pieces: SearchPiece[], s: Search): Promise<Rail[]> {
   const results = await Promise.allSettled(pieces.map(({ query, audience = s.audience, requestedSize, prices }) =>
-    searchShops({ query, audience, requestedSize, ...s.prices, ...prices })));
+    searchShops({ query, audience, requestedSize, ...s.prices, ...prices,
+      ...(prices?.maxPriceCents && s.prices.maxPriceCents
+        ? { maxPriceCents: Math.min(prices.maxPriceCents, s.prices.maxPriceCents) } : {}) })));
   if (results.every((r) => r.status === "rejected")) throw new ShopError("no search answered");
   return results
     .map((r, i) => ({ label: pieces[i].label, items: r.status === "fulfilled"
@@ -416,7 +422,10 @@ export async function answerByRules(r: Pick<Request, "message" | "photo" | "phot
 
   const requested = r.requested ?? requestedSeparates(message);
   if (requested.length) {
-    const rails = await searchLook(requested, s);
+    const { each, total } = outfitLimits(message);
+    const shared = each ?? total;
+    const scoped = requested.length > 1 ? { ...s, prices: shared ? { maxPriceCents: shared } : {} } : s;
+    const rails = await searchLook(requested, scoped);
     if (!rails.length) return { rails, reply: NOTHING };
     const found = missingSeparate(requested, rails) || "Here are the pieces I found.";
     return { rails, reply: found + " Compare the listed sizes with the store’s size chart." };

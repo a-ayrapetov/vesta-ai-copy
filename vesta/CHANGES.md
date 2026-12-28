@@ -8,6 +8,10 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 
 
 
+## 2026-12-27 | A comma before a total is not another garment
+
+Offline review with an independent simulated store found that only the planning path respected the hosiery limit. The rules path applied it to boots too. Suppress inherited per-row bounds in the fallback, keep whole-look accounting and intersect explicit caps. Red 8/20 before, green 20/20 after including $74 exact, $73 refused, incomplete and aligned plans and local fallback.
+
 ## 2026-12-27 | Apply a price ceiling only to its own named garment
 
 A list containing stockings under $20 incorrectly limited the boot search to $20. The grouped assertion failed too because a valid plan can propose leather boots in both text and photo mode. Keep the shirt, stockings and boots routing controls. New inventory at $15 and $59 distinguishes the limits in both orders. Six focused failures before, two more with a $21 synthetic stocking, 23 selected controls green after correcting that fixture. test/discovery.test.ts retains the direct list cases in the full suite.
