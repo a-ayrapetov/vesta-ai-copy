@@ -8,6 +8,10 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 
 
 
+## 2026-12-27 | Stay recoverable while another tab owns the reply
+
+When a browser without Web Locks lost an active tab, the next tab treated a live lease as a completed answer. Keep a local waiting row without rewriting the shared queue. The normal online, periodic and explicit retry paths recheck ownership. An automatic text retry stays rules-only. A finished receipt still prevents repeat sends. Headless held-result, owner termination and profile conflict probes are local to the candidate. No automatic photo recovery after expiry.
+
 ## 2026-12-27 | Respect both a named garment cap and an outfit ceiling
 
 Two stated limits previously erased the shared cap. A single explicit final total is recognized separately from a qualified earlier piece price. Filter the added item at its own price first and check the final total after ranking. Keeping a $20 shirt leaves $54 of $74 even when the boots alone allow $59. Red 48/66 targeted, green 339/339 discovery controls with no, aligned and incomplete plan in test/discovery.test.ts. Offline USD listings, treatment of other currencies unchanged.

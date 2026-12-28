@@ -561,6 +561,10 @@ export async function empty() {
   resets?.postMessage(next);
 }
 
+export class QuestionBusy extends StorageError {
+  constructor() { super("Another tab is working on this question. Check there for the reply."); }
+}
+
 /** A retry counter belongs to a tab. A live send belongs to the whole origin.
  * Hold this through answer persistence, including for a deliberate retry. A
  * closed document releases the lock. Older engines use a bounded local lease. */
@@ -568,7 +572,7 @@ export async function ownQuestion<T>(id: string, send: () => Promise<T>): Promis
   const name = localKey("vesta-send-" + id);
   if (navigator.locks) {
     return navigator.locks.request(name, { ifAvailable: true }, lock => {
-      if (!lock) throw new AnsweredElsewhere();
+      if (!lock) throw new QuestionBusy();
       return send();
     });
   }
@@ -585,7 +589,7 @@ export async function ownQuestion<T>(id: string, send: () => Promise<T>): Promis
     };
     return read;
   }, () => { acquired = true; }); // The temporary in-memory outbox is private to the page.
-  if (!acquired) throw new AnsweredElsewhere();
+  if (!acquired) throw new QuestionBusy();
   try { return await send(); }
   finally {
     await run("notes", "readwrite", notes => {

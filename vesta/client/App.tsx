@@ -135,7 +135,14 @@ function Vesta() {
     try {
       return await store.ownQuestion(question.id, () => deliver(question));
     } catch (error) {
-      // Keep the other page’s in-flight state and attempt number intact.
+      if (error instanceof store.QuestionBusy) {
+        // Show the contention locally. Do not edit the owner's outbox. Retain
+        // a text-only rules retry in case the other tab closes without saving.
+        change(all => all.map(q => q.id === question.id ? {
+          ...q, state: "waiting", tries: Math.max(1, q.tries), unsent: false, message: error.message,
+        } : q), true);
+        return false;
+      }
       change(all => all.filter(q => q.id !== question.id), true);
       setRemovedNote((error as Error).message);
       return true;

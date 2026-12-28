@@ -650,6 +650,31 @@ test("clearing then re-entering the same values cannot restore an older recommen
   }
 });
 
+test("an outstanding recovery belongs to the question even if another page resets its retry count", async () => {
+  const store = await import("../client/store");
+  const held = new Set<string>();
+  const run = vi.fn(async () => "answer");
+  vi.stubGlobal("navigator", { locks: {
+    request: async (name: string, options: { ifAvailable: boolean }, use: (lock?: object) => Promise<unknown>) => {
+      expect(options.ifAvailable).toBe(true);
+      if (held.has(name)) return use();
+      held.add(name);
+      try { return await use({}); } finally { held.delete(name); }
+    },
+  } });
+  try {
+    await store.ownQuestion("one", async () => {
+      await expect(store.ownQuestion("one", run)).rejects.toBeInstanceOf(store.QuestionBusy);
+      expect(run).not.toHaveBeenCalled();
+      await expect(store.ownQuestion("two", run)).resolves.toBe("answer");
+    });
+    await expect(store.ownQuestion("one", run)).resolves.toBe("answer");
+    expect(run).toHaveBeenCalledTimes(2);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 test("chat: recording an answer consumes exactly its own outbox entry, even across Back", async () => {
   const store = await import("../client/store");
   const chat = { id: "blue", turns: [{ ask: "Jacket", reply: "A blue one" }] };
