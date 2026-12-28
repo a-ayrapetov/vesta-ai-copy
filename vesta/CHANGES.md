@@ -7,6 +7,7 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 
 
 
+
 ## 2026-12-27 | Keep the selected price and requested color in follow-ups
 
 A polite prefix ignored the retained price. A separate add-on ceiling disappeared beside a total. A second planner label could introduce the wrong jacket. Apply the smaller cap on a single added garment and check required colors across rows. Keep a matching plan label for one garment and test the jacket-only catalog as a negative control for a red dress. A planner could also append shoes and a bag after an explicit one-item request or put a jacket in a dress row. Separate one-item phrasing from an outfit and constrain the requested row even in an extended plan. Targeted failures and recovery in test/discovery.test.ts and test/server.test.ts. Exact variant identity remains a separate check.
@@ -24,6 +25,13 @@ An ambiguous bikini listing could be returned for a full set and then blocked at
 The two selected references previously followed the shirt path. A fastened coat blocked a complete outfit and a generic match could hide a substituted half. The fitting now maps both halves to their original images, requests no extra layers and verifies each component and the independent body comparison. A single half keeps the other garment. Unclear contents and duplicate slots stop before model inspection. Ask suppresses a conflicting shortcut in either order. The adult, identity, opacity, consent, moderation and spending gates still apply.
 
 An independent challenge also showed that single swim garments and jeans lacked the pose question. Request it for every preview, retaining full-outfit side-by-side review. Synthetic regression evidence in test/tryon-quality.test.ts and test/swim.test.ts. True photo quality and media permission remain open.
+
+## 2026-12-27 | Older Saved size labels
+
+| Shopper problem | Change | Evidence |
+|---|---|---|
+| Reopening an older save could show a size taken from another photo or seller. | Keep the original record. Show “Check size at store” for a lone size without a matching listing. Shop passes an explicit size with a resolved offer. A shopper can remove the old piece and save a confirmed replacement. | Three initial failures on 3fbf7ea. The focused tests replayed save and fitting, a reload, a file round trip, stale removal and server-rendered cards, details and photo review. A conflicting key test added two more failures before the final 24 checks passed offline. |
+
 
 ## 2026-12-27 | Seller and variant identity in Saved
 

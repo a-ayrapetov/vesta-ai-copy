@@ -9,6 +9,7 @@ export const itemSchema = z.object({
   gid: z.string().startsWith("gid://shopify/").max(120).optional(),
   variantId: variantId.optional(),
   sellerId: sellerId.optional(),
+  listedSize: z.string().min(1).max(60).optional(),
   name: z.string().min(1).max(200),
   image: https,
   images: z.array(https).max(5),
@@ -36,6 +37,7 @@ export function shopChoice(text: string, now = Date.now(), intent: "save" | "try
     const { at, item, action, scope } = pending.parse(JSON.parse(text));
     if (action !== intent || scope !== workspace) return null;
     if (at > now || now - at > 600_000 || !item.images.includes(item.image)) return null;
+    if (item.listedSize !== undefined && (item.sizes.length !== 1 || item.listedSize !== item.sizes[0] || !item.listedSize.trim())) return null;
     for (const address of [item.url, ...item.images]) {
       const url = new URL(address);
       if (url.protocol !== "https:" || url.username || url.password) return null;

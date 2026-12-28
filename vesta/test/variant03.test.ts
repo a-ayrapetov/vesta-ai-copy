@@ -1,8 +1,8 @@
 import { shopChoice } from "../shared/offer";
-import { offerKey } from "../shared/offerKey";
+import { offerKey, offerSizes } from "../shared/offerKey";
 import { additions, makeTransfer, readTransfer } from "../shared/transfer";
 import { runInNewContext } from "node:vm";
-import { it, expect } from "vitest";
+import { it, expect, vi } from "vitest";
 import source from "../client/public/shop/store.js?raw";
 import { toItem } from "../worker/shop";
 
@@ -129,4 +129,86 @@ it("importing a backup cannot bind an outfit to a different variant or unknown l
     expect(additions({ ...source, looks: [], saved: [item] }, backup).looks).toEqual([]);
   }
   expect(additions({ ...source, looks: [] }, backup).looks).toHaveLength(1);
+});
+
+it("a legacy inferred size survives as data but never as a label after reload or transfer", () => {
+  const legacy = JSON.parse(JSON.stringify(common));
+  const older = { ...legacy, gid: "gid://shopify/Product/100" };
+  const restored = readTransfer(JSON.stringify(makeTransfer({ saved: [older], looks: [], fit: null }, false).file)).saved[0];
+  expect(restored.sizes).toEqual(["M"]);
+  for (const item of [common, older, restored, known, { ...known, listedSize: "L" }]) {
+    expect(offerSizes(item)).toBe("Check size at store");
+    expect(offerSizes(item, true)).not.toContain("Listed size M");
+  }
+  expect(offerSizes({ ...common, sizes: ["M", "L"] }, true)).toBe("Listed sizes M, L");
+  expect(offerSizes({ ...common, sizes: [] })).toBe("");
+});
+
+it.each(["save", "try"] as const)("only positive storefront evidence confirms the %s size", action => {
+  const pick = (item: object) => shopChoice(JSON.stringify({ at: 5, action, item }), 5, action);
+  const unselected = cardFor({ ...listing, ...common }).item;
+  const selected = cardFor({ ...listing, ...common }, "M").item;
+  expect(unselected.listedSize).toBeUndefined();
+  expect(selected.listedSize).toBe("M");
+  const exact = pick(selected)!;
+  expect(exact.listedSize).toBe("M");
+  expect(offerSizes(exact)).toBe("Listed size M");
+  expect(offerKey(exact)).not.toBe(offerKey({ ...exact, listedSize: undefined }));
+  expect(offerKey(exact)).not.toBe(offerKey({ ...common, image: exact.image, variantId: "listed", sellerId: "m" }));
+  expect(offerSizes(JSON.parse(JSON.stringify(exact)))).toBe("Listed size M");
+  const file = makeTransfer({ saved: [exact], looks: [], fit: null }, false).file;
+  expect(offerSizes(readTransfer(JSON.stringify(file)).saved[0])).toBe("Listed size M");
+  for (const sizes of [[], ["S"], ["S", "M"]]) expect(pick({ ...exact, sizes })).toBeNull();
+  expect(pick({ ...exact, listedSize: "" })).toBeNull();
+});
+
+it("Saved, details and fitting give the same guidance after an upgrade", async () => {
+  vi.doMock("../client/Offers.css", () => ({}));
+  vi.doMock("../client/people.css", () => ({}));
+  vi.doMock("../client/Mine", () => ({ useMine: () => ({ isSaved: () => true }) }));
+  vi.stubGlobal("navigator", { userAgent: "Test", language: "en-US" });
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  try {
+    const { createElement } = await import("react");
+    const { renderToStaticMarkup } = await import("react-dom/server");
+    const { Card } = await import("../client/Rail");
+    const { TryOn } = await import("../client/TryOn");
+    const { Sheet } = await import("../client/Sheet");
+    for (const item of [known, { ...known, listedSize: "M" }]) {
+      const screens = [
+        createElement(Card, { item, showSizes: true }),
+        createElement(Sheet, { item, onItem() {}, onClose() {} }),
+        createElement(TryOn, { items: [item] }),
+        createElement(TryOn, { items: [item, { ...item, name: "Boots", sizes: [] }] }),
+      ];
+      for (const screen of screens) {
+        const html = renderToStaticMarkup(screen);
+        if ("listedSize" in item) expect(html).toContain("Listed size M");
+        else {
+          expect(html).not.toContain("Listed size M");
+          expect(html).toContain("Check size at store");
+        }
+      }
+    }
+  } finally {
+    vi.unstubAllGlobals();
+    vi.doUnmock("../client/Offers.css");
+    vi.doUnmock("../client/people.css");
+    vi.doUnmock("../client/Mine");
+  }
+});
+
+it("clearing an older unverified save explicitly keeps the same-size replacement safe from stale taps", async () => {
+  const store = await import("../client/store");
+  const old = { item: known, at: 1 };
+  const exact = { item: { ...known, listedSize: "M" }, at: 2 };
+  await store.saveShopOffer(known.id, old);
+  try {
+    expect(await store.saveShopOffer(known.id, exact)).toEqual({ added: false, entry: old });
+    expect(await store.removeSavedOffer(exact.item)).toEqual(old);
+    expect(await store.removeSavedOffer(known)).toBeUndefined();
+    expect(await store.saveShopOffer(known.id, exact)).toEqual({ added: true, entry: exact });
+    expect(await store.removeSavedOffer(old.item)).toEqual(exact);
+    expect(await store.get("saved", known.id)).toEqual(exact);
+  } finally { await store.drop("saved", known.id); }
 });

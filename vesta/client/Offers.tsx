@@ -1,4 +1,5 @@
 import { useState, type TouchEvent } from "react";
+import { offerSizes } from "../shared/offerKey";
 import type { Item } from "../shared/types";
 import { money } from "./api";
 import "./Offers.css";
@@ -20,12 +21,12 @@ export function OfferPhoto({ src, alt = "", lazy }: { src: string; alt?: string;
 
 /** A listed size is not a selection or a promise of stock. */
 export function OfferSummary({ item, showSizes }: { item: Item; showSizes?: boolean }) {
-  const sizes = showSizes || item.sizes.length === 1 ? item.sizes : [];
+  const sizes = offerSizes(item, showSizes);
   return (
     <>
-      {(item.priceCents !== undefined || sizes.length > 0) && <span className="offer-line">
+      {(item.priceCents !== undefined || sizes) && <span className="offer-line">
         {item.priceCents !== undefined && <span className="price">{money(item.priceCents)}</span>}
-        {sizes.length > 0 && <span className="card-sizes">Listed {sizes.length === 1 ? "size" : "sizes"} {sizes.join(", ")}</span>}
+        {sizes && <span className="card-sizes">{sizes}</span>}
       </span>}
       <span className="card-name">{item.name}</span>
       {item.store && <span className="card-store">{item.store}</span>}

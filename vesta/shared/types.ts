@@ -6,6 +6,8 @@ export interface Item {
   /** Catalog identifiers are scoped to the seller. Keep the product id for existing links. */
   variantId?: string;
   sellerId?: string;
+  /** Shop matched this size to the exact displayed listing. A legacy size array alone cannot prove this. */
+  listedSize?: string;
   name: string;
   image: string;
   images: string[];

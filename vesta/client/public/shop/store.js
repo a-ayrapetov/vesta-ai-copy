@@ -209,6 +209,8 @@ function render() {
         const other = new Set(sizeOffers.filter(o => o.image !== item.image).map(o => o.image));
         item.images = (item.images || []).filter(url => !other.has(url));
       }
+      // Older handoffs could copy an unrelated single size into Saved. Record only a resolved label.
+      if (sizeLabel) item.listedSize = sizeLabel;
       visible.push({ item, sizeLabel });
     }
   }

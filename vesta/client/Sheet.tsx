@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { offerSizes } from "../shared/offerKey";
 import type { Item } from "../shared/types";
 import { api, money, photoAt } from "./api";
 import { Icon } from "./icons";
@@ -88,7 +89,7 @@ export function Sheet({ item, onItem, onClose }: { item: Item; onItem: (item: It
                 <span className="price">{item.priceCents !== undefined ? money(item.priceCents) : "Check price"}</span>
                 {item.store}
               </p>
-              {item.sizes.length > 0 && <p className="sheet-sizes"><strong>Listed {item.sizes.length === 1 ? "size" : "sizes"} {item.sizes.join(", ")}</strong> · Check stock in store.</p>}
+              {item.sizes.length > 0 && <p className="sheet-sizes"><strong>{offerSizes(item, true)}</strong>{item.sizes.length !== 1 || item.listedSize === item.sizes[0] ? " · Check stock in store." : ""}</p>}
               {item.fitNote && <p className="fit-note">{item.fitNote}</p>}
               <div className="actions" onTouchEnd={guardOfferGap}>
                 {item.url ? <a tabIndex={0} className="button main" href={item.url} target="_blank" rel="noopener noreferrer">

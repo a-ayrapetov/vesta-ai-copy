@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { offerSizes } from "../shared/offerKey";
 import type { Item } from "../shared/types";
 import { Icon } from "./icons";
 import { PhotoButton } from "./PhotoButton";
@@ -24,9 +25,8 @@ function selectionProblem(message: string, slots: number[], chosen: Item[], rows
   if (slots.some(slot => slot > chosen.length)) return "I couldn't identify the unavailable piece. Review your selection again.";
   const labels = slots.map(slot => {
     const item = chosen[slot - 1];
-    const size = item.sizes.length === 1 ? " · Listed size " + item.sizes[0]
-      : item.sizes.length ? " · Listed sizes " + item.sizes.join(", ") : "";
-    return "Piece " + rows[slot - 1] + " · " + item.name + size + (item.store ? " · " + item.store : "");
+    const size = offerSizes(item, true);
+    return "Piece " + rows[slot - 1] + " · " + item.name + (size ? " · " + size : "") + (item.store ? " · " + item.store : "");
   });
   const reason = message.replace(/^Pieces? [0-9, ]+ unavailable[.]\s*/i, "");
   const next = slots.length === chosen.length
@@ -281,8 +281,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
           {pieces.map((item, index) => {
             const included = !excluded.includes(index);
             const seller = finishedLook && sellerFor(item);
-            const sizes = item.sizes.length === 1 ? "Listed size " + item.sizes[0]
-              : multiple && item.sizes.length ? "Listed sizes " + item.sizes.join(", ") : "";
+            const sizes = offerSizes(item, multiple);
             return <li key={index} className={choosing ? "piece-choice" : undefined}>
               <img src={photoAt(item.image, 180)} alt="" />
               <div>{choosing && <span>Piece {index + 1}</span>}<strong>{item.name}</strong>

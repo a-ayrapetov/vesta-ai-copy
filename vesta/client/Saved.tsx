@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import type { Item } from "../shared/types";
-import { offerKey as offer, legacyOffer, lookTotal } from "../shared/offerKey";
+import { offerSizes, offerKey as offer, legacyOffer, lookTotal } from "../shared/offerKey";
 import { swimPiece } from "../shared/swim";
 import { garmentOf } from "../worker/words";
 import { money, photoAt } from "./api";
@@ -119,7 +119,7 @@ export function Saved({ message, savingOffer }: { message?: string; savingOffer?
                   {item.store && <span className="look-store">{item.store}</span>}
                   <span className="look-offer">
                     <strong>{price([item])}</strong>
-                    {item.sizes.length === 1 && <span className="look-piece-size">Listed size {item.sizes[0]}</span>}
+                    {item.sizes.length === 1 && <span className="look-piece-size">{offerSizes(item)}</span>}
                   </span>
                 </button>
                 <button className="look-take" aria-label={`Take out ${item.name}`} onClick={() => toggle(offer(item))}><Icon name="close" /></button>

@@ -1,6 +1,6 @@
 import type { Item } from "./types";
 
-export type Offer = Pick<Item, "id"> & Partial<Pick<Item, "url" | "sizes" | "store" | "currency" | "priceCents" | "image" | "variantId" | "sellerId">>;
+export type Offer = Pick<Item, "id"> & Partial<Pick<Item, "url" | "sizes" | "store" | "currency" | "priceCents" | "image" | "variantId" | "sellerId" | "listedSize">>;
 
 /** A merchant can reuse its product page across sizes, sellers and prices. */
 export function offerKey(item: Offer) {
@@ -8,7 +8,16 @@ export function offerKey(item: Offer) {
   const fields = [item.id, item.url, sizes, item.store, item.currency, item.priceCents, item.image];
   // Preserve old exact outfit references byte for byte. Unknown IDs cannot match known ones.
   if (item.variantId !== undefined || item.sellerId !== undefined) fields.push(item.variantId, item.sellerId);
+  if (item.listedSize !== undefined) fields.push(["listed", item.listedSize.trim().toLowerCase()]);
   return JSON.stringify(fields);
+}
+
+/** A singleton is not evidence that the store linked that size to the displayed photo. */
+export function offerSizes(item: Pick<Item, "sizes" | "listedSize">, multiple = false) {
+  if (item.sizes.length === 1) {
+    return item.listedSize?.trim() && item.listedSize === item.sizes[0] ? "Listed size " + item.listedSize : "Check size at store";
+  }
+  return multiple && item.sizes.length ? "Listed sizes " + item.sizes.join(", ") : "";
 }
 
 /** The original look and version 1 file refer to a product by ID and URL only. */
