@@ -1,5 +1,9 @@
 # What changed in Vesta, and why
 
+## 2026-12-28 | Separate a design name from the garment color
+
+Vesta keeps a quoted or title-cased multiword design such as Green Day together. A separate shirt color still filters actual variants. A tour poster graphic on a T-shirt can qualify. A paper poster, phone case, downloadable design, quilt, doll accessory or knitting pattern cannot stand in for the requested garment. Tests use controlled listings with the right item, a misleading item, or both. A product title alone cannot verify printing or live availability.
+
 ## 2026-12-28 | Apply the same catalog checks to one shirt or one pair of stockings
 
 Even a correct search phrase can return another artist or a pair of socks. Vesta checks single-item results when the plan agrees with the request. A cap sleeve and a patch pocket describe shirt construction. They no longer cause a shirt to be rejected as a hat or a patch.
