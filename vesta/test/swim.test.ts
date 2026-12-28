@@ -62,3 +62,34 @@ it.each([
 ] as const)("swim role of %s", (name, kind) => {
   expect(swimPiece(name)).toBe(kind);
 });
+
+vi.mock("../client/Saved.css", () => ({}));
+vi.mock("../client/Offers.css", () => ({}));
+
+it("Saved allows opposite swim halves but refuses competing pieces before photo selection", async () => {
+  vi.stubGlobal("navigator", { userAgent: "test" });
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  try {
+    const { competingPieces } = await import("../client/Saved");
+    const top = "Azure bikini top", bottom = "Azure bikini bottoms match our top";
+    const clash = (...names: string[]) => competingPieces(names.map(name => ({ name })));
+    for (const pair of [[top, bottom], [bottom, top]]) {
+      expect(clash(...pair)).toBe(false);
+      expect(clash(...pair, "Black sandals")).toBe(false);
+    }
+    expect(clash(top, "Bikini set top only")).toBe(true);
+    expect(clash(bottom, "Black bikini bottoms")).toBe(true);
+    expect(clash("Bikini set", "Blue swimsuit")).toBe(true);
+    for (const suit of ["Bikini set", "One-piece swimsuit", "Bikini top and bottom sold separately"]) {
+      for (const piece of [top, bottom]) {
+        expect(clash(piece, suit)).toBe(true);
+        expect(clash(suit, piece)).toBe(true);
+      }
+    }
+    expect(clash("Bikini set", "Beach bag", "Black sandals")).toBe(false);
+    expect(clash("Black jeans", "Blue jeans")).toBe(true);
+    expect(clash("White dress shirt", "Black dress trousers", "Silver bracelet")).toBe(false);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});

@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import type { Item } from "../shared/types";
 import { offerKey as offer, legacyOffer, lookTotal } from "../shared/offerKey";
+import { swimPiece } from "../shared/swim";
 import { garmentOf } from "../worker/words";
 import { money, photoAt } from "./api";
 import { Card, useOpenItem, useWear } from "./Rail";
@@ -10,6 +11,17 @@ import { Icon } from "./icons";
 import { useMine } from "./Mine";
 import * as store from "./store";
 import "./Saved.css";
+
+export function competingPieces(chosen: Pick<Item, "name">[]) {
+  const kinds = chosen.flatMap(({ name }) => {
+    const swim = swimPiece(name);
+    // A listing with unclear contents could overlap either half of the outfit.
+    if (swim === "set" || swim === "uncertain") return ["top", "bottom"];
+    const kind = swim ?? garmentOf(name);
+    return kind === "accessory" || kind === "unknown" ? [] : [kind];
+  });
+  return new Set(kinds).size < kinds.length;
+}
 
 function price(items: Item[]) {
   const total = lookTotal(items);
@@ -34,8 +46,7 @@ export function Saved({ message, savingOffer }: { message?: string; savingOffer?
   for (const item of saved) available.set(legacyOffer(item), item);
   const chosen = keys.flatMap(key => available.get(key) ?? []);
   const selected = chosen.map(offer);
-  const kinds = chosen.map(item => garmentOf(item.name)).filter(kind => kind !== "accessory" && kind !== "unknown");
-  const duplicate = new Set(kinds).size < kinds.length;
+  const duplicate = competingPieces(chosen);
   const missingPhoto = chosen.some(item => !item.image.startsWith("https://cdn.shopify.com/") || item.name.length > 200);
   const toggle = (key: string) => {
     setNotice("");
