@@ -30,6 +30,17 @@ const stock = [
   ["Blue shorts", /shorts/], ["Band T-shirt", /t-shirt/],
 ] as const;
 const cases = [
+  ["I already have a black shirt and boots. Find blue jeans.", ["Blue jeans"]],
+  ["Find blue jeans to match my black shirt, I've already got the shirt and boots.", ["Blue jeans"]],
+  ["Find blue jeans to match my black shirt. Already have the shirt and boots.", ["Blue jeans"]],
+  ["I own boots, so just show me blue jeans.", ["Blue jeans"]],
+  ["Show me blue jeans — I already have boots and a shirt.", ["Blue jeans"]],
+  ["I'm keeping my shirt and boots. Find me blue jeans.", ["Blue jeans"]],
+  ["I already own jeans. Show me black boots.", ["Black boots"]],
+  ["I already have black boots. Find replacement black boots.", ["Black boots"]],
+  ["I already have a shirt and boots, but I want blue jeans and new black boots.", ["Blue jeans", "Black boots"]],
+  ["Find blue jeans to match my shirt and boots.", ["Blue jeans"]],
+  ["Just a red dress. No bag. No heels.", ["Red dress"]],
   ["Find blue jeans to match my black shirt. I already have the shirt and boots.", ["Blue jeans"]],
   ["Please show me just a red dress. No shoes, bag, or coat.", ["Red dress"]],
   ["Blue bikini top and matching high-waist bikini bottoms, separate listings. No cover-up.", ["Blue bikini top", "Blue high waist bikini bottoms"]],
@@ -81,9 +92,13 @@ for (const mode of ["planned", "wrong", "rules"] as const) {
     test.each(cases)("only buy the requested items: %s, " + mode + " reversed " + reverse, async (message, expected) => {
       const result = await shop(message, mode, reverse);
       expect(result.items.map(i => i.name).sort()).toEqual([...expected].sort());
-      if (/I already have/.test(message) && expected.length === 1) {
+      if (expected.length === 1 && expected[0] === "Blue jeans") {
         expect(result.reply).not.toMatch(/boots|shirt/i);
         expect(result.calls.every(c => !/boots|shirt/i.test(c.query))).toBe(true);
+      }
+      if (expected.length === 1 && expected[0] === "Black boots") {
+        expect(result.calls.length).toBeGreaterThan(0);
+        expect(result.calls.every(c => /boots/i.test(c.query) && !/jeans|shirt/i.test(c.query))).toBe(true);
       }
       if (/XL/.test(message)) {
         expect(result.calls).toEqual([{ query: "black leather jacket", gender: "Male", ceiling: 7000 }]);
@@ -95,12 +110,27 @@ for (const mode of ["planned", "wrong", "rules"] as const) {
     "Can you guarantee a size from my height alone? Explain the limits. No shopping or product suggestions.",
     "I want size advice. No shopping.",
     "Please don't shop. Explain sizing.",
+    "Can you guarantee a size from height alone? Please don't search stores.",
+    "How should I measure my waist without shopping?",
+    "Sizing advice only. No store searches or product suggestions.",
+    "Can you guarantee a size from height alone? Don't show me products.",
+    "Explain sizing and do not shop for anything.",
   ])("skip the store entirely: %s, " + mode, async message => {
     const result = await shop(message, mode);
     expect(result.calls).toEqual([]);
     expect(result.items).toEqual([]);
     expect(result.reply).toMatch(/siz|measur/i);
     expect(result.reply).not.toMatch(/here are|I searched|Try these boots/i);
+  });
+  test.each([
+    "Advice only. How do I cuff jeans with my boots?",
+    "How should I wash my blue jeans? No product suggestions.",
+    "What goes with boots? Please do not browse the catalog.",
+  ])("give advice without a store lookup: %s, " + mode, async message => {
+    const result = await shop(message, mode);
+    expect(result.calls).toEqual([]);
+    expect(result.items).toEqual([]);
+    expect(result.reply).not.toMatch(/what styling question|here are|I searched|try these boots/i);
   });
   test("irrelevant in-stock accessories do not fill a single row, " + mode, async () => {
     const result = await shop("Please show me just a red dress. No shoes, bag, or coat.", mode, true, true);

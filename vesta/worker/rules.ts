@@ -97,32 +97,57 @@ function matchesPiece(pattern: RegExp, query: string, title: string) {
   return swimPiece(title) === role;
 }
 
+// A shopper can ask for advice at either end of a question. Check this
+// before planning so a suggested catalog lookup cannot override the request.
+export function adviceOnly(message: string) {
+  const optOut = /\b(?:advice only|(?:no|without) (?:shopping|store searches|product (?:suggestions|recommendations))|without (?:searching|browsing) (?:the )?(?:stores?|catalog))\b/i;
+  const instruction = /\b(?:don['’]t|do not)\s+(?:shop|(?:search|browse) (?:the )?(?:stores?|catalog)|(?:show|recommend|suggest) (?:me )?(?:any )?(?:items?|products?))\b/i;
+  if (!optOut.test(message) && !instruction.test(message)) return;
+  if (/\b(?:measure|measuring|measurement)\b/i.test(message) && /\bwaist\b/i.test(message))
+    return "Wrap a soft tape around your natural waist, keeping it level and comfortably snug. Breathe normally and compare the measurement with the brand’s size chart.";
+  if (jeans.test(message) && /\bfit\b/i.test(message))
+    return "Sit, bend and walk in the jeans. Check that the waistband stays in place without digging in and that the seams don’t pull across the hips or thighs.";
+  if (/\b(?:sizes?|sizing|height|measurements?|fit)\b/i.test(message))
+    return "Height alone can't guarantee a size. Compare your measurements with the brand’s size chart. Cut and stretch affect fit.";
+  if (/\bcuff\b/i.test(message) && jeans.test(message))
+    return "Start with one narrow fold just above the boot. If the hem still bunches, try a second fold and check that it stays comfortable when you sit.";
+  if (/\b(?:wash|launder)\b/i.test(message) && jeans.test(message))
+    return "Check the jeans’ care label first. Turn them inside out and wash with similar colors using the temperature on the label.";
+  if (boots.test(message))
+    return "Let the hem meet the top of the boots. For a cleaner line, try a small cuff and repeat the boot color in one other piece you own.";
+  return "I can help with sizing, care or styling using the pieces you have. Which garment should I focus on?";
+}
+
+// Separate statements about the existing outfit before splitting on "and".
+// A request for a new item, even of the same kind, stays in the shopping list.
+function shoppingClauses(text: string) {
+  const owned = /^(?:i (?:already )?(?:have|own)|(?:i['’]ve |i have )(?:already )?got|already (?:have|own|got)|(?:i['’]m |i am )?keeping|keep (?:my|the))\s+/i;
+  const clauses = text.split(/\s*(?:[;!?–—]|\.(?!\d)|,\s*(?=(?:i\b|already\b|keep\b|so\b|but\b|find\b|show\b))|\bbut\s+(?=(?:i\b|find\b|show\b)))\s*/i);
+  const wanted = clauses.filter(clause => {
+    if (!owned.test(clause) || /\b(?:add|show|find|want|need|order|buy|shop|replace|instead|not|except|budget)\b/i.test(clause)) return true;
+    return detectAnchorCategory(clause) === "unknown" && ![...categories, ...extras].some(piece => piece.pattern.test(clause));
+  });
+  if (!wanted.length || wanted.length === clauses.length) return text;
+  return wanted.join(". ").replace(/^(?:but |so )?(?:just |only )?(?=(?:show|find|get|give|i )\b)/i, "");
+}
+
 /** An explicit shopping list takes priority over a complete look suggested from a photo.
  * Keep qualifiers (including band names) on their own piece. Leave open-ended
  * styling, negations and lists containing other garments to the normal planner. */
-export function adviceOnly(message: string) {
-  if (!/(?:^|[.!?,;]\s*)(?:please\s+)?(?:no shopping\b|(?:don['’]t|do not)\s+shop\b|no product (?:suggestions|recommendations)\b)/i.test(message)) return;
-  return /\b(?:sizes?|sizing|height|measurements?|fit)\b/i.test(message)
-    ? "Height alone can't guarantee a size. Compare your measurements with the brand’s size chart. Cut and stretch affect fit."
-    : "I’ll skip store searches. What styling question can I help with?";
-}
-
 export function requestedSeparates(message: string) {
+  const original = message.trim().replace(/[!?.]+$/, "");
+  const requestText = shoppingClauses(original);
+  const hasContext = requestText !== original;
   const limitedBoots = /^boots?\s+(?:under|up to|at most|below)\b/i.test(message);
-  if (!limitedBoots && !categories.some(c => c.pattern.test(message))) return [];
-  // Scope attaches to the requested garment. Do not mistake an excluded
-  // accessory for a second slot, or consume an unrelated negation or color.
-  // Keep the recipient introduction out of the product's department. Treat a
-  // final inventory sentence as context, never as an extra shopping row.
-  const direct = message.trim().replace(/[!?.]+$/, "").replace(/\s*,?\s+please$/i, "")
+  if (!limitedBoots && !hasContext && !categories.some(c => c.pattern.test(message))) return [];
+  const direct = requestText.replace(/\s*,?\s+please$/i, "")
     .replace(/^i(?: am|['’]m) (?:a |an )?(?:man|woman) shopping for myself[.?!]\s+/i, "")
-    .replace(/[.?!]\s+(?=(?:no|without|skip|avoid)\s+)/i, ", ")
+    .replace(/[.?!]\s+(?=(?:no|without|skip|avoid)\s+)/gi, ", ")
     .replace(/,\s*separate (?:listings|offers|items)(?=,|$)/i, "");
   const prefix = /^(?:please\s+)?(?:i\s+)?(?:(?:show|find|get|give)(?:\s+me)?|want|need|would like)\s+/i;
   const scoped = direct.replace(prefix, "").replace(/^i\s+(?=(?:only|just)\s+)/i, "");
-  const owned = /[.?!]\s+(?:i (?:already )?(?:have|own)|keep (?:my|the))\s+(.+)$/i.exec(scoped);
-  const focus = owned && !/\b(?:add|show|find|want|need|order|buy|shop|instead|not|except|but)\b/i.test(owned[1])
-    ? scoped.slice(0, owned.index) : scoped;
+  const focus = scoped.replace(/\s+(?:to match|to go with) my [^,;.!?]+$/i, reference =>
+    /\b(?:replace|add|find|want|need|new|buy|order)\b/i.test(reference) ? reference : "");
   const start = /^(?:only|just)\s+(?:(?:want|need)\s+)?(?:an?\s+)?/i;
   const end = /(?:,\s*|\s+)(?:(?:and\s+)?nothing else|only|by itself|alone)$/i;
   // Separate terminal exclusions before parsing the requested slots. Unrelated
@@ -131,7 +156,7 @@ export function requestedSeparates(message: string) {
   const forbidden: RegExp[] = [];
   if (ban) {
     for (const word of ban[1].split(/\s+(?:or|and)\s+|,\s*(?:(?:or|and)\s+)?/i)) {
-      const token = word.replace(/^(?:an?|the)\s+/i, "");
+      const token = word.replace(/^(?:no|skip|avoid|without)\s+/i, "").replace(/^(?:an?|the)\s+/i, "");
       const term = [...extras, { pattern: jeans }, { pattern: coat }, { pattern: coverUp }].find(c => c.pattern.exec(token)?.[0] === token);
       if (term) forbidden.push(term.pattern);
       else if (/^accessories$/i.test(token)) forbidden.push(...extras.map(c => c.pattern));
@@ -139,7 +164,7 @@ export function requestedSeparates(message: string) {
     }
   }
   const wanted = ban && forbidden.length ? focus.slice(0, ban.index).trim() : focus;
-  const only = start.test(wanted) || end.test(wanted) || forbidden.length > 0 || focus !== scoped;
+  const only = start.test(wanted) || end.test(wanted) || forbidden.length > 0 || hasContext || focus !== scoped;
   message = only ? wanted.replace(start, "").replace(end, "").replace(/^an?\s+/i, "") : direct;
   // A dress fills both clothing slots. In a constrained outfit use an allowed
   // complementary row even when the planner has omitted the outfit entirely.
