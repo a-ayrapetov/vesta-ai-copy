@@ -3,14 +3,11 @@
 Anisa's original is untouched: `AnisaAl/vesta-ai-copy`, and the `main` branch here. Everything below is on
 branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git log -- vesta`.
 
-
-
-
 ## 2026-12-27 | Confirm the exact outfit before generation
 
 | Shopper problem | Change | Evidence |
 |---|---|---|
-| Unavailable, duplicate, hidden or unverified pieces could trigger an edit of a smaller outfit without a new choice. | Stop before rendering, identify affected positions and explain the problem. Require an edit or replacement photo and explicit confirmation. Keep the included-item display for older partial replies. | Zero-draw Worker checks, solo crop controls, intercepted pair refusal and manual single-piece recovery in both phone engines. |
+| Unavailable, duplicate, hidden or unverified pieces could trigger an edit of a smaller outfit without a new choice. | Stop before rendering, identify affected positions and explain the problem. Require an edit or replacement photo and explicit confirmation. Keep the included-item display for older partial replies. | Eight red Worker checks. Intercepted pair refusal and manual single-piece recovery passed in headless Chromium and WebKit. Missing references and failed checks identify blocked positions in the original order. |
 
 ## 2026-12-27 | Fitting evidence and partial results
 
@@ -26,20 +23,17 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 |---|---|---|
 | A sleeping tab could upload the same photo a second time once the other tab’s send record expired. | Check the original queue time at reload, at the shared claim and on reconnect. At 12 hours discard the queued photo and ask for a fresh review. | Reproduced two intercepted uploads. With the fix, Chromium and WebKit recorded one upload across two tabs, cleared the queue and required reattachment. Offline queue order and recovery notices passed on both engines. |
 
-
 ## 2026-12-27 | Audience filtering in photo fallback
 
 | Shopper problem | Change | Evidence |
 |---|---|---|
 | The offline audience check still expected stores to receive a picture. | Exercise child sizing with a named garment and test the image-only clarification separately. | With only children’s boots in stock, a general search returns no items. A request for a daughter can find them by words. |
 
-
 ## 2026-12-27 | Photo privacy in store searches
 
 | Shopper problem | Change | Evidence |
 |---|---|---|
 | Older chats and closet searches could send a photo to stores when the person check missed someone. The fallback could also upload it. | Remove photo upload from the catalog adapter. Search by garment descriptions or product IDs. When no usable words are available, ask for a description. Check attached photos before using planner labels and searches, including older requests. | Offline Worker requests cover direct and closet photos, missed detections, an unavailable planner, a missing search description, price limits and store IDs. |
-
 
 ## 2026-12-27 | Choosing pieces for a photo
 
@@ -564,7 +558,6 @@ The laptop had the test kit only. Separate visitor spending limits, new storefro
 | Failure | Fix | Test |
 |---|---|---|
 | Long names lost the garment noun before the framing and placement decisions. A cropped selfie could reach generation for shorts, skorts or joggers. | Retain the full sanitized title for classification. Keep both ends in the 70-character prompt caption. Recognize denim short, skorts, joggers, sweatshirts, shirt dresses and high tops without treating "short sleeve" as shorts. | Eleven failing scenarios reproduced with synthetic images. Both simulated attempts check placement and use the same reference. Five cropped cases stop before rendering. The earlier prompt punctuation check caught an overly short leading fragment. After preserving 50 opening characters, all 41 targeted checks passed. |
-
 
 ## Workspace and offline review, 2026-12-27 UTC
 

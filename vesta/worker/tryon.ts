@@ -361,7 +361,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       // Keep the complete sanitized title for framing, placement and both product checks.
       return photo && { position, name: g.name.replace(/[^\p{L}\p{N} '&-]/gu, " ").replace(/\s+/g, " ").trim() || "this piece", photo, picture: open(Uint8Array.from(atob(photo.base64), (c) => c.charCodeAt(0))) };
     } catch {
-      return null; // a kind of picture that can't be opened; the rest of the look goes on
+      return null; // The selected item cannot be inspected. Stop before drawing.
     }
   }));
   const listings = loaded.filter((c) => c !== null).map(c => ({ ...c, kind: placement(c.name) }));

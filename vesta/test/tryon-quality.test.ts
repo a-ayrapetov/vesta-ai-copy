@@ -50,7 +50,7 @@ test("partial fitting identifies original positions even with a missing first re
   const { answer } = await preview(["Cap", ...separates], [{}], { missingImage: 0, input: { bare3: 0.99 } });
   expect(answer.status).toBe(422);
   expect(answer.headers.get("x-vesta-review")).toBe("photo");
-  expect(answer.data.message).toMatch(/2/);
+  expect(answer.data.message).toMatch(/Pieces 1, 3 unavailable.*1 of 3/);
 });
 
 test("a tee retains its coat and print checks on a single-piece retry", async () => {
