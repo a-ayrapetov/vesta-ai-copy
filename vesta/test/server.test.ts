@@ -571,6 +571,25 @@ test("cross-tab privacy: check original chat and piece at the last step before d
   expect(start).toHaveBeenCalledTimes(1);
 });
 
+test("private dispatch: an attachment must still be current after serialization", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  const api = await import("../client/api");
+  const store = await import("../client/store");
+  const fetchSpy = vi.fn(async () => new Response(JSON.stringify({ step: "done", ask: "coat", reply: "ok", rails: [] }) + "\n"));
+  vi.stubGlobal("fetch", fetchSpy);
+  let now = 2 * store.QUESTION_LIFETIME;
+  const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+  const start = now - store.QUESTION_LIFETIME + 1;
+  try {
+    const pending = { message: "coat", photo: "marker", mine: { closet: [] },
+      toJSON() { now++; return { message: "coat", photo: "marker", mine: { closet: [] } }; } };
+    await expect(api.chat(pending, () => {}, "clock-test", undefined, "synthetic", start)).rejects.toBeInstanceOf(api.ExpiredPhoto);
+    expect(fetchSpy).not.toHaveBeenCalled();
+    await api.chat({ message: "coat", mine: { closet: [] } }, () => {}, "clock-test");
+    expect(fetchSpy).toHaveBeenCalledTimes(1);
+  } finally { clock.mockRestore(); vi.unstubAllGlobals(); }
+});
+
 test("cross-tab privacy: an old question sends neither a cleared profile nor its replacement", async () => {
   const store = await import("../client/store");
   vi.stubGlobal("matchMedia", () => ({ matches: false }));

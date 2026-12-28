@@ -3,7 +3,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, Route, Switch, useLocation } from "wouter";
 import type { Turn } from "../shared/types";
 import { shopChoice } from "../shared/offer";
-import { chat, lang, Offline, searchStores } from "./api";
+import { chat, ExpiredPhoto, lang, Offline, searchStores } from "./api";
 import { rememberMe } from "./TryOn";
 import { Ask, type QuestionRequest, type Sent, type ShownTurn } from "./Ask";
 import { Closet } from "./Closet";
@@ -183,7 +183,7 @@ function Vesta() {
       const fit = fitAtAsk.current.get(request) === mine.fit ? mine.fit : null;
       const done = request.shopOnly
         ? await searchStores(request.message)
-        : await chat({ ...request, retryWithoutAI: tries > 0, mine: luggage(before, { closet: mine.closet, fit }, request.message) }, (labels) => set(id, { labels }), chatId, pieceId, id);
+        : await chat({ ...request, retryWithoutAI: tries > 0, mine: luggage(before, { closet: mine.closet, fit }, request.message) }, (labels) => set(id, { labels }), chatId, pieceId, id, at);
       if (!await store.isCurrentPage()) return false; // deleted while the reply was arriving
       if (!now.current.questions.some((q) => q.id === id)) return true; // its chat was deleted meanwhile
       // "The first ones again": they are on the phone, the server has kept nothing
@@ -201,6 +201,10 @@ function Vesta() {
       return true;
     } catch (e) {
       if (store.forgotten) return false;
+      if (e instanceof ExpiredPhoto) {
+        set(id, expired(question));
+        return true;
+      }
       if (e instanceof store.AnsweredElsewhere) {
         change(all => all.filter(q => q.id !== id), true);
         setRemovedNote(e.message);
