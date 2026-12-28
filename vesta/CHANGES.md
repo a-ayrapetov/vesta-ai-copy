@@ -9,6 +9,12 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 |---|---|---|
 | Unavailable, duplicate, hidden or unverified pieces could trigger an edit of a smaller outfit without a new choice. | Stop before rendering, identify affected positions and explain the problem. Require an edit or replacement photo and explicit confirmation. Keep the included-item display for older partial replies. | Eight red Worker checks. Intercepted pair refusal and manual single-piece recovery passed in headless Chromium and WebKit. Missing references and failed checks identify blocked positions in the original order. |
 
+## 2026-12-27 | Reviewing photo measurements
+
+| Shopper problem | Change | Evidence |
+|---|---|---|
+| The same outline gave different numbers when shopping for different clothes. Reading a photo also replaced typed measurements and cleared a chosen shape. | Average both survey predictions for all shopping departments. Show a temporary estimate beside the form and keep the existing entries for saving. | The same drawing produced 107 and 108 cm hips before the fix. All 14 outline and calibration tests pass. Chromium and WebKit with a simulated estimate kept a typed waist, a chosen shape and blank fields. Only the typed waist reached the measurement payload. Real photo accuracy remains unmeasured. |
+
 ## 2026-12-27 | Fitting evidence and partial results
 
 | Shopper problem | Change | Evidence |

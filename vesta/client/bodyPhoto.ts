@@ -4,7 +4,6 @@
  * saves reach the server.
  */
 import { drawPhoto } from './photoCanvas';
-import type { ProfileAudience } from '../shared/bodyProfile';
 import { measureFromPhoto, PhotoMeasureError, type PhotoMeasurements } from '../shared/photoMeasure';
 
 type Vision = typeof import('@mediapipe/tasks-vision');
@@ -50,7 +49,7 @@ export async function readPoses<T>(canvas: HTMLCanvasElement, read: (result: imp
   try { return read(result); } finally { result.close(); }
 }
 
-export async function measureBodyPhoto(file: File, heightCm: number, audience: ProfileAudience): Promise<PhotoMeasurements> {
+export async function measureBodyPhoto(file: File, heightCm: number): Promise<PhotoMeasurements> {
   const canvas = await drawPhoto(file, (image, width, height) => {
     const scale = Math.min(1, 1280 / Math.max(width, height));
     const canvas = document.createElement('canvas');
@@ -69,7 +68,6 @@ export async function measureBodyPhoto(file: File, heightCm: number, audience: P
     return measureFromPhoto(
       { mask: mask.getAsFloat32Array(), width: mask.width, height: mask.height, landmarks: result.landmarks[0] },
       heightCm,
-      audience,
     );
   });
 }

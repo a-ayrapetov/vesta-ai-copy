@@ -7,10 +7,8 @@
  *
  * The width-to-circumference lines were fitted on ANSUR II, the public US Army
  * body survey (1,986 women, 4,082 men; https://www.openlab.psu.edu/ansur2/).
- * With exact widths the mean error is about 2 to 3 cm; with 3% width error about
- * 2.5 to 3.5 cm. Clothes, shoes and pose add more, so the result is a starting
- * point the shopper checks before saving, never a final answer.
- * Soldiers are not the general public: expect larger errors for other builds.
+ * Both survey fits contribute equally. This gives a rough starting point only.
+ * Clothing, pose and body depth can distort the estimate.
  */
 import type { ProfileAudience } from "./bodyProfile";
 
@@ -146,9 +144,10 @@ export function circumferences(w: BodyWidths, heightCm: number, audience: Profil
   return { bust: cm("bust"), waist: cm("waist"), hips: cm("hips") };
 }
 
-export function measureFromPhoto(outline: BodyOutline, heightCm: number, audience: ProfileAudience): PhotoMeasurements {
+export function measureFromPhoto(outline: BodyOutline, heightCm: number, _legacyAudience?: ProfileAudience): PhotoMeasurements {
   const widths = measureWidths(outline);
-  const c = circumferences(widths, heightCm, audience);
+  // Shopping department describes clothes and supplies no evidence about body dimensions.
+  const c = circumferences(widths, heightCm, "any");
   // Outside this range the outline is wrong (a coat, a bag, another person), not the shopper
   if (c.bust < 60 || c.waist < 45 || c.hips < 60 || c.bust > 180 || c.waist > 180 || c.hips > 180) {
     throw new PhotoMeasureError("The numbers from this photo do not look right. Try fitted clothes, a plain background, and nothing in your hands.");

@@ -108,6 +108,14 @@ describe("circumferences (lines fitted on the ANSUR II survey)", () => {
 });
 
 describe("measureFromPhoto", () => {
+  it("keeps one person's estimates the same across shopping departments", () => {
+    const outline = body();
+    const neutral = measureFromPhoto(outline, 170);
+    expect(neutral).toMatchObject(circumferences(measureWidths(outline), 170, "any"));
+    for (const department of ["feminine", "masculine"] as const) {
+      expect(measureFromPhoto(outline, 170, department)).toEqual(neutral);
+    }
+  });
   it("returns measurements in centimetres with an honest confidence", () => {
     const m = measureFromPhoto(body(), 170, "feminine");
     expect(m).toMatchObject({ confidence: "medium" });
