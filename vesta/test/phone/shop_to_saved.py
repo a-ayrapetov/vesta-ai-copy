@@ -57,7 +57,7 @@ def exercise(browser):
         return route.fulfill(status=404)
 
     context.route("**/*", respond)
-    save = page.get_by_role("button", name="Save to Saved", exact=True)
+    save = page.get_by_role("button", name="Save item", exact=True)
 
     fitting = page.get_by_role("button", name="Try it on", exact=True)
     room = page.locator("dialog[open] .tryon")

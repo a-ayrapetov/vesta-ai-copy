@@ -32,8 +32,9 @@ def run(browser,w,h,scale):
         expect(p.locator(".stylist-intro img")).to_be_visible()
         p.evaluate('async()=>{await document.fonts.ready;await document.querySelector(".stylist-intro img").decode()}')
         if scale!=100:p.add_style_tag(content=f"html{{font-size:{scale}%}}")
-        key=f"{sys.argv[1]}-{browser.browser_type.name}-{w}-{scale}"
-        p.screenshot(path=Path('../'+key+'.png'))
+        key=f"{(sys.argv[1] if len(sys.argv)>1 else 'stylist')}-{browser.browser_type.name}-{w}-{scale}"
+        if os.environ.get("VESTA_SHOTS"):
+            p.screenshot(path=Path(os.environ["VESTA_SHOTS"])/(key+'.png'))
         choices=p.locator('.style-start button')
         expect(choices).to_have_count(3)
         box=p.locator('#stylist-note')
