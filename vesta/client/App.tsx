@@ -313,8 +313,11 @@ function Vesta() {
     setChatId(id);
     // Something is waiting in this chat already: it goes first, so the answers come in the order of the questions
     change((all) => [...all.filter((q) => q.chatId !== id || q.state !== "failed"), queue ? { ...question, state: "waiting", message: WAITING, unsent: true } : question]);
-    if (queue) await flush();
-    else if (await send(question)) void flush();
+    if (queue) {
+      // A later offline question must not race a new lock for the first one.
+      // Reconnect and an explicit retry already drain the queue in order.
+      if (navigator.onLine) await flush();
+    } else if (await send(question)) void flush();
   };
   const again = (id: string) => {
     const q = now.current.questions.find((x) => x.id === id);

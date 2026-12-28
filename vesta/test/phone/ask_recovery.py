@@ -33,6 +33,10 @@ async def exercise(browser, case, *, burst=False):
         if path == "/api/chat" and req.method == "POST":
             body = req.post_data_json
             text = body["message"]
+            if burst:
+                index = questions.index(text)
+                recent = [q["ask"] for q in body["mine"]["past"]]
+                assert recent == questions[max(0, index - 6):index], recent
             posts.append((text, len(body["mine"]["past"]), body.get("retryWithoutAI")))
             if case == "interrupted" and len(posts) <= 2:
                 return await route.abort("connectionreset")
@@ -142,7 +146,7 @@ async def exercise(browser, case, *, burst=False):
             await expect(page.locator(".turn .reply")).to_have_text(replies)
             await page.reload()
             await expect(page.locator(".turn .reply")).to_have_text(replies)
-            assert posts == [(q, i, False) for i, q in enumerate(questions)], posts
+            assert posts == [(q, min(i, 6), False) for i, q in enumerate(questions)], posts
         assert not errors, errors
         print(browser.browser_type.name, "PASS Ask", case)
     finally:
