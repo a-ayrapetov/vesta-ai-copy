@@ -209,9 +209,12 @@ function conversation(r: Request): string {
 function addingToLook(message: string, past: Past[]) {
   const follow = /^\s*(?:please[ ,]+)?keep\s+(?:the |that |this )?(.+?)\s+(?:and\s+)?add\s+(.+)$/i.exec(message);
   if (!follow) return;
-  const { total, each } = outfitLimits(message);
+  const { total, each } = outfitLimits(follow[2]);
   if (!total && !each) return;
-  const subject = follow[1].trim();
+  // A quoted price identifies the previous offer. It is never a second
+  // budget or a substitute for an actual listing in this conversation.
+  const quoted = /^\$(\d+(?:\.\d{1,2})?)\s+(.+)$/.exec(follow[1]);
+  const subject = (quoted?.[2] ?? follow[1]).trim();
   const extra = withoutGroupLimit(follow[2]);
   const own = priceBounds(extra, 1).maxPriceCents;
   const limit = Math.min(each ?? Infinity, own ?? Infinity);
@@ -226,6 +229,8 @@ function addingToLook(message: string, past: Past[]) {
   if (!value) return { note: "Which piece are you keeping? Tell me its listed price so I can check the total." };
   const kept = Number(value[1]) * 100 + Number((value[2] ?? "").padEnd(2, "0"));
   if (!Number.isSafeInteger(kept) || kept <= 0) return { note: "Confirm the price of the piece you’re keeping." };
+  if (quoted && Math.round(Number(quoted[1]) * 100) !== kept)
+    return { note: "The listed price differs from your message. Confirm the piece and its current price." };
   if (kept >= total) return { note: "There’s no budget left for another piece at that total." };
   const cap = Math.min(total - kept, limit);
   return { extra, cap, note: "The piece you kept was listed at " + dollars(kept) + ". That leaves up to " + dollars(cap) + " for the new piece." };

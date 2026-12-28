@@ -153,7 +153,7 @@ export function requestedSeparates(message: string) {
   // thousands at their thousands separator. The total is enforced after ranking.
   const { total, each } = outfitLimits(message);
   const garments = total || each ? withoutGroupLimit(request) : request;
-  const parts = garments.replace(swimPair, "set").split(/\s*(?:,(?!\d{3}\b)|&|\+|\band\b)\s*/i).filter(Boolean);
+  const parts = scopeLocalPrice(garments).replace(swimPair, "set").split(/\s*(?:,(?!\d{3}\b)|&|\+|\band\b)\s*/i).filter(Boolean);
   if (!parts.length || parts.length > 2) return [];
   if (parts.length === 2 && swim.test(message)) {
     // "Bikini top and bottoms" names two pieces. "Bikini set" names one listing.
@@ -216,15 +216,29 @@ export function missingSeparate(pieces: ReturnType<typeof requestedSeparates>, r
 
 // Tie a qualifier to its own amount. Height and age elsewhere in the message say nothing about the budget.
 const OUTFIT_PRICE = /(?:\$\s*|\busd\s*|\b(?:(?<!air )max(?:imum)?|under|below|up to|at most|budget(?: of| is)?)\s*(?::\s*)?(?:\$\s*)?|\b(?=\d[\d,.]*\s*(?:dollars?|usd|bucks|total|each|apiece)\b))(\d+(?:,\d{3})*(?:\.\d{1,2})?)\b(?:\s*(?:dollars?|usd|bucks)\b)?/gi;
+// A repeated garment can qualify its own ceiling after the list.
+// Move the amount only when the shopper identifies exactly one piece.
+function scopeLocalPrice(text: string) {
+  const local = /,\s*only (?:the )?([a-z]+) (?:have|has) to be ((?:under|below|up to|at most) \$\d+(?:\.\d{1,2})?)$/i.exec(text);
+  if (!local) return text;
+  const pair = text.slice(0, local.index).split(/\s+and\s+/i);
+  const noun = local[1].toLowerCase();
+  const matching = pair.filter(piece => piece.toLowerCase().split(/\s+/).at(-1) === noun);
+  if (pair.length !== 2 || matching.length !== 1) return text;
+  return pair.map(piece => piece === matching[0] ? piece + " " + local[2] : piece).join(" and ");
+}
+
 const PER_ITEM = /\b(?:each|apiece|per (?:item|piece|garment))\b/i;
 // Strip just the final, labelled budget before extracting local item limits.
 // The optional comma separates the amount from the garment, not two items.
 export function withoutGroupLimit(text: string) {
-  return text.replace(/(?:,\s*|\s+)(?:(?:under|up to|at most)\s+)?(?:\$\s*)?\d+(?:,\d{3})*(?:\.\d{1,2})?\s+(?:in total|total|each|apiece|altogether|together)[.!?]?$/i, "");
+  return text
+    .replace(/[.!?]\s+the (?:whole|entire) (?:look|outfit) (?:must|should) (?:stay |be )?(?:under|below|within) \$\d+(?:\.\d{1,2})?[.!?]?$/i, "")
+    .replace(/(?:[.?!,]\s*|\s+)(?:(?:under|up to|at most)\s+)?(?:\$\s*)?\d+(?:,\d{3})*(?:\.\d{1,2})?\s+(?:in total|total|each|apiece|altogether|together|for both together)[.!?]?$/i, "");
 }
 
 export function outfitLimits(text: string): { total?: number; each?: number } {
-  const outfit = /\b(?:outfit|total|altogether|together|for everything|all in|whole look|entire look)\b/i.test(text);
+  const outfit = /\b(?:outfit|total|altogether|together|for everything|all in|(?:whole|entire) (?:look|outfit))\b/i.test(text);
   if ((!outfit && !PER_ITEM.test(text)) || /\b(?:eur|euros?|gbp|pounds?|cad|aud|jpy)\b|[€£¥]/i.test(text)) return {};
   const plainItems = withoutGroupLimit(text);
   const prices = [];
@@ -236,7 +250,7 @@ export function outfitLimits(text: string): { total?: number; each?: number } {
     const cents = Math.round(Number(match[1].replaceAll(",", "")) * 100);
     if (!Number.isSafeInteger(cents) || cents <= 0) return {};
     const each = /^(?:max(?:imum)?\s+)?(?:each|apiece|per (?:item|piece|garment))\b/i.test(after) || /\b(?:each|per (?:item|piece|garment))\s*:?$/i.test(before);
-    const total = /^(?:in total|total|altogether|together|for everything|all in|for the (?:whole|entire) (?:look|outfit))\b/i.test(after) || /\btotal(?: budget)?\s*:?$/i.test(before);
+    const total = /^(?:in total|total|altogether|together|for both together|for everything|all in|for the (?:whole|entire) (?:look|outfit))\b/i.test(after) || /\btotal(?: budget)?\s*:?$/i.test(before);
     if (prices.length === 2 || (each && total)) return {};
     prices.push({ cents, each, total, at: match.index });
   }

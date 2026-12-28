@@ -448,3 +448,21 @@ for (const planMode of ["absent", "aligned", "boots"]) {
     }
   }
 }
+
+for (const planned of [true, false]) {
+  test.each([["$42", 5800], ["$42.00", 5800], ["$24", undefined]] as const)(
+    "retained listing quote %s must agree with the saved price, planner " + planned, async (quote, cap) => {
+      const result = await discover("Keep the " + quote + " band tee and add fishnet stockings. The whole look must stay under $100.",
+        "feminine", planned, false, { prior: ["Band tee $42"], added: 1500, title: "Black fishnet stockings" });
+      expect(result.calls.map(c => c.ceiling)).toEqual(cap ? [cap] : []);
+      expect(result.items.map(i => i.name)).toEqual(cap ? ["Black fishnet stockings"] : []);
+    });
+  test.each([70, 74])("restated stockings cap and $%i together, planner " + planned, async total => {
+    const result = await discover("Boots and black stockings, only the stockings have to be under $20. $" + total + " for both together.",
+      "feminine", planned, false, { plan: { searches: [{ label: "Boots", query: "boots" }] },
+        stock: ["black stockings", "boots"], perQuery: { "black stockings": 1500, boots: 5900 } });
+    expect(result.calls.map(c => c.query).sort()).toEqual(["black stockings", "boots"]);
+    expect(result.calls.find(c => c.query === "black stockings")?.ceiling).toBe(2000);
+    expect(result.items.map(i => i.priceCents).sort()).toEqual(total === 74 ? [1500, 5900] : []);
+  });
+}
