@@ -15,8 +15,9 @@ function listingQuestion(message: string) {
     const garment = /^(?:boots|shoes|jeans|sneakers|heels)$/.test(plural) ? plural : plural.replace(/(?:es|s)$/, "");
     return { garment, comparison: "cheaper" };
   }
-  const amount = /^how much (more|less) (?:is|was) the (first|second)(?: one)?$/.exec(text);
-  if (amount) return { subject: amount[2], comparison: amount[1] === "more" ? "more expensive" : "cheaper", amountOnly: true };
+  if (/^what(?: is|['’]s) the price difference$/.test(text)) return { comparison: "cheaper" };
+  const amount = /^how much (more|less|cheaper|more expensive|less expensive) (?:is|was) the (first|second)(?: one)?$/.exec(text);
+  if (amount) return { subject: amount[2], comparison: amount[1].startsWith("more") ? "more expensive" : "cheaper", amountOnly: true };
   const pair = /^which (one|jacket|coat|dress|shirt|top|skirt|bag|sweater|boots|shoes|jeans|sneakers|heels) (?:is|are) (cheaper|less expensive|more expensive|waterproof)$/.exec(text);
   if (pair) return { garment: pair[1], comparison: pair[2] };
   const order = /^is the (first|second)(?: one)? (more expensive|cheaper|less expensive) than the (first|second)(?: one)?$/.exec(text);
@@ -84,14 +85,15 @@ function correctionText(message: string) {
   return message.trim().toLowerCase().replace(/[!?.]+$/, "").replace(/\s+/g, " ")
     .replace(/,? please$/, "").replace(/ instead$/, "").replace(/^please /, "")
     .replace(/^(?:actually,? |no, )/, "").replace(/^(?:no,? )?i (?:meant|said) /, "")
-    .replace(/^(?:can|could) you /, "").replace(/^(?:only|just) (?=change |under |below |up to |at most )/, "");
+    .replace(/^(?:can|could) you /, "").replace(/^(?:only|just) (?=change |switch |under |below |up to |at most )/, "")
+    .replace(/^switch /, "change ").replace(/^(?:do |in )(?:a )?(?=size\b)/, "");
 }
 
 /** A dangling correction needs a value, never a speculative new search. */
 export function unfinishedChange(message: string) {
   const text = correctionText(message);
   if (/^(?:change (?:the )?size(?: to)?|make (?:it|that|them) (?:a )?size)$/.test(text)) return "Which size would you like?";
-  if (/^change (?:the )?colou?r(?: to)?$/.test(text)) return "Which color would you like?";
+  if (/^(?:change (?:the )?colou?r(?: to)?|(?:a )?different colou?r)$/.test(text)) return "Which color would you like?";
 }
 
 function correction(message: string): Change | undefined {

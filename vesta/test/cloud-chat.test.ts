@@ -1,4 +1,5 @@
 import { afterEach, expect, test, vi } from "vitest";
+import { requestedSeparates } from "../worker/rules";
 import { revisedPiece } from "../worker/chatFollowup";
 import { answer, type Past } from "../worker/stylist";
 import type { Env } from "../worker/env";
@@ -197,12 +198,21 @@ test("an attached photo always goes through its own checks", async () => {
 
 test.each([
   ["Stop searching. Do not show me any more products.", /won.t search|stop/i],
+  ["Cancel the search.", /won.t search|stop/i],
+  ["Stop showing me products.", /won.t search|stop/i],
+  ["No more shopping, thanks.", /won.t search|stop/i],
+  ["Please cancel my search, thank you!", /won.t search|stop/i],
+  ["Stop suggesting more items.", /won.t search|stop/i],
   ["Please stop searching!", /won.t search|stop/i],
   ["Don't show me any more products.", /won.t search|stop/i],
   ["No more shopping please.", /won.t search|stop/i],
   ["Actually, change the size to", /which size|what size/i],
   ["Actually, change the color to", /which color|what color/i],
   ["Could you change the colour to?", /which color|what color/i],
+  ["Different color, please.", /which color|what color/i],
+  ["Actually, switch the color to", /which color|what color/i],
+  ["Could you switch the size to...", /which size|what size/i],
+  ["Can you change the size to...", /which size|what size/i],
   ["Make it a size", /which size|what size/i],
 ] as const)("no dispatch on %s", async (message, expected) => {
   const calls = store(true);
@@ -216,6 +226,10 @@ test.each([
 });
 
 test.each([
+  ["What is the price difference?", "Bay jacket", "$18.75 less than Elm jacket"],
+  ["How much cheaper is the first one?", "Bay jacket", "$18.75 less than Elm jacket"],
+  ["How much cheaper is the second?", "Elm jacket", "$18.75 more than Bay jacket"],
+  ["How much less is the first?", "Bay jacket", "$18.75 less than Elm jacket"],
   ["How much more is the second one?", "Elm jacket", "$18.75 more than Bay jacket"],
   ["How much less is the first one?", "Bay jacket", "$18.75 less than Elm jacket"],
   ["How much more is the first?", "Bay jacket", "$18.75 less than Elm jacket"],
@@ -244,11 +258,24 @@ test.each([
   expect(calls).toEqual([]);
 });
 
+test("dress up is a styling request unless up to introduces a price", () => {
+  expect(requestedSeparates("Dress up for dinner")).toEqual([]);
+  expect(requestedSeparates("Dress up to impress")).toEqual([]);
+  expect(requestedSeparates("Blue dress up to $49.99")[0]?.prices.maxPriceCents).toBe(4999);
+});
+
+test.each([true, false])("a qualified restriction allows matching products, plan %s", async planned => {
+  const calls = store(planned);
+  const result = await question("Find a blue dress. Don't show me products over $50.", []);
+  expect(calls).toEqual([{ query: "blue dress", max: 5000 }]);
+  expect(result.rails.flatMap(r => r.items.map(i => i.name))).toEqual(["Blue dress"]);
+});
+
 test("a clarification cannot revive a photo, refusal or unrelated search", () => {
   const ask = last("Actually, change the color to", []);
   for (const boundary of [
     { ...last("Red dress", []), seen: "private photo marker" },
-    last("Stop searching", []), last("New shoes", []), last("No shopping", []),
+    last("Cancel the search.", []), last("Stop searching", []), last("New shoes", []), last("No shopping", []),
   ]) expect(revisedPiece("Blue", [dresses, boundary, ask])).toBeUndefined();
   expect(revisedPiece("No blue", [dresses])).toBeUndefined();
   expect(revisedPiece("More", [dresses, ask])).toBeUndefined();
@@ -281,6 +308,12 @@ function store(planned: boolean) {
 for (const planned of [true, false]) {
   test.each([
     ["No, blue please", [], "blue dress", 5000, "3M"],
+    ["In a size L, please", ["Blue instead"], "blue dress", 5000, "3L"],
+    ["Could you do size L?", ["Blue instead"], "blue dress", 5000, "3L"],
+    ["L instead", ["Blue instead"], "blue dress", 5000, "3L"],
+    ["Switch the size to L", ["Blue instead"], "blue dress", 5000, "3L"],
+    ["Blue", ["Different color, please."], "blue dress", 5000, "3M"],
+    ["Switch the colour to blue", [], "blue dress", 5000, "3M"],
     ["Make it a size L", ["Blue instead"], "blue dress", 5000, "3L"],
     ["Change the size to L", ["Blue instead"], "blue dress", 5000, "3L"],
     ["Size L", ["Blue instead", "Actually, change the size to"], "blue dress", 5000, "3L"],

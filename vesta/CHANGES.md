@@ -1,5 +1,9 @@
 # What changed in Vesta, and why
 
+## 2026-12-28 | Keep search cancellations and short corrections in context
+
+Stop before planning on standalone cancellations. Ask once for a missing size or color and carry the previous garment, budget and other option through a short correction. Compare two listed prices locally, including a reversed price assumption. Keep “dress up to $50” distinct from “dress up for dinner” so the price filter retains the product checks. Covered by the offline chat regressions.
+
 ## 2026-12-28 | Honor short corrections, exact seller options and requests to stop
 
 Stopping a search or leaving a size or color change unfinished no longer sends the message to a planner or store. Questions about the difference between two prices use the listed amounts in cents. A short correction keeps the last confirmed garment and its limits. A different, explicitly requested seller color can return under the same product ID when the displayed name and variant evidence match. Asking for more still excludes that product. Offline chat tests cover both store orders, unavailable options and stale plans.
