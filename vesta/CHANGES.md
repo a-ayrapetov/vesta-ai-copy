@@ -1,5 +1,9 @@
 # What changed in Vesta, and why
 
+## 2026-12-28 | Keep Saved edits intact while an outfit is being written
+
+A slow device could accept a new name or remove a piece, then silently undo that change when the earlier write finished. Lock those controls during the write and announce progress. After confirmation, deletion no longer offers a working Cancel button. A failed write keeps the editable draft and a failed deletion requires fresh confirmation. The headless slow_looks.py test holds and aborts real local transactions in Chromium and WebKit.
+
 ## 2026-12-28 | Honor standalone Stop and Cancel
 
 Recognize the command as a complete clause before photo checks, planning or catalog search. Keep product terms like “stop sign print shirt” searchable. Offline regressions cover both plain text and an attachment marker.
