@@ -1,5 +1,9 @@
 # What changed in Vesta, and why
 
+## 2026-12-28 | Check the shirt color on the selected offer
+
+A request for a black band shirt can match a tee whose seller lists Black separately from its name. Vesta keeps familiar color-bearing artist names and quoted designs together. It checks the requested color independently and ignores the artist as evidence of the shirt color when the option is missing. Tests cover alternate sellers, unavailable colors and the same searches paired with stockings.
+
 ## 2026-12-28 | Read both shopping options above the follow-up field
 
 On a 320 by 640 phone the input area covered both boot names and sellers, and the bottom tabs clipped Add to look after saving. Compact chat spacing now gives the product details more room. On shorter phones the two secondary actions share a row when both are available. Saved uses the existing compact spacing for short phones. Touch targets, photos, product data and consent steps stay intact.
