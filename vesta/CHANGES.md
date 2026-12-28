@@ -1,5 +1,9 @@
 # What changed in Vesta, and why
 
+## 2026-12-27 | Stop a blocked model response before reading its answer
+
+A provider refusal could trigger a second model or deliver valid-looking JSON alongside a filter notice. Check provider status and refusal fields before reading the answer. Stop after a refusal, shared quota or uncertain accounting write. A usable answer can still survive a failed refund with the original hold. Valid reported usage is settled once, including filtered responses. A busy model or a confirmed malformed answer can still use an alternate within the existing limits. Local synthetic tests reproduced the failures with text and a placeholder in both model orders. The focused provider, expense and vision suites passed 153 checks. No change to model names, prices or limits.
+
 Anisa's original is untouched: `AnisaAl/vesta-ai-copy`, and the `main` branch here. Everything below is on
 branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git log -- vesta`.
 

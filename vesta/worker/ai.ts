@@ -93,13 +93,28 @@ export async function reserveDrawing(env: Env, cost: number) {
   return Object.assign(finish, { review: { ...env, reserveReview } });
 }
 
-// The Workers AI binding prefixes the message with the provider code. Only 3036
-// exhausts the shared allowance. An HTTP 429 can also mean a single busy model.
-function outOfQuota(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  const { internalCode, code, message } = error as { internalCode?: unknown; code?: unknown; message?: unknown };
-  return internalCode === 3036 || internalCode === "3036" || code === 3036 || code === "3036"
-    || (typeof message === "string" && /^3036:/.test(message));
+// A refusal (3030) or shared quota (3036) applies to the entire question.
+// Inspect provider metadata, never search the shopper's words for error codes.
+function terminalStatus(value: unknown): boolean {
+  const prefix = (text: unknown) => typeof text === "string" && /^\s*(?:3030|3036)\b/.test(text);
+  if (!value || typeof value !== "object") return prefix(value);
+  const status = value as Record<string, unknown>;
+  const stopped = (code: unknown) => code === 3030 || code === "3030" || code === 3036 || code === "3036"
+    || code === "content_filter" || code === "refusal" || code === "safety" || code === "content_policy_violation";
+  return stopped(status.internalCode) || stopped(status.code) || prefix(status.message)
+    || stopped(status.finish_reason) || stopped(status.type) || status.flagged === true || !!status.refusal
+    || (Array.isArray(status.content) && status.content.some(part => part?.type === "refusal"));
+}
+
+function terminalReply(value: unknown): boolean {
+  if (terminalStatus(value)) return true;
+  if (!value || typeof value !== "object") return false;
+  const reply = value as Record<string, unknown>;
+  return terminalStatus(reply.error) || terminalStatus(reply.moderation)
+    || (typeof reply.response === "object" && terminalStatus(reply.response))
+    || (Array.isArray(reply.errors) && reply.errors.some(terminalStatus))
+    || (Array.isArray(reply.choices) && reply.choices.some(choice =>
+      terminalStatus(choice) || terminalStatus(choice?.message)));
 }
 
 export async function ask<T>(env: Env, q: Question<T>): Promise<T | null> {
@@ -113,6 +128,9 @@ export async function ask<T>(env: Env, q: Question<T>): Promise<T | null> {
     const maximum = Math.ceil(CONTEXT_TOKENS * model.in + q.maxTokens * model.out);
     const started = Date.now();
     if (started >= deadline) return null;
+    // Only a failed provider attempt or a confirmed, unusable reply may
+    // advance to another model. An uncertain write must never do so.
+    let canRetry = false;
     try {
       const settle = await reserveModel(env, maximum);
       if (!settle) continue;
@@ -122,12 +140,15 @@ export async function ask<T>(env: Env, q: Question<T>): Promise<T | null> {
         await settle(0).catch(() => console.error(`${id} could not confirm the AI refund`));
         return null;
       }
-      const { raw, cost } = await run(env, id, model, q, remaining);
+      canRetry = true;
+      const { raw, cost, blocked } = await run(env, id, model, q, remaining);
+      canRetry = false;
       let held = maximum;
       if (cost !== null) {
         try {
           await settle(cost);
           held = cost;
+          canRetry = true;
         } catch {
           // A failed refund may already have reached D1. Never retry it or buy a second answer.
           console.error(`${id} could not confirm the AI refund`);
@@ -136,10 +157,10 @@ export async function ask<T>(env: Env, q: Question<T>): Promise<T | null> {
       const dollars = held / 1e6;
       const answer = raw === null ? null : q.parse(raw);
       console.log(JSON.stringify({ ai: id, ms: Date.now() - started, dollars, ok: answer !== null }));
-      if (answer !== null) return answer;
+      if (blocked || answer !== null || !canRetry) return answer;
     } catch (error) {
       // A local timeout does not cancel the provider's work. Leave its hold and use the rules.
-      if (error instanceof ModelTimeout || outOfQuota(error)) return null;
+      if (!canRetry || error instanceof ModelTimeout || terminalReply(error)) return null;
       // A provider error can echo a question or photo. Log only the model and timing.
       console.error(`${id} failed after ${Date.now() - started} ms`);
     }
@@ -147,7 +168,7 @@ export async function ask<T>(env: Env, q: Question<T>): Promise<T | null> {
   return null;
 }
 
-async function run<T>(env: Env, id: string, model: (typeof MODELS)[string], q: Question<T>, timeout: number): Promise<{ raw: unknown; cost: number | null }> {
+async function run<T>(env: Env, id: string, model: (typeof MODELS)[string], q: Question<T>, timeout: number) {
   const system = `${q.system}\n\nAnswer with one JSON object that matches this JSON Schema, and nothing else:\n${JSON.stringify(q.schema)}`;
   const input = {
     messages: [
@@ -167,7 +188,7 @@ async function run<T>(env: Env, id: string, model: (typeof MODELS)[string], q: Q
     env.AI!.run(id as any, input as any),
     new Promise((_, no) => setTimeout(() => no(new ModelTimeout()), timeout)),
   ]);
-  const content = result?.choices?.[0]?.message?.content ?? result?.response ?? "";
+  const blocked = terminalReply(result);
   const { prompt_tokens: inputCount, completion_tokens: outputCount, total_tokens: total, prompt_tokens_details } = result?.usage ?? {};
   const cached = prompt_tokens_details?.cached_tokens;
   // Keep the full hold for impossible usage. Bill valid cache hits at the ordinary
@@ -178,7 +199,11 @@ async function run<T>(env: Env, id: string, model: (typeof MODELS)[string], q: Q
     && (total === undefined || total === inputCount + outputCount)
     && (cached === undefined || (Number.isSafeInteger(cached) && cached >= 0 && cached <= inputCount))
     ? Math.ceil(inputCount * model.in + outputCount * model.out) : null;
-  return { raw: typeof content === "object" ? content : readJson(String(content)), cost };
+  // A filtered choice can still contain apparently valid JSON. Settle any
+  // reported usage, but do not decode, validate or retry the blocked content.
+  if (blocked) return { raw: null, cost, blocked };
+  const content = result?.choices?.[0]?.message?.content ?? result?.response ?? "";
+  return { raw: typeof content === "object" ? content : readJson(String(content)), cost, blocked };
 }
 
 /** The JSON object in a reply, also when the model wrapped it in words or a code fence. */
