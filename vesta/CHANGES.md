@@ -1,5 +1,9 @@
 # What changed in Vesta, and why
 
+## 2026-12-28 | Keep hosiery checks for stay-ups and decorative top bands
+
+The fitting service recognizes stocking bands, thigh-high fishnets and stay-ups as legwear. A reference to the catalog model's shoes or skirt no longer changes the selection. These pieces need the same product, visible legs, coverage and hem checks as tights. A fishnet shirt remains a shirt.
+
 ## 2026-12-28 | Identify the garment before a styling example
 
 The picker and fitting service classify the product before wording like "styled with boots". Oxford can describe a fabric, a school or footwear. An explicit garment takes priority. Hidden fronts and incorrect prints still block the selected shirts, even if the catalog model wears shoes.
