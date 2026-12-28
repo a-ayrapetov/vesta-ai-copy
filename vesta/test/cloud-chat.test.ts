@@ -6,16 +6,18 @@ import type { Env } from "../worker/env";
 import { clearShopCache } from "../worker/shop";
 
 const ask = vi.hoisted(() => vi.fn());
+const readPhoto = vi.hoisted(() => vi.fn(async () => ({ allowed: false })));
 vi.mock("../worker/ai", () => ({ ask }));
 vi.mock("../worker/eyes", () => ({
   MAX_PHOTOS: 8,
-  mayRead: async () => ({ allowed: false }),
+  mayRead: readPhoto,
   look: async (_: unknown, images: unknown[]) => ({ products: images.map(() => ({ match: 0.97 })) }),
 }));
 
 afterEach(() => {
   vi.unstubAllGlobals();
   ask.mockReset();
+  readPhoto.mockClear();
   clearShopCache();
 });
 
@@ -195,6 +197,27 @@ test("an attached photo always goes through its own checks", async () => {
   const { reply } = await question("Which is the cheapest?", [dresses], true);
   expect(reply).toMatch(/photo like this/);
 });
+
+test.each(["Stop.", "Cancel.", "STOP", "Please cancel!", "Stop, thanks.", "Cancel, please.", "Please stop…"])(
+  "standalone %s ends this turn before any dispatch", async message => {
+    const calls = store(true);
+    for (const attached of [false, true]) {
+      const result = await question(message, [dresses, last("Blue instead", ["Blue dress $48 [sizes M]"])], attached);
+      expect(ask).not.toHaveBeenCalled();
+      expect(readPhoto).not.toHaveBeenCalled();
+      expect(calls).toEqual([]);
+      expect(result.rails).toEqual([]);
+      expect(result.again).toBeUndefined();
+      expect(result.reply).toMatch(/won.t search|stop/i);
+    }
+  });
+
+test.each(["Stop sign print shirt", "Find a stop sign T-shirt", "Cancel culture graphic tee"])(
+  "a product phrase still searches for %s", async message => {
+    const calls = store(false);
+    await question(message, [dresses]);
+    expect(calls.length).toBeGreaterThan(0);
+  });
 
 test.each([
   ["Stop searching. Do not show me any more products.", /won.t search|stop/i],
