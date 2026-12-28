@@ -163,10 +163,20 @@ const SHOES = /\b(shoes?|boots?|booties|sneakers?|trainers?|heels?|pumps?|sandal
 // the fitting service. Keep the original merchant title for display.
 export const soldName = (title: string) => title.split(/\b(?:(?:shown|styled|pictured|worn|paired|modelled|modeled|style|wear|pair|pairs)\s+with|to\s+match)\b/i, 1)[0].trim();
 
+// The elastic or lace top of a stocking is a band, not a shirt. Conversely,
+// a fishnet shirt or shoe describes a material and must keep its own slot.
+export function hosieryName(title: string) {
+  const name = soldName(title);
+  if (!/\b(?:stockings|pantyhose|hosiery|tights|fishnets|stay[ -]?ups|hold[ -]?ups)\b/i.test(name) || SHOES.test(name)) return false;
+  const item = name.replace(/\b(?:control|lace|comfort|smooth|silicone|elastic|ribbed|wide|soft|grip)[ -]tops?\b|\btop[ -]bands?\b/gi, "");
+  return detectAnchorCategory(item) === "unknown";
+}
+
 export function garmentOf(title: string): Garment {
   const words = soldName(title);
   if (/\b(blazers?|jackets?|coats?)\b/i.test(words)) return "outerwear";
   if (SHOES.test(words)) return "shoes";
+  if (hosieryName(words)) return "accessory";
   if (/\b(?:t[- ]?shirt|shirt)[ -]dress(?:es)?\b/i.test(words)) return "dress";
   if (/\b(?:denim shorts?|skorts?|joggers?)\b/i.test(words)) return "bottom";
   if (/\b(?:sweatshirts?|overshirts?|polos?|button[ -](?:downs?|ups?))\b/i.test(words)) return "top";

@@ -13,7 +13,7 @@ import { spentToday } from "./data";
 import { HttpError, type Env } from "./env";
 import { compare, fullOutfit, inspect, loadPhoto, isGrown, toBase64, type TryOnSelection } from "./eyes";
 import { cover, open, save, sideBySide, within, type Box, type Picture } from "./pictures";
-import { detectAnchorCategory, garmentOf, soldName, type Garment as Category } from "./words";
+import { garmentOf, hosieryName, soldName, type Garment as Category } from "./words";
 
 /**
  * The small model first, the big one when the check turns its picture down. On 2026-12-25 five people were dressed by both:
@@ -249,8 +249,7 @@ function placement(title: string): ProductKind {
   if (swim === "set") return "swimsuit";
   if (swim === "top" || swim === "bottom") return swim;
   if (suitSet(name)) return "suit";
-  if (/\b(?:stockings|pantyhose|hosiery|tights)\b/i.test(name) &&
-      detectAnchorCategory(name.replace(/\b(?:control|lace|comfort|smooth|silicone)[ -]top\b/gi, "")) === "unknown") return "hosiery";
+  if (hosieryName(name)) return "hosiery";
   return garmentOf(name);
 }
 

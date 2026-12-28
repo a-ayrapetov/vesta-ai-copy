@@ -85,6 +85,33 @@ test.each([0.89, undefined])("a closed or uncertain coat blocks an unverifiable 
   expect(drawn).toBe(0);
 });
 
+test.each([
+  "Black fishnet stockings with elastic top", "Sheer stockings with wide top band",
+  "Black fishnet stockings shown with black boots", "Fishnet tights styled with a skirt",
+  "Black thigh-high fishnets", "Diamond net stay-ups",
+])("legwear evidence follows the product for sale: %s", async name => {
+  const hidden = await preview([name], [{}], { input: { visibleLegs: 0.15 } });
+  expect(hidden.answer.status).toBe(422);
+  expect(hidden.drawn).toBe(0);
+  const { checks, aiCalls, answer } = await preview([name], [{ baseKept: 0.01 }]);
+  expect(answer.status).toBe(503);
+  const questions = aiCalls.filter(isEyes).map(call => call.input.questions);
+  expect(questions.some(q => q.role2)).toBe(true);
+  expect(questions.some(q => q.opaqueBase)).toBe(true);
+  expect(checks[0].questions.legs3).toBeDefined();
+  expect(checks[0].questions.match3.instructions).toContain("exact hosiery");
+});
+
+test.each([
+  ["Fishnet top", "top"], ["Fishnet print T-shirt", "top"],
+  ["Black fishnet high heels", "shoes"], ["Oxford lace boots", "shoes"],
+])("the material does not replace the product name: %s", async (name, expected) => {
+  const { answer, aiCalls, checks } = await preview([name], [{}], { input: { visibleLegs: 0.05 } });
+  expect(answer.status).toBe(200);
+  expect(aiCalls.filter(isEyes).some(call => call.input.questions.role2)).toBe(false);
+  expect(checks[0].questions.match3.instructions).toContain("exact " + expected);
+});
+
 test("covered legs keep hosiery out of the edit", async () => {
   const { answer, drawn } = await preview(["Black tights"], [{}], { input: { visibleLegs: 0.1 } });
   expect(answer.status).toBe(422);
