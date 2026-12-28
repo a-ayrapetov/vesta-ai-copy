@@ -29,6 +29,8 @@ export interface ShopQuery {
   sizeOffers?: boolean;
   /** One explicitly requested label. Never guess a conversion between sizing systems. */
   requestedSize?: string;
+  /** A corrected size needs a new priced link, not the product's original offer. */
+  requirePricedSize?: boolean;
   /** More than ten reads a second page. */
   limit?: number;
 }
@@ -72,7 +74,7 @@ function matchesColor(label: string, colors: OfferColors) {
     (!colors.required.length || colors.required.some(c => actual.includes(c)));
 }
 
-export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "minPriceCents" | "maxPriceCents" | "sizeOffers" | "requestedSize" | "offerColors"> = {}): CatalogItem | null {
+export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "minPriceCents" | "maxPriceCents" | "sizeOffers" | "requestedSize" | "offerColors" | "requirePricedSize"> = {}): CatalogItem | null {
   if (!Array.isArray(product?.variants)) return null;
   const size = (options: any) => Array.isArray(options) ? options.find(o => /size/i.test(o?.name ?? "")) : undefined;
   const sizes = size(product.options)?.values;
@@ -81,7 +83,7 @@ export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "
   const colors = bounds.offerColors;
   const hasColors = Boolean(colorOption(product.options)) || product.variants.some((v: any) => colorOption(v?.options));
   const checkColor = colors && (colors.required.length > 0 || colors.excluded.length > 0) && hasColors;
-  const sizeKey = (label: string) => bounds.sizeOffers ? label.toLowerCase() : label;
+  const sizeKey = (label: string) => bounds.sizeOffers || bounds.requirePricedSize ? label.toLowerCase() : label;
   // Search often sends only the featured variant. Keep unreported sizes unless explicitly ruled out.
   const labels = new Set<string>(), blocked = new Set<string>();
   for (const option of Array.isArray(sizes) ? sizes : []) {
@@ -142,7 +144,7 @@ export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "
   // variant is still useful evidence, as long as it was not explicitly ruled out.
   if (wanted) {
     const unpriced = [...labels].some(label => label.toLowerCase() === wanted && !blocked.has(sizeKey(label)) && !offers.has(label));
-    if (checkColor || bounds.sizeOffers || (labels.size && !unpriced)) variant = selected;
+    if (checkColor || bounds.sizeOffers || bounds.requirePricedSize || (labels.size && !unpriced)) variant = selected;
   }
   if (!variant) return null;
   const images = [...(photos.get(variant) ?? []), ...gallery];

@@ -1,9 +1,9 @@
 import { Client } from "@modelcontextprotocol/client";
 import { encode as encodePng } from "fast-png";
-import { deploymentArgs } from "../scripts/release";
+import { deploymentArgs, readConfig } from "../scripts/release";
 import { ask } from "../worker/ai";
 import { admitVisit, reserveAI } from "../worker/data";
-import { mayRead } from "../worker/eyes";
+import { inspect, mayRead } from "../worker/eyes";
 import { open } from "../worker/pictures";
 import { outfitLimits } from "../worker/rules";
 import { shopChoice } from "../shared/offer";
@@ -12,6 +12,27 @@ import { isEyes, isPlan, isTryOn, KEY, offered, PHOTO, TINY, plan, RECORDED, say
 
 afterEach(() => vi.unstubAllGlobals());
 afterAll(stopServer);
+
+test.each([
+  [0.9, 0.9, true], [0.89, 0.99, false], [0.99, 0.89, false], [0.99, undefined, undefined],
+] as const)("hosiery needs both lower legs and unobstructed fabric space (%s, %s)", async (legs, space, expected) => {
+  const { env, aiCalls } = await server({ ai: ({ input }) => {
+    const result = sees(() => 0.99, input);
+    if (input.questions.visibleLegs) {
+      result.answers.visibleLegs.noul = legs;
+      if (space !== undefined && result.answers.visibleCalves) result.answers.visibleCalves.noul = space;
+      else delete result.answers.visibleCalves;
+    }
+    return result;
+  } });
+  const pic = { content_type: "image/jpeg", base64: PHOTO.split(",")[1] };
+  const result = await inspect(env, pic, [pic]);
+  expect(result?.visibleLegs).toBe(expected);
+  const questions = aiCalls.find(c => c.input.questions.visibleLegs)!.input.questions;
+  expect(questions.visibleLegs.instructions).toMatch(/both lower legs.*ankles.*trousers.*crop/i);
+  expect(questions.visibleCalves.instructions).toMatch(/both calves.*without lifting or moving/i);
+  expect(aiCalls).toHaveLength(2);
+});
 
 test("short phones: keep portrait cards clear and make the landscape follow-up accessible", async () => {
   const { readFileSync } = await import("node:fs");
@@ -1882,6 +1903,74 @@ test("automatic chat retry: never send another picture without a deliberate tap"
   expect(reply.status).toBe(400);
   expect(aiCalls).toHaveLength(0);
   expect(storeCalls).toHaveLength(0);
+});
+const flash = "@cf/deepseek-ai/deepseek-v4.1-flash-1214";
+const oldFlash = "@cf/deepseek-ai/deepseek-v4.1-flash-1017";
+const glm = "@cf/zai-org/glm-5.3";
+const inkling = "@cf/thinkingmachines/inkling-2-small";
+const qwenVision = "@cf/qwen/qwen3.8-27b";
+const dialogue = "@cf/openai/gpt-oss-120b";
+const priorModels = [flash, oldFlash, glm, inkling].join(",");
+const guestLimits = () => ({ day: day(), device: "cloud-device", network: "cloud-network" });
+
+test("cloud routing: a second text model still fits a guest after a busy first model", async () => {
+  const { env, aiCalls } = await server({ ai: ({ model }) => {
+    if (model === flash) throw new Error("3040: overloaded");
+    return says({ query: "boots" });
+  }, env: { AI_MODELS: readConfig().vars.AI_MODELS, visitLimits: guestLimits() } });
+  expect(await ask(env, { ...tinyQuestion, maxTokens: 1200 })).toBe(true);
+  expect(aiCalls.map(c => c.model)).toEqual([flash, dialogue]);
+  expect(aiCalls[1].input).toMatchObject({ max_tokens: 1200, reasoning_effort: "low" });
+  expect(aiCalls[1].input.max_completion_tokens).toBeUndefined();
+  expect(await balance(env.DB)).toBe(316438);
+});
+
+test.each([oldFlash, [oldFlash, flash].join(", "), [flash, oldFlash].join(",")])("cloud routing: historical alias %s attempts one current model", async AI_MODELS => {
+  const { env, aiCalls } = await server({ ai: () => { throw new Error("busy"); }, env: { AI_MODELS } });
+  expect(await ask(env, tinyQuestion)).toBeNull();
+  expect(aiCalls.map(c => c.model)).toEqual([flash]);
+});
+test("cloud routing: an unmetered first failure still leaves room for a real guest answer", async () => {
+  const { env, aiCalls } = await server({ ai: ({ model }) => {
+    if (model === flash) throw new Error("3040: overloaded");
+    return says({ query: "boots" });
+  }, env: { AI_MODELS: priorModels, visitLimits: guestLimits() } });
+  expect(await ask(env, { ...tinyQuestion, maxTokens: 1200, parse: raw => raw })).toEqual({ query: "boots" });
+  expect(aiCalls.map(c => c.model)).toEqual([flash, dialogue]);
+  expect(await balance(env.DB)).toBeGreaterThan(316013);
+  expect(await balance(env.DB)).toBeLessThan(317000);
+});
+test.each([priorModels, readConfig().vars.AI_MODELS])("cloud routing: photo never reaches a text-only backup (%s)", async AI_MODELS => {
+  const { env, aiCalls } = await server({ env: { AI_MODELS, visitLimits: guestLimits() }, ai: ({ model }) => {
+    if (model === flash) throw new Error("3040: busy");
+    return says({ accepted: true });
+  } });
+  const photo = { contentType: "image/jpeg", base64: PHOTO.split(",")[1] };
+  expect(await ask(env, { ...tinyQuestion, photo, maxTokens: 1200 })).toBe(true);
+  expect(aiCalls.map(c => c.model)).toEqual([flash, qwenVision]);
+  expect(aiCalls[1].input.max_completion_tokens).toBe(1200);
+  expect(await balance(env.DB)).toBe(316013 + 770);
+});
+test.each(["", "  ", "__proto__", "unknown", "constructor"])("cloud routing: disabled or unknown list %s is inert", async AI_MODELS => {
+  const { env, aiCalls } = await server({ env: { AI_MODELS }, ai: () => says({}) });
+  expect(await ask(env, tinyQuestion)).toBeNull();
+  expect(aiCalls).toHaveLength(0);
+  expect(await balance(env.DB)).toBe(0);
+});
+test("cloud routing: no candidate can exceed the visitor ceiling by one microdollar", async () => {
+  const visitLimits = guestLimits();
+  const { env, aiCalls } = await server({ env: { AI_MODELS: readConfig().vars.AI_MODELS, visitLimits }, ai: () => says({}) });
+  expect(await reserveAI(env.DB, 5, 454301, visitLimits)).toBeTypeOf("function");
+  expect(await ask(env, { ...tinyQuestion, maxTokens: 1200 })).toBeNull();
+  expect(aiCalls).toHaveLength(0);
+  expect(await balance(env.DB)).toBe(454301);
+});
+test("cloud routing: use each model's own window for a small hold and impossible usage", async () => {
+  const { env, aiCalls } = await server({ ai: () => says({ query: "boots" }, { prompt_tokens: 262144, completion_tokens: 10 }),
+    env: { AI_MODELS: qwenVision, AI_DOLLARS_PER_DAY: "0.122", visitLimits: guestLimits() } });
+  expect(await ask(env, { ...tinyQuestion, maxTokens: 1200 })).toBe(true);
+  expect(aiCalls[0].input.chat_template_kwargs.enable_thinking).toBe(false);
+  expect(await balance(env.DB)).toBe(121805);
 });
 test("budget guard: repeated model names never pay twice for the same failed answer", async () => {
   const { env, aiCalls } = await server({ ai: () => { throw new Error("model unavailable"); } });

@@ -1,0 +1,283 @@
+import { afterEach, expect, test, vi } from "vitest";
+import { answer, type Past } from "../worker/stylist";
+import type { Env } from "../worker/env";
+import { clearShopCache } from "../worker/shop";
+
+const ask = vi.hoisted(() => vi.fn());
+vi.mock("../worker/ai", () => ({ ask }));
+vi.mock("../worker/eyes", () => ({
+  MAX_PHOTOS: 8,
+  mayRead: async () => ({ allowed: false }),
+  look: async (_: unknown, images: unknown[]) => ({ products: images.map(() => ({ match: 0.97 })) }),
+}));
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  ask.mockReset();
+  clearShopCache();
+});
+
+const last = (ask: string, shown = ["Red dress $45 [sizes M, XL]", "Red wrap dress $29.50 [sizes S, L]"]): Past =>
+  ({ ask, shown, reply: "Everything costs $1 and comes in all sizes." });
+const dresses = last("Show me a red dress size M under $55");
+const question = (message: string, past: Past[], photo = false, used: string[] = []) => answer({} as Env, {
+  message, past, used: new Set(used), closet: [],
+  ...(photo ? { photo: { contentType: "image/jpeg", base64: "" } } : {}),
+});
+
+test.each([
+  ["Which is the cheapest?", "Red wrap dress", "$29.50"],
+  ["Which one costs the least?", "Red wrap dress", "$29.50"],
+  ["Which of these come in size XL?", "Red dress", "XL"],
+  ["Do any of those come in size L?", "Red wrap dress", "L"],
+  ["Which ones are available in XL?", "Red dress", "XL"],
+  ["Do these come in XL?", "Red dress", "XL"],
+])("answers %s using only the actual last listings", async (message, name, detail) => {
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  const result = await question(message, [last("Something else", ["Other $10 [sizes L, XL]"]), dresses]);
+  expect(ask).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(result.rails).toEqual([]);
+  expect(result.reply).toContain(name);
+  expect(result.reply).toContain(detail);
+  expect(result.reply).not.toMatch(/Other|\$1|will fit|in stock/i);
+  if (name === "Red dress") expect(result.reply).not.toContain("Red wrap dress");
+  else expect(result.reply).not.toContain("Red dress");
+});
+
+test("a second question stays with the last picks, never a preceding unrelated search", async () => {
+  vi.stubGlobal("fetch", vi.fn());
+  const history = [dresses, last("Which is the cheapest?", [])];
+  const result = await question("Which of those come in size XL?", history);
+  expect(result.reply).toContain("Red dress");
+  expect(ask).not.toHaveBeenCalled();
+  ask.mockResolvedValue({ searches: [], closet: [], reply: "Start again?" });
+  expect((await question("Which is the cheapest?", [...history, last("Actually a jacket", [])])).reply).toBe("Start again?");
+});
+
+test("real phone history keeps the same search through two listing questions and a correction", async () => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  vi.stubGlobal("navigator", { userAgent: "Test" });
+  const { luggage } = await import("../client/Mine");
+  const turns: import("../shared/types").Turn[] = [{
+    ask: "Red dress size M under $55", reply: "Maybe $9.", rails: [{ label: "Dresses", items: [{
+      name: "Ruby wrap dress", id: "shop-1", priceCents: 4250, image: "", images: [], sizes: ["M", "XL"], about: "",
+    }] }],
+  }];
+  const calls = store(true);
+  const next = async (message: string) => {
+    const history = luggage(turns, { fit: null, closet: [] }, message);
+    const result = await question(message, history.past, false, history.used);
+    turns.push({ ask: message, reply: result.reply, rails: result.rails });
+    return result;
+  };
+  expect((await next("Which one is cheapest?")).reply).toContain("$42.50");
+  expect((await next("Do these come in size XL?")).reply).toContain("Ruby wrap dress");
+  expect(ask).not.toHaveBeenCalled();
+  expect(calls).toEqual([]);
+  const changed = await next("Actually, navy in XL");
+  expect(calls).toEqual([{ query: "navy dress", max: 5500 }]);
+  expect(changed.rails[0].items[0].url).toBe("https://fixture.invalid/0XL");
+});
+
+test.each([
+  ["Do these come in M?", "M"],
+  ["Which ones come in 8?", "8"],
+  ["Which of these come in 8.5?", "8.5"],
+])("phone sends the size list for a short question, %s", async (message, size) => {
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  vi.stubGlobal("navigator", { userAgent: "Test" });
+  vi.stubGlobal("fetch", vi.fn());
+  const { luggage } = await import("../client/Mine");
+  const turns = [{
+    ask: "Shoes", reply: "", rails: [{ label: "Shoes", items: [{
+      name: "Black loafers", id: "shop-1", priceCents: 4500, image: "", images: [], sizes: [size], about: "",
+    }] }],
+  }];
+  const history = (ask: string) => luggage(turns, { fit: null, closet: [] }, ask).past;
+  expect(history("Which one is cheapest?")[0].shown).toEqual(["Black loafers $45"]);
+  expect(history("I have 8 minutes")[0].shown).toEqual(["Black loafers $45"]);
+  expect(history(message)[0].shown).toEqual(["Black loafers $45 [sizes " + size + "]"]);
+  const prior = luggage(turns, { fit: null, closet: [] }, message);
+  expect((await question(message, prior.past, false, prior.used)).reply).toContain("Black loafers");
+  expect(ask).not.toHaveBeenCalled();
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+test("unpriced choices and ties are not silently decided", async () => {
+  vi.stubGlobal("fetch", vi.fn());
+  expect((await question("Which is cheapest?", [last("Tops", ["Green tee $10", "Plum tee"])])).reply).toMatch(/can’t compare/);
+  expect((await question("Which is cheapest?", [last("Tops", ["Green tee $10", "Plum tee $10.00"])])).reply).toMatch(/2 items.*\$10/);
+  expect(ask).not.toHaveBeenCalled();
+});
+
+test("unseen sizes and regional labels never become a claim of availability", async () => {
+  vi.stubGlobal("fetch", vi.fn());
+  const result = await question("Which ones come in size 8?", [last("Shoes", ["Loafer $90 [sizes US 8, 8.5]", "Boot $100"])]);
+  expect(result.reply).toMatch(/check.*store/i);
+  expect(result.reply).not.toMatch(/loafer|boot|in stock|sold out/i);
+  expect(ask).not.toHaveBeenCalled();
+});
+
+test.each(["Which dress should I wear?", "Which comes in EU size 42?", "Which of these come in size M or L?", "Which is cheapest in navy?"])(
+  "%s still gets the stylist", async message => {
+    vi.stubGlobal("fetch", vi.fn());
+    ask.mockResolvedValue({ searches: [], closet: [], reply: "I need to check." });
+    expect((await question(message, [dresses])).reply).toBe("I need to check.");
+    expect(ask).toHaveBeenCalledOnce();
+  });
+
+test("an attached photo always goes through its own checks", async () => {
+  vi.stubGlobal("fetch", vi.fn());
+  ask.mockResolvedValue({ searches: [], reply: "Unsafe" });
+  const { reply } = await question("Which is the cheapest?", [dresses], true);
+  expect(reply).toMatch(/photo like this/);
+});
+
+const variant = (id: string, label: string, amount: number) => ({
+  url: "https://fixture.invalid/" + id, options: [{ name: "Size", label }],
+  price: { amount, currency: "USD" }, media: [{ url: "https://fixture.invalid/image/" + id }],
+});
+
+function store(planned: boolean) {
+  // A stale plan tries to bring back the old color, the wrong garment and a higher limit.
+  ask.mockImplementation(async (_: unknown, call: { maxTokens: number; parse: (p: object) => unknown }) =>
+    planned && call.maxTokens === 1200 ? call.parse({
+      searches: [{ query: "red dress", label: "Red dresses" }, { query: "black boots", label: "Boots" }],
+      asks_for: "outfit", max_price_usd: 100, total_usd: 200, show_again: 1,
+    }) : null);
+  const calls: { query: string; max: number }[] = [];
+  vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+    const { query, filters } = JSON.parse(String(init.body)).params.arguments.catalog;
+    calls.push({ query, max: filters.price?.max });
+    const products = ["Navy dress", "Navy boots", "Red dress", "Blue dress", "Navy shirt", "Navy sneakers"].map((title, i) => ({
+      id: "item" + i, title, variants: [variant(i + "S", "S", 1500), variant(i + "M", "M", 3300), variant(i + "XL", "XL", 4900)],
+    }));
+    return Response.json({ result: { structuredContent: { products } } });
+  });
+  return calls;
+}
+
+for (const planned of [true, false]) {
+  test.each(["priced", "unpriced", "sold out", "too expensive"])("same garment after a size correction, %s XL, plan " + planned, async status => {
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    vi.stubGlobal("navigator", { userAgent: "Test" });
+    const { luggage } = await import("../client/Mine");
+    store(planned);
+    const variants = [variant("red-M", "M", 3500), ...(status === "unpriced" ? [] : [{
+      ...variant("red-XL", "XL", status === "too expensive" ? 5501 : 4900), availability: { available: status !== "sold out" },
+    }])];
+    const products = [{ id: "red", title: "Red dress", options: [{ name: "Size", values: [{ label: "M" }, { label: "XL" }] }], variants }];
+    vi.stubGlobal("fetch", async () => Response.json({ result: { structuredContent: { products } } }));
+    const turns: import("../shared/types").Turn[] = [];
+    const next = async (message: string) => {
+      const history = luggage(turns, { fit: null, closet: [] }, message);
+      if (turns.length) expect(history.used).toEqual(["shop-red"]);
+      const result = await question(message, history.past, false, history.used);
+      turns.push({ ask: message, reply: result.reply, rails: result.rails });
+      return result.rails.flatMap(rail => rail.items);
+    };
+    expect(await next("Red dress size M under $55")).toMatchObject([{ id: "shop-red", priceCents: 3500, url: "https://fixture.invalid/red-M" }]);
+    const changed = await next("Actually, size XL");
+    if (status !== "priced") {
+      expect(changed).toEqual([]);
+      return;
+    }
+    expect(changed).toMatchObject([{ id: "shop-red", priceCents: 4900, url: "https://fixture.invalid/red-XL" }]);
+    expect(await next("more")).toEqual([]);
+  });
+
+  test.each(["more", "same in navy", "size XL"])("%s after correcting to XL needs a new priced XL offer, plan " + planned, async message => {
+    store(planned);
+    const color = message.includes("navy") ? "Navy" : "Red";
+    const products = ["shown", "unpriced", "new"].map(id => ({
+      id, title: color + " " + id + " dress",
+      options: [{ name: "Size", values: [{ label: "M" }, { label: "XL" }] }],
+      variants: [variant(id + "-M", "M", 3500), ...(id === "unpriced" ? [] : [variant(id + "-XL", "XL", 4900)])],
+    }));
+    vi.stubGlobal("fetch", async () => Response.json({ result: { structuredContent: { products } } }));
+    const past = [last("Red dress size M under $55", ["Red shown dress $35"]), last("Actually, size XL", ["Red shown dress $49"])];
+    const result = await question(message, past, false, ["shop-shown"]);
+    expect(result.rails.flatMap(r => r.items.map(i => i.url))).toEqual(["https://fixture.invalid/new-XL"]);
+  });
+
+  test("a color correction uses the seller's navy M offer despite a red title, plan " + planned, async () => {
+    store(planned);
+    const offer = (id: number, color: string, size: string, amount: number) => ({
+      ...variant(String(id), size, amount),
+      id: "gid://shopify/ProductVariant/" + id,
+      seller: { id: "gid://shopify/Seller/" + id, name: "Seller " + id },
+      options: [{ name: "Size", label: size }, { name: "Colour", label: color }],
+    });
+    const navy = offer(3, "Navy", "M", 5000);
+    const products = [{ id: "new", title: "Red jeans", variants: [
+      offer(1, "Red", "M", 1900), offer(2, "Navy", "L", 2400), navy,
+    ] }];
+    vi.stubGlobal("fetch", async () => Response.json({ result: { structuredContent: { products } } }));
+    const past = [last("Red jeans size M under $50", ["Red jeans $35"])];
+    const result = await question("Same in navy", past, false, ["shop-previous"]);
+    expect(result.rails.flatMap(r => r.items)).toMatchObject([{
+      id: "shop-new", name: "Red jeans", listedColor: "Navy", listedSize: "M", sizes: ["M"],
+      priceCents: 5000, sellerId: navy.seller.id, variantId: navy.id, store: navy.seller.name,
+      image: navy.media[0].url, images: [navy.media[0].url], url: navy.url,
+    }]);
+  });
+
+  test("correcting color and one price together, plan " + planned, async () => {
+    const calls = store(planned);
+    const result = await question("Same in navy under $40", [dresses]);
+    expect(calls).toEqual([{ query: "navy dress", max: 4000 }]);
+    expect(result.rails.flatMap(r => r.items.map(i => i.url))).toEqual(["https://fixture.invalid/0M"]);
+  });
+
+  test("a requested shirt stays a shirt, plan " + planned, async () => {
+    const calls = store(planned);
+    const result = await question("Actually, navy", [last("Red shirt size M", ["Red shirt $45"])]);
+    expect(calls[0].query).toBe("navy shirt");
+    expect(result.rails.flatMap(r => r.items.map(i => i.url))).toEqual(["https://fixture.invalid/4M"]);
+  });
+
+  test("keep the exact shoe type, plan " + planned, async () => {
+    const calls = store(planned);
+    const result = await question("in navy", [last("Black boots size M", ["Black leather boots $99"])]);
+    expect(calls[0].query).toBe("navy boots");
+    expect(result.rails.flatMap(r => r.items.map(i => i.url))).toEqual(["https://fixture.invalid/1M"]);
+  });
+
+  test.each([
+    ["Actually, make it navy", [], "navy dress", "0M"],
+    ["In navy instead, please", [], "navy dress", "0M"],
+    ["What about blue in size XL?", [], "blue dress", "3XL"],
+    ["In XL", ["actually make it navy"], "navy dress", "0XL"],
+    ["More please", ["in navy", "size XL instead"], "navy dress", "0XL"],
+    ["Actually, size XL", [], "red dress", "2XL"],
+    ["No, I meant blue", [], "blue dress", "3M"],
+    ["Could you show me those in navy?", [], "navy dress", "0M"],
+    ["Change it to navy, please", [], "navy dress", "0M"],
+  ] as const)("follow-up %s, plan " + planned, async (message, history, expected, id) => {
+    const calls = store(planned);
+    const result = await question(message, [dresses, ...history.map(q => last(q))]);
+    expect(calls).toEqual([{ query: expected, max: 5500 }]);
+    expect(result.rails.flatMap(r => r.items.map(i => i.url))).toEqual(["https://fixture.invalid/" + id]);
+    expect(result.again).toBeUndefined();
+  });
+}
+
+test("stale low planner amounts cannot overrule the stated limit or size", async () => {
+  const calls = store(true);
+  ask.mockImplementationOnce((_, call) => call.parse({
+    searches: [{ query: "red dress", label: "Red dresses" }], max_price_usd: 10, total_usd: 20,
+  }));
+  const result = await question("in navy", [dresses]);
+  expect(calls).toEqual([{ query: "navy dress", max: 5500 }]);
+  expect(result.rails[0].items[0].url).toBe("https://fixture.invalid/0M");
+});
+
+test.each(["a coat instead", "new outfit", "any size", "size 8 or 9", "forget it", "no price limit", "not navy"])(
+  "%s is not a simple color or size correction", async message => {
+    const calls = store(true);
+    ask.mockResolvedValue({ searches: [], closet: [], reply: "Let’s start fresh." });
+    expect((await question(message, [dresses])).reply).toBe("Let’s start fresh.");
+    expect(calls).toEqual([]);
+  });

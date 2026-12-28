@@ -195,12 +195,12 @@ function shoppingClauses(text: string) {
 /** An explicit shopping list takes priority over a complete look suggested from a photo.
  * Keep qualifiers (including band names) on their own piece. Leave open-ended
  * styling, negations and lists containing other garments to the normal planner. */
-export function requestedSeparates(message: string) {
+export function requestedSeparates(message: string, includeSingleAccessory = false) {
   const original = message.trim().replace(/[!?.]+$/, "");
   const requestText = shoppingClauses(original);
   const hasContext = requestText !== original;
   const limitedBoots = /^boots?\s+(?:under|up to|at most|below)\b/i.test(message);
-  if (!limitedBoots && !hasContext && !categories.some(c => c.pattern.test(message))) return [];
+  if (!limitedBoots && !hasContext && !categories.some(c => c.pattern.test(message)) && !(includeSingleAccessory && extras.some(c => c.pattern.test(message)))) return [];
   // Move a trailing artist to the same slot as an artist before the noun.
   const direct = requestText.replace(/\s*,?\s+please$/i, "")
     .replace(/\b((?:t[ -]?)?shirts?|tees?)\s+by\s+([^,!?]+?)(?=\s+(?:and|under|up to|size)\b|[,!?]|$)/i, "$2 $1")
@@ -513,11 +513,11 @@ function choose(found: Item[], s: Search, count: number): Item[] {
 
 /** One rail per garment, searched side by side. */
 type SearchPiece = { label: string; query: string; audience?: Audience; accepts?: (title: string, listedColor?: string) => boolean; colors?: string[];
-  requestedSize?: string; offerColors?: OfferColors; prices?: ReturnType<typeof priceBounds> };
+  requestedSize?: string; requirePricedSize?: boolean; offerColors?: OfferColors; prices?: ReturnType<typeof priceBounds> };
 
 async function searchLook(pieces: SearchPiece[], s: Search): Promise<Rail[]> {
-  const results = await Promise.allSettled(pieces.map(({ query, audience = s.audience, requestedSize, offerColors, prices }) =>
-    searchShops({ query, audience, requestedSize, offerColors, ...s.prices, ...prices,
+  const results = await Promise.allSettled(pieces.map(({ query, audience = s.audience, requestedSize, requirePricedSize, offerColors, prices }) =>
+    searchShops({ query, audience, requestedSize, requirePricedSize, offerColors, ...s.prices, ...prices,
       ...(prices?.maxPriceCents && s.prices.maxPriceCents
         ? { maxPriceCents: Math.min(prices.maxPriceCents, s.prices.maxPriceCents) } : {}) })));
   if (results.every((r) => r.status === "rejected")) throw new ShopError("no search answered");
