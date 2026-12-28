@@ -18,20 +18,42 @@ function sellerFor(item: Item) {
   } catch { /* Keep the piece visible even if its store link is missing. */ }
 }
 
+/** Worker positions refer to the submitted subset. Map them back to the open list.
+ * Keep product names local, including when two pieces share a store URL or ID. */
+function selectionProblem(message: string, slots: number[], chosen: Item[], rows: number[]) {
+  if (slots.some(slot => slot > chosen.length)) return "I couldn't identify the unavailable piece. Review your selection again.";
+  const labels = slots.map(slot => {
+    const item = chosen[slot - 1];
+    const size = item.sizes.length === 1 ? " · Listed size " + item.sizes[0]
+      : item.sizes.length ? " · Listed sizes " + item.sizes.join(", ") : "";
+    return "Piece " + rows[slot - 1] + " · " + item.name + size + (item.store ? " · " + item.store : "");
+  });
+  const reason = message.replace(/^Pieces? [0-9, ]+ unavailable[.]\s*/i, "");
+  const next = slots.length === chosen.length
+    ? "A store photo didn't load. Close the preview to return to your pieces and choose a replacement."
+    : reason;
+  return "Unavailable: " + labels.join("; ") + ". " + next;
+}
+
 export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void }) {
   // Previously saved photos may predate the person picker. Review again before sending.
   const [last, setLast] = useState(me);
   // Positions are fixed for this open look. Different variants can share a product ID.
   const [excluded, setExcluded] = useState<number[]>([]);
-  const selected = items.filter((_, index) => !excluded.includes(index));
+  const rows = items.flatMap((_, index) => excluded.includes(index) ? [] : [index + 1]);
+  const selected = rows.map(row => items[row - 1]);
   // A send belongs to one confirmed photo and piece list. Editing the list cannot trigger it.
-  const [request, setRequest] = useState<{ photo: string; items: Item[]; allowBasics: boolean }>();
+  const [request, setRequest] = useState<{ photo: string; items: Item[]; rows: number[]; allowBasics: boolean }>();
   const photo = request?.photo;
   const [picture, setPicture] = useState<string>();
   const [made, setMade] = useState<File>();
   const [includedItems, setIncludedItems] = useState<Item[]>([]);
   const [note, setNote] = useState("");
   const [problem, setProblem] = useState("");
+  const refusal = useRef<HTMLParagraphElement>(null);
+  useEffect(() => {
+    if (problem) refusal.current?.focus();
+  }, [problem]);
   const [retry, setRetry] = useState<"offline" | "review">();
   const [solo, setSolo] = useState<{ original: File; preview: string }>();
   const [reading, setReading] = useState(false);
@@ -103,6 +125,11 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
         if (gone) return;
         // A lost response does not prove the server never received the photo.
         if (e instanceof Offline) setRetry("offline");
+        if (e instanceof PhotoReviewRequired && e.unavailable) {
+          setProblem(selectionProblem(e.message, e.unavailable, request.items, request.rows));
+          if (e.unavailable.length < request.items.length) setRetry("review");
+          return;
+        }
         if (e instanceof PhotoReviewRequired) setRetry("review");
         setProblem(e instanceof Offline ? "The connection broke. I won't send your photo again unless you ask." : e.message);
       },
@@ -113,7 +140,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
   const usePhoto = (preview: string, basics = false) => {
     rememberMe(preview);
     setSolo(undefined);
-    setRequest({ photo: preview, items: selected, allowBasics: basics });
+    setRequest({ photo: preview, items: selected, rows, allowBasics: basics });
   };
 
   // A replacement may fail to decode or be cancelled. Retire the old request
@@ -236,7 +263,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
   return (
     <div className="tryon">
       <h2 id="sheet-name">{multiple ? "This look on you" : "Try it on"}</h2>
-      {problem && <p role="alert">{problem}</p>}
+      {problem && <p ref={refusal} tabIndex={-1} role="alert">{problem}</p>}
       {photo && !problem && (picture
         ? <img className="worn" src={picture} alt={`You wearing ${pieces.map((i) => i.name).join(", ")}`} />
         : <div className="dressing">
@@ -258,14 +285,14 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
               : multiple && item.sizes.length ? "Listed sizes " + item.sizes.join(", ") : "";
             return <li key={index} className={choosing ? "piece-choice" : undefined}>
               <img src={photoAt(item.image, 180)} alt="" />
-              <div><strong>{item.name}</strong>
+              <div>{choosing && <span>Piece {index + 1}</span>}<strong>{item.name}</strong>
                 <span>{[item.priceCents !== undefined ? money(item.priceCents) : "", sizes,
                   seller ? "" : item.store].filter(Boolean).join(" · ")}</span>
                 {seller && <a tabIndex={0} className="seller-link" href={item.url} target="_blank" rel="noopener noreferrer"
                   aria-label={`View at ${seller}, ${item.name}`}>View at {seller} ↗</a>}
               </div>
               {choosing && <label>
-                <input type="checkbox" aria-label={`Try on ${item.name}`} checked={included}
+                <input type="checkbox" aria-label={[`Try on ${item.name}`, sizes, item.store, `Piece ${index + 1}`].filter(Boolean).join(", ")} checked={included}
                   disabled={reading || writing || !!solo || (included && selected.length === 1)}
                   onChange={e => changePiece(index, e.target.checked)} />
               </label>}

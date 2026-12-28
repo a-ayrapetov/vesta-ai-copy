@@ -8,7 +8,9 @@ export class Offline extends Error {
   constructor() { super("No connection. Check your internet and try again."); }
 }
 /** The preview failed its final quality check. A new send needs a fresh review. */
-export class PhotoReviewRequired extends Error {}
+export class PhotoReviewRequired extends Error {
+  constructor(message: string, readonly unavailable?: number[]) { super(message); }
+}
 const PATIENCE_MS = 75_000;
 
 async function send(method: string, path: string, body?: unknown, accept?: string, stop?: AbortSignal, patience?: number): Promise<Response> {
@@ -25,12 +27,19 @@ async function dispatch(method: string, path: string, body?: unknown, accept = "
     throw new Offline();
   }
   if (res.ok) return res;
-  const details = await res.json().catch(() => null) as { message?: unknown } | null;
+  const details = await res.json().catch(() => null) as { message?: unknown; unavailable?: unknown } | null;
   const message = typeof details?.message === "string" ? details.message.trim() : "";
   const review = res.headers.get("X-Vesta-Review");
   if (message && method === "POST" && path === "tryon" &&
       ((res.status === 503 && review === "photo") || (res.status === 422 && review === "selection"))) {
     if (!await isCurrentPage()) throw new StorageError("Your data was deleted.");
+    // The previous Worker supplied only its numbered English refusal.
+    const legacy = /^Pieces? ([1-4](?:, [1-4])*) unavailable[.]/i.exec(message);
+    const slots = details?.unavailable ?? legacy?.[1].split(", ").map(Number);
+    if (review === "selection" && Array.isArray(slots) && slots.length && slots.length <= 4 &&
+        slots.every((n, i) => Number.isInteger(n) && n >= 1 && n <= 4 && (i === 0 || n > slots[i - 1]))) {
+      throw new PhotoReviewRequired(message, slots);
+    }
     throw new PhotoReviewRequired(message);
   }
   throw new Error(message || "Something broke. Try again.");

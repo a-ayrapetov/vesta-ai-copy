@@ -52,6 +52,11 @@ test.each([{ slots: [0] }, { slots: [1] }, { slots: [0, 2] }, { slots: [0, 1, 2]
   expect(answer.status).toBe(422);
   expect(answer.headers.get("x-vesta-review")).toBe("selection");
   expect(answer.data.message).toContain(slots.map(i => i + 1).join(", ") + " unavailable.");
+  expect(answer.data.unavailable).toEqual(slots.map(slot => slot + 1));
+  if (slots.length === 3) {
+    expect(answer.data.message).toMatch(/return/i);
+    expect(answer.data.message).not.toMatch(/uncheck|remove|deselect|try again/i);
+  }
   expect(answer.data.message).toMatch(/store photo/i);
   expect(answer.data.message).not.toMatch(/can use|verify.*hosiery|your legs|unsafe/i);
   expect(aiCalls).toHaveLength(0);
@@ -261,6 +266,7 @@ test("a denied first product and cropped shoes require fresh confirmation for th
   const { answer, checks, drawn } = await preview(["Mesh top", "White blouse", "Black boots"], [{}], { input: { bare2: 0.98 }, framing: { hips: false, feet: false } });
   expect(answer.status).toBe(422);
   expect(answer.data.message).toMatch(/Pieces 1, 3 unavailable.*verify.*knees up/i);
+  expect(answer.data.unavailable).toEqual([1, 3]);
   expect(drawn).toBe(0);
   expect(checks).toHaveLength(0);
 

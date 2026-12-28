@@ -34,7 +34,14 @@ def check(browser, case):
                 html = html.replace("<html ", f'<html data-vesta-visitor="{scope}" ', 1)
             return route.fulfill(body=html, content_type="text/html", headers={"Content-Security-Policy": POLICY})
         if path == "/api/chat":
-            answer = dict(step="done", ask="boots", reply="Sample outfit", rails=RAILS)
+            rails = RAILS
+            if case in ("third", "none", "last", "mixed", "variants", "all"):
+                extra = dict(RAILS[0]["items"][0], name="Midnight hosiery", id="shop-77", sizes=["One size"])
+                rails = RAILS + [dict(label="Hosiery", items=[extra])]
+                if case == "variants":
+                    rails[1] = dict(rails[1], items=[dict(RAILS[1]["items"][0], name="Midnight", sizes=["M"])])
+                    rails[2]["items"][0]["name"] = "Midnight"
+            answer = dict(step="done", ask="boots", reply="Sample outfit", rails=rails)
             return route.fulfill(content_type="application/x-ndjson", body=json.dumps(answer) + "\n")
         if path == "/api/tryon":
             if req.headers.get("x-vesta-visitor") != scope:
@@ -45,6 +52,13 @@ def check(browser, case):
             if reply == "null":
                 return route.fulfill(status=422, headers={"X-Vesta-Review": "selection"},
                                      content_type="application/json", body="null")
+            if reply in ("third", "none", "last", "mixed", "variants", "all"):
+                failed = {"third": [2], "none": [1, 2], "last": [1], "mixed": [1], "variants": [2], "all": [1, 2, 3]}[reply]
+                prefix = "Piece " if len(failed) == 1 else "Pieces "
+                positions = ", ".join(map(str, failed))
+                return route.fulfill(status=422, headers={"X-Vesta-Review": "selection"},
+                                     json={"unavailable": failed, "message": prefix + positions +
+                                           " unavailable. A store photo didn't load. Choose a different piece or uncheck it and review your selection again."})
             if reply == "subset":
                 return route.fulfill(status=422, headers={"X-Vesta-Review": "selection"},
                                      json={"message": "Piece 2 unavailable. Review your selection."})
@@ -104,10 +118,96 @@ def check(browser, case):
             solo.set_input_files(one)
             confirm.tap()
 
-        if case == "subset":
+        if case in ("third", "none", "last", "mixed", "variants", "all"):
+            choices = page.locator(".tryon .fitting-items input")
+            expect(choices).to_have_count(3)
+            if case != "all":
+                choices.nth(0).uncheck()
+            if case == "last":
+                choices.nth(1).uncheck()
+            reply = case
+            send()
+            expect(alert).to_contain_text("Unavailable")
+            submitted = [g["name"] for g in attempts[0]["garments"]]
+            if case == "all":
+                assert len(submitted) == 3
+                text = alert.inner_text()
+                assert "uncheck" not in text.lower() and "return" in text.lower()
+                assert all(name in text for name in submitted)
+                page.keyboard.press("Escape")
+                expect(page.locator(".tryon")).to_have_count(0)
+                page.evaluate("window.dispatchEvent(new Event('online'))")
+                assert len(attempts) == 1
+                print(engine, "PASS all blocked and closed", len(attempts), flush=True)
+                return
+            if case == "variants":
+                assert submitted[0] == submitted[1]
+                expect(alert).to_contain_text("Piece 3")
+                expect(alert).to_contain_text("One size")
+                assert "Piece 2" not in alert.inner_text()
+                assert "One size" in choices.nth(2).get_attribute("aria-label")
+                assert choices.nth(2).get_attribute("aria-label") != choices.nth(1).get_attribute("aria-label")
+            else:
+                assert submitted == (["Midnight hosiery"] if case == "last" else [RAILS[1]["items"][0]["name"], "Midnight hosiery"])
+            expect(alert).to_be_focused()
+            text = alert.inner_text()
+            assert RAILS[0]["items"][0]["name"] not in text
+            assert len(attempts) == 1
+            if case in ("last", "none"):
+                assert "uncheck" not in text.lower() and "return" in text.lower()
+                assert all(name in text for name in submitted)
+                expect(choices.nth(2)).to_be_checked()
+                if case == "last":
+                    expect(choices.nth(2)).to_be_disabled()
+                expect(button("Review this photo again")).to_have_count(0)
+                choices.nth(0).check()
+                choices.nth(2).uncheck()
+            else:
+                index = 2 if case in ("third", "variants") else 1
+                assert submitted[index - 1] in text and (case == "variants" or submitted[2 - index] not in text)
+                assert "Piece " + str(index + 1) in text and "Piece " + str(index) + " " not in text
+                choices.nth(index).uncheck()
+            after = [name for name, included in zip(page.locator(".tryon .fitting-items strong").all_text_contents(),
+                                                    choices.evaluate_all("els=>els.map(e=>e.checked)")) if included]
+            button("Review last photo").tap()
+            expect(confirm).to_be_visible()
+            cancel.tap()
+            expect(review).to_have_count(0)
+            assert choices.nth(0).is_checked() == (case in ("last", "none"))
+            assert len(attempts) == 1
+            button("Review last photo").tap()
+            expect(confirm).to_be_visible()
+            assert len(attempts) == 1
+            reply = "success"
+            confirm.tap()
+            expect(page.locator(".tryon .worn")).to_be_visible()
+            assert len(attempts) == 2 and [i["name"] for i in attempts[1]["garments"]] == after
+        elif case in ("permission", "solo_switch"):
+            if case == "solo_switch":
+                solo.set_input_files(one)
+                confirm.wait_for()
+            else:
+                group.set_input_files(fixture(page, 2))
+                button("Person 1").tap()
+            coverage = review.locator(".coverage input")
+            coverage.check()
+            if case == "solo_switch":
+                button("Pick a person instead").tap()
+                button("Person 1").tap()
+            else:
+                button("Choose someone else").tap()
+                button("Person 2").tap()
+            expect(coverage).not_to_be_checked(timeout=2000)
+            assert not attempts
+            button("Try it on me").tap()
+            expect(alert).to_have_text("Preview unavailable")
+            assert len(attempts) == 1 and attempts[0]["allowBasics"] is False
+            if case == "permission":
+                check_pixels(attempts[0]["photo"], "red")
+        elif case == "subset":
             reply = "subset"
             send()
-            expect(alert).to_contain_text("Piece 2 unavailable")
+            expect(alert).to_contain_text(RAILS[1]["items"][0]["name"])
             choices = page.locator(".tryon .fitting-items input")
             expect(choices).to_have_count(2)
             choices.nth(1).uncheck()
@@ -353,7 +453,7 @@ if __name__ == "__main__":
         for engine in (pw.chromium, pw.webkit):
             browser = engine.launch(headless=True)
             try:
-                for case in ("subset", "partial", "solo", "isolated", "different", "gates", "replacement", "deleted", "forgotten",
+                for case in ("third", "none", "last", "mixed", "variants", "all", "permission", "solo_switch", "subset", "partial", "solo", "isolated", "different", "gates", "replacement", "deleted", "forgotten",
                              "offline_deleted", "offline_switch", "offline_race", "offline_current"):
                     check(browser, case)
             finally:

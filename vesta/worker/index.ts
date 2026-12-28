@@ -535,7 +535,10 @@ export default {
       result.headers.set("cache-control", "private, no-store");
       return result;
     } catch (error) {
-      if (error instanceof HttpError) return finish(Response.json({ message: error.message }, {
+      if (error instanceof HttpError) return finish(Response.json({
+        message: error.message,
+        ...(error instanceof PreviewMismatch && error.unavailable ? { unavailable: error.unavailable } : {}),
+      }, {
         status: error.status,
         headers: error instanceof PreviewMismatch ? { "X-Vesta-Review": error.status === 422 ? "selection" : "photo", "Cache-Control": "private, no-store" } : undefined,
       }));

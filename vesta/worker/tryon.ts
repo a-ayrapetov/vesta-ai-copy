@@ -35,7 +35,9 @@ export interface Garment { name: string; image: string }
 
 /** The shopper may reopen the local review. No upload is authorized by this error. */
 export class PreviewMismatch extends HttpError {
-  constructor(message: string, status: 422 | 503 = 503) { super(status, message); }
+  constructor(message: string, status: 422 | 503 = 503, readonly unavailable?: number[]) {
+    super(status, message);
+  }
 }
 
 const percent = z.number().min(0).max(100);
@@ -369,8 +371,11 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   const unavailable = loaded.flatMap((product, i) => product ? [] : [i + 1]);
   if (unavailable.length) {
     const label = unavailable.length === 1 ? "Piece " : "Pieces ";
+    const recovery = unavailable.length === garments.length
+      ? "Close the preview to return to your pieces and choose a replacement."
+      : "Uncheck the unavailable pieces or choose replacements, then review your selection again.";
     throw new PreviewMismatch(label + unavailable.join(", ") +
-      " unavailable. A store photo didn't load. Choose a different piece or uncheck it and review your selection again.", 422);
+      " unavailable. A store photo didn't load. " + recovery, 422, unavailable);
   }
   const listings = loaded.filter(c => c !== null).map(c => ({ ...c, kind: placement(c.name) }));
 
@@ -435,7 +440,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       : "Your photo ends above your waist. Use one from the knees up.");
     const label = blocked.length === 1 ? "Piece " : "Pieces ";
     throw new PreviewMismatch(label + blocked.join(", ") + " unavailable. I can use " + visible.length + " of " +
-      garments.length + " pieces. " + reasons.join(" ") + " Uncheck unavailable pieces and review your photo again, or choose another photo.", 422);
+      garments.length + " pieces. " + reasons.join(" ") + " Uncheck unavailable pieces and review your photo again, or choose another photo.", 422, blocked);
   }
   const notes: string[] = [];
   const head = body.head;

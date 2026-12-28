@@ -118,6 +118,8 @@ export function PersonPicker({ mode, file, onPick, close, onSolo }: Props & {
 
   async function pick(index: number, tap?: { x: number; y: number }) {
     if (reading || !group) return;
+    // Coverage consent is for one preview, including a crop chosen by tapping.
+    setAllowBasics(false);
     const step = ++number.current;
     setProblem("");
     setReading(true);
@@ -173,7 +175,7 @@ export function PersonPicker({ mode, file, onPick, close, onSolo }: Props & {
           <button type="button" aria-describedby="photo-notice" className="button main" disabled={!visible} onClick={() => accept("me")}>
             {mode === "fit" ? "Measure me" : "Try it on me"}
           </button>}
-        <button type="button" className="link" onClick={() => { setPicture(""); setPreview(undefined); }}>Choose someone else</button>
+        <button type="button" className="link" onClick={() => { setAllowBasics(false); setPicture(""); setPreview(undefined); }}>Choose someone else</button>
       </> : <>
         {group && <>
           <p>{solo ? "Check the whole photo. If anyone else is in it, pick one person first." :
@@ -200,7 +202,7 @@ export function PersonPicker({ mode, file, onPick, close, onSolo }: Props & {
               </button>
               {mode === "ask" && <button type="button" className="button" aria-describedby="photo-notice" onClick={() => onSolo()}>Send clothing only</button>}
             </>}
-            <button type="button" className="button" onClick={() => setPicking(true)}>Pick a person instead</button>
+            <button type="button" className="button" onClick={() => { setAllowBasics(false); setPicking(true); }}>Pick a person instead</button>
             <button type="button" className="link" onClick={close}>Cancel photo</button>
           </>}
         </>}
