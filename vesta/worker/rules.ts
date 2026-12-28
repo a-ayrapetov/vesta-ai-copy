@@ -81,6 +81,7 @@ const categories = [
 function matchesPiece(pattern: RegExp, query: string, title: string) {
   if (pattern === jacket) return jacket.test(title) || /\bbombers?\b/i.test(title);
   if (pattern === coat) return coat.test(title);
+  if (pattern === jeans) return jeans.test(title);
   if (pattern === shirt && /\bdress shirts?\b/i.test(query)) return /\bdress[ -]shirts?\b/i.test(title);
   if (pattern === dress) return dress.test(title) && !/\bdress (?:shirts?|shoes?|pants|socks?)\b/i.test(title);
   if (pattern !== swim) return true;
@@ -95,6 +96,12 @@ function matchesPiece(pattern: RegExp, query: string, title: string) {
  * styling, negations and lists containing other garments to the normal planner. */
 export function requestedSeparates(message: string) {
   if (!categories.some(c => c.pattern.test(message))) return [];
+  // With one named item, a trailing ban on accessories narrows the look.
+  // Leave color exclusions and unrelated negations for the checks below.
+  const sole = /^\s*(?:please\s+)?(?:i\s+)?(?:(?:only|just)\s+(?:(?:want|need)\s+)?|(?:want|need)\s+(?:only|just)\s+)(?:an?\s+)?/i;
+  const only = sole.test(message);
+  if (only) message = message.replace(sole, "")
+    .replace(/,?\s+(?:no|without)\s+(?:shoes?|bags?|accessories)(?:\s+(?:or|and)\s+(?:shoes?|bags?|accessories))*[.!?]?$/i, "");
   // Isolate the explicit color exception before splitting on the comma.
   // Keep every other negation with the planner.
   const excluded: string[] = [];
@@ -148,8 +155,8 @@ export function requestedSeparates(message: string) {
       return soft || !colors.length || colors.some(c => listed.includes(c));
     };
     const strict = excluded.length > 0 || (!soft && colors.length > 0) || /\bunisex\b/i.test(part);
-    pieces.push({ label: category, query, audience, requestedSize: singleSize(part), prices: itemPrices(part), strict, colors,
-      accepts, sameKind: (title: string): boolean => matchesPiece(pattern, query, title) && pattern.test(title),
+    pieces.push({ label: category, query, audience, requestedSize: singleSize(part), prices: itemPrices(part), only, strict, colors,
+      accepts, sameKind: (title: string): boolean => pattern.test(title) || (pattern === jacket && /\bbombers?\b/i.test(title)),
       matches: (q: string, label: string = ""): boolean =>
       pattern.test(q) && detectAnchorCategory(q.replace(pattern, "")) === "unknown" && words.every(word => fold(q + " " + label).includes(word)) &&
       (department(q) === "any" || department(q) === audience) && (pattern !== swim || q.toLowerCase() === query) });

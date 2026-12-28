@@ -270,3 +270,34 @@ test("a mistaken second label cannot turn a required color into a preference", a
   });
   expect(result.items).toEqual([]);
 });
+
+
+for (const request of ["outfit", undefined]) {
+  const plan = { asks_for: request, searches: [
+    { label: "Dress", query: "red dress" }, { label: "Shoes", query: "white shoes" }, { label: "Bag", query: "black bag" },
+  ] };
+  test.each(["only a red dress, no shoes or bag", "just a red dress", "I only want a red dress"])(
+    "a single request excludes extra rails: %s, planner " + request, async message => {
+    const result = await discover(message, "masculine", true, false, {
+      plan, stock: ["red dress", "white shoes", "black bag"],
+    });
+    expect(result.calls.map(c => c.query)).toEqual(["red dress"]);
+    expect(result.items.map(i => i.name)).toEqual(["red dress"]);
+  });
+  test("a matching query returning jackets cannot fill a red dress row, planner " + request, async () => {
+    const result = await discover("red dress", "masculine", true, false, { plan, title: "Black jacket" });
+    expect(result.items).toEqual([]);
+  });
+  test("a complete look around the dress can include accessories, planner " + request, async () => {
+    const result = await discover("build an outfit around a red dress", "masculine", true, false, {
+      plan, stock: ["red dress", "white shoes", "black bag"],
+    });
+    expect(result.items.map(i => i.name).sort()).toEqual(["black bag", "red dress", "white shoes"]);
+  });
+}
+
+
+test("a yellow bomber cannot fill a black jacket row beside jeans", async () => {
+  const result = await discover("black jacket and jeans", "masculine", true, false, { title: "Yellow bomber" });
+  expect(result.items).toEqual([]);
+});

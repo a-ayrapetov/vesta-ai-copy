@@ -268,7 +268,7 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
     }
     const firstLabel = plan?.searches[0]?.label.toLowerCase();
     const strict = pieces.length === 1 && pieces[0].strict ? pieces[0] : undefined;
-    const named = keep || r.photoIntent || pieces.length > 1 || pieces.some(piece => piece.audience !== "any" ||
+    const named = keep || r.photoIntent || pieces.length > 1 || pieces.some(piece => piece.only || piece.audience !== "any" ||
       // Multiple phrasings of one row share the shopper's constraints. A
       // conflicting alternate cannot turn a required color into a preference.
       (piece.strict && (plan?.asks_for === "one garment" ||
@@ -455,7 +455,8 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking, named:
     searches.forEach((s, i) => {
       // Extra outfit rows may have different labels. Constrain the requested
       // garment even when the planner supplied other categories alongside it.
-      const piece = named.find(p => p.label === s.label);
+      const piece = named.find(p => p.label === s.label) ??
+        (strict?.sameKind(s.query.query ?? "") ? strict : undefined);
       const items = results[i].filter((item) => fits(item) && (!piece || piece.accepts(item.name)) &&
         (!strict || piece || !strict.sameKind(item.name) || strict.accepts(item.name)) &&
         !seen.has(item.id) && seen.add(item.id));
