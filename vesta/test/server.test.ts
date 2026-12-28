@@ -2751,14 +2751,15 @@ test("when the model in a store photo takes over, her head is painted out for th
   expect(await bytes(second, 2)).not.toBe(await bytes(first, 2));
 });
 
-test("a harmless picture their filter flags is made again, three tries at most", async () => {
-  let n = 0;
-  const flaky = (stop: number) => (call: AiCall) => { if (isTryOn(call) && n++ < stop) throw new Error("3030: Your output has been flagged."); return dresser()(call); };
-  expect((await (await (await server({ ai: flaky(2) })).browser()).send("POST", "/api/tryon", wear())).status).toBe(200);
-  n = 0;
-  const never = await server({ ai: flaky(9) });
-  expect((await (await never.browser()).send("POST", "/api/tryon", wear())).status).toBe(503);
-  expect(never.aiCalls.filter(isTryOn)).toHaveLength(3);
+test.each(["3030", "3030: Your output has been flagged."])("a provider refusal stops drawing immediately: %s", async reason => {
+  const { browser, aiCalls } = await server({ ai(call) {
+    if (isTryOn(call)) throw new Error(reason);
+    return dresser()(call);
+  } });
+  const result = await (await browser()).send("POST", "/api/tryon", wear());
+  expect(result.status).toBe(503);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(1);
+  expect(result.data.message).not.toContain(reason);
 });
 
 test("after a picture that is too slim, the next one is told so", async () => {

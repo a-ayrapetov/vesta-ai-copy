@@ -46,6 +46,57 @@ async function preview(names: string[], results: Scores[], options: { input?: Sc
 }
 
 const separates = ["Motörhead England Tee", "Black Celestial Fishnet Tights"];
+test("partial fitting identifies original positions even with a missing first reference", async () => {
+  const { answer } = await preview(["Cap", ...separates], [{}], { missingImage: 0, input: { bare3: 0.99 } });
+  expect(answer.status).toBe(200);
+  expect(answer.headers.get("x-vesta-included")).toBe("1");
+});
+
+test.each([{}, { bare3: 0.99 }])("a tee retains its coat and print checks without wearable tights %j", async input => {
+  const { checks, aiCalls } = await preview(input.bare3 ? separates : separates.slice(0, 1), [{}], { input });
+  const { body, contentType } = aiCalls.find(isTryOn)!.input.multipart;
+  const form = await new Response(body, { headers: { "content-type": contentType } }).formData();
+  expect(form.get("prompt")).toMatch(/keep.*original.*coat/i);
+  expect(form.get("prompt")).not.toMatch(/open only the front/i);
+  expect(checks[0].questions.match3.instructions).toMatch(/hidden/i);
+  expect(checks[0].questions.rest.instructions).toMatch(/original coat/i);
+});
+
+test.each([{ print3: 0.84 }, { print3: undefined }, { legs4: 0.84 }, { legs4: undefined }, { pose: 0.89 }])(
+  "generic product confidence cannot override missing visual evidence %j", async fault => {
+    const { answer } = await preview(separates, [fault]);
+    expect(answer.status).toBe(503);
+  });
+
+test.each([0.89, undefined])("a closed or uncertain coat blocks an unverifiable shirt before rendering: %s", async visibleFront => {
+  const { answer, drawn } = await preview(separates, [{}], { input: { visibleFront } });
+  expect(answer.status).toBe(422);
+  expect(drawn).toBe(0);
+});
+
+test("covered legs keep hosiery out of the edit", async () => {
+  const { answer, drawn } = await preview(["Black tights"], [{}], { input: { visibleLegs: 0.1 } });
+  expect(answer.status).toBe(422);
+  expect(drawn).toBe(0);
+});
+
+test("fitting diagnostics exclude body and review scores", async () => {
+  const log = vi.spyOn(console, "log").mockImplementation(() => {});
+  try {
+    await preview(separates, [{}]);
+    expect(JSON.stringify(log.mock.calls)).not.toMatch(/slim|hair|hands|bare|covered|same|match/);
+  } finally {
+    log.mockRestore();
+  }
+});
+
+test("reversing the references keeps the evidence attached to the correct item", async () => {
+  const { checks, answer } = await preview([...separates].reverse(), [{ print4: 0.01 }]);
+  expect(answer.status).toBe(503);
+  expect(checks[0].questions.legs3.instructions).toContain("image 3");
+  expect(checks[0].questions.print4.instructions).toContain("image 4");
+});
+
 test("hosiery is a layer and never passes as opaque bottoms for coverage", async () => {
   const { answer, checks, aiCalls } = await preview(separates, [{}], { input: { undressed: 0.96, shoes3: 0.97 } });
   expect(answer.status).toBe(200);

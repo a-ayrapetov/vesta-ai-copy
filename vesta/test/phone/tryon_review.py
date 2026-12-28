@@ -42,6 +42,9 @@ def check(browser, case):
             attempts.append(req.post_data_json)
             if reply == "offline":
                 return route.abort()
+            if reply == "partial":
+                return route.fulfill(path=DIST / "shop/campaign.webp",
+                                     headers={"X-Vesta-Included": "1", "X-Vesta-Note": "This preview shows 1 of 2 pieces."})
             if reply == "success":
                 return route.fulfill(path=DIST / "shop/campaign.webp")
             status = {"invalid": 422, "limit": 429}.get(reply, 503)
@@ -95,7 +98,16 @@ def check(browser, case):
             solo.set_input_files(one)
             confirm.tap()
 
-        if case in ("solo", "isolated"):
+        if case == "partial":
+            reply = "partial"
+            send()
+            image = page.locator(".tryon .worn")
+            expect(image).to_have_attribute("alt", "You wearing " + RAILS[1]["items"][0]["name"])
+            expect(page.locator(".tryon .fitting-items strong")).to_have_text([RAILS[1]["items"][0]["name"]])
+            expect(page.locator(".tryon")).to_contain_text("1 of 2 pieces")
+            assert len(attempts) == 1 and len(attempts[0]["garments"]) == 2
+            shot("included")
+        elif case in ("solo", "isolated"):
             if case == "solo":
                 send()
             else:
@@ -318,7 +330,7 @@ if __name__ == "__main__":
         for engine in (pw.chromium, pw.webkit):
             browser = engine.launch(headless=True)
             try:
-                for case in ("solo", "isolated", "different", "gates", "replacement", "deleted", "forgotten",
+                for case in ("partial", "solo", "isolated", "different", "gates", "replacement", "deleted", "forgotten",
                              "offline_deleted", "offline_switch", "offline_race", "offline_current"):
                     check(browser, case)
             finally:

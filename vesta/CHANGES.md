@@ -3,6 +3,14 @@
 Anisa's original is untouched: `AnisaAl/vesta-ai-copy`, and the `main` branch here. Everything below is on
 branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git log -- vesta`.
 
+## 2026-12-27 | Fitting evidence and partial results
+
+| Shopper problem | Change | Evidence |
+|---|---|---|
+| A shirt lost its coat and print checks when legwear dropped out. Generic item scores could mask a hidden design or covered legs. | Check the original frame, shirt front, hosiery pattern and pose independently. Keep the original coat unless replaced. Reject missing evidence. | Simulated missing and low scores, covered legs, omitted reference and shirt-only retry in tryon-quality. No live render verified. |
+| A partial preview could name an omitted item as worn. | Return included positions relative to the confirmed request. Use only those items in the image description and shopping list. Require review when a partial result is ambiguous. | Missing first reference plus rejected third item, headless partial replay. |
+| Fitting logs included private scores and a provider refusal could start a second draw. | Log only attempt number and elapsed time. End the draw on refusal. | Log capture and single-dispatch tests with synthetic responses. |
+
 ## 2026-12-27 | Choosing pieces for a photo
 
 | Shopper problem | Change | Evidence |

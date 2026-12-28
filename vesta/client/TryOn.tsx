@@ -29,6 +29,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
   const photo = request?.photo;
   const [picture, setPicture] = useState<string>();
   const [made, setMade] = useState<File>();
+  const [includedItems, setIncludedItems] = useState<Item[]>([]);
   const [note, setNote] = useState("");
   const [problem, setProblem] = useState("");
   const [retry, setRetry] = useState<"offline" | "review">();
@@ -94,6 +95,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
         address = done.address;
         if (gone) return URL.revokeObjectURL(address);
         setMade(new File([done.picture], done.picture.type === "image/png" ? "Vesta look.png" : "Vesta look.jpg", { type: done.picture.type }));
+        setIncludedItems(done.included);
         setNote(done.note);
         setPicture(address);
       },
@@ -219,7 +221,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
   const multiple = items.length > 1;
   const finishedLook = !!picture && multiple;
   const choosing = multiple && (!photo || !!problem);
-  const pieces = finishedLook && request ? request.items : items;
+  const pieces = picture ? includedItems : items;
   const photoAction = (
     <>
       {!photo && last && <button type="button" className="button last-photo" disabled={reading || writing} onClick={() => void reviewPhoto(last)}>

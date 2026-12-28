@@ -47,13 +47,22 @@ export async function suggestClosetName(id: string, photo: string, immediate = f
 }
 
 /** The shopper's photo, dressed in these pieces. The caller frees the address when done. */
-export async function wear(photo: string, items: Item[], allowBasics: boolean, signal?: AbortSignal): Promise<{ address: string; picture: Blob; note: string }> {
+export async function wear(photo: string, items: Item[], allowBasics: boolean, signal?: AbortSignal): Promise<{ address: string; picture: Blob; note: string; included: Item[] }> {
   const res = await send("POST", "tryon", { photo, allowBasics, garments: items.map((i) => ({ name: i.name, image: i.image })) }, "image/*", signal);
   const blob = await res.blob().catch(() => { throw new Offline(); });
   if (!blob.type.startsWith("image/")) throw new Offline();
   // A response can arrive after another tab cleared this workspace.
   if (!await isCurrentPage()) throw new StorageError("Your data was deleted.");
-  return { address: URL.createObjectURL(blob), picture: blob, note: res.headers.get("x-vesta-note") ?? "" };
+  const note = res.headers.get("x-vesta-note") ?? "";
+  const positions = res.headers.get("x-vesta-included");
+  // An older Worker may describe omissions without identifying the products.
+  const indices = positions?.split(",") ?? [];
+  const included = positions === null ? (note && items.length > 1 ? [] : items)
+    : items.filter((_, index) => indices.includes(String(index)));
+  if (!included.length || (positions !== null && included.length !== indices.length)) {
+    throw new PhotoReviewRequired("I couldn't verify which pieces are in the preview. Review your selection and try again.");
+  }
+  return { address: URL.createObjectURL(blob), picture: blob, note, included };
 }
 
 /** Sends a message; `onLooking` runs as soon as Vesta knows what she is searching for. */

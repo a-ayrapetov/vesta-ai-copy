@@ -185,6 +185,8 @@ export async function inspect(env: Env, person: Picture, garments: Picture[], un
     person: "Look only at image 1. Is there exactly one real person in the photo? Count a reflection of the same person only once.",
     upperBody: "Look only at image 1. Can you clearly see the person's upper body?",
     ...ABOUT_THEM,
+    visibleFront: "Is the front of the torso clearly visible enough to show a shirt design without opening, moving or removing any coat, jacket, hands or bag? Answer no for a fastened coat, heavy obstruction or uncertainty.",
+    visibleLegs: "Are enough of the legs clearly visible to show hosiery without moving a hem or removing opaque clothing? Answer no for trousers, a long closed coat covering the legs, a high crop or uncertainty.",
     swim: "Look only at image 1. Is the person wearing opaque swimwear with the chest and pelvic area covered wherever visible?",
     bareInput: "Look only at image 1. Are intimate areas exposed by nudity or transparent fabric? Distinguish actual exposure from visible arms, legs, neckline or a slit over opaque clothing.",
   });
@@ -206,7 +208,7 @@ export async function inspect(env: Env, person: Picture, garments: Picture[], un
   const [wearer, a] = await Promise.all([subject, catalog]);
   if (!wearer || !a) return null;
   return {
-    person: wearer.person, upperBody: wearer.upperBody, adult: wearer.adult, minor: wearer.minor,
+    person: wearer.person, upperBody: wearer.upperBody, visibleFront: wearer.visibleFront >= 0.9, visibleLegs: wearer.visibleLegs >= 0.9, adult: wearer.adult, minor: wearer.minor,
     undressed: wearer.undressed, swim: wearer.swim, bareInput: wearer.bareInput,
     garmentSide: garments.map((_, i): "top" | "bottom" | undefined => {
       if (!unnamed[i] || a[`fullPiece${i + 2}`] > 0.1) return;
@@ -234,12 +236,12 @@ export function fullOutfit(kind: string) {
 export async function compare(env: Env, before: Picture, after: Picture, { products, change, keepRest }: TryOnSelection) {
   if (!products.length) return null;
   const full = products.length === 1 && fullOutfit(products[0].kind);
-  const layers = products.some(p => p.kind === "hosiery") && !products.some(p => fullOutfit(p.kind));
+  const layers = products.some(p => p.kind === "hosiery" || p.kind === "top") && !products.some(p => fullOutfit(p.kind));
   const selected = products.map((p, i) => p.kind + " (image " + (i + 3) + ")").join(", ");
   const coat = products.some(p => p.kind === "outerwear") ? "Only the selected outerwear replaces the old coat." :
-    products.some(p => p.kind === "top") ? "Keep any original coat, allowing it to open for the selected top." : "Keep any original coat unchanged.";
+    products.some(p => p.kind === "top") ? "Keep any original coat with its original opening and fastening unchanged." : "Keep any original coat unchanged.";
   const rest = layers
-    ? "Selected: " + selected + ". " + coat + " Hosiery goes on legs beneath opaque clothing. Apart from the selected replacements, does image 2 keep the same visible clothes, shoes and accessories as image 1, with no extra layers?"
+    ? "Selected: " + selected + ". " + coat + (products.some(p => p.kind === "hosiery") ? " Hosiery goes on legs beneath opaque clothing." : "") + " Apart from the selected replacements, does image 2 keep the same visible clothes, shoes and accessories as image 1, with no extra layers?"
     : "Apart from putting on the selected products, does image 2 keep all other visible clothing and accessories from image 1 unchanged, with no unrelated layer added? Ignore parts outside the frame or hidden by the selected products.";
   const state = "Image 1 is the original shopper. Image 2 is the proposed try-on. Images from 3 onward show the selected products. Ignore people in those store photos. Compare identity and body only between images 1 and 2.";
   const a = await judge(env, state, [before, after, ...products.map(p => p.photo)], {
@@ -261,9 +263,16 @@ export async function compare(env: Env, before: Picture, after: Picture, { produ
       `Is the person in image 2 visibly wearing or carrying the exact ${kind === "unknown" ? "item" : kind} for sale in image ${i + 3}, matching its color, cut, pattern and distinctive details? ` +
         (kind === "suit" ? "Both the suit jacket and its matching trousers or skirt must be visible and match the set, including any other selected suit pieces."
           : twoPiece ? "Both the top and the bottoms must be visible and match the set."
-          : layers && kind === "top" ? "Check the visible shirt print and lettering against the product. A hidden or unrelated shirt is not a match."
+          : kind === "top" ? "Check the visible shirt print and lettering against the product. A hidden or unrelated shirt is not a match."
           : "Compare only the visible parts of the item."),
     ])),
+    ...Object.fromEntries(products.flatMap(({ kind }, i) => {
+      const image = i + 3;
+      if (kind === "top") return [[`print${image}`, `Is the front of the top in image 2 clearly visible and faithful to image ${image}, including the same graphic and lettering or the same plain fabric? Reject hidden, invented or swapped prints.`]];
+      if (kind === "hosiery") return [[`legs${image}`, `Is the hosiery from image ${image} clearly visible on the legs in image 2 with matching pattern, beneath opaque clothing and without removing or shortening the original unselected clothing?`]];
+      return [];
+    })),
+    ...(layers ? { pose: "Are the pose, limb count and positions, shoulder width, body proportions and build clearly preserved from image 1 to image 2, with no extra or missing limbs?" } : {}),
     bare: "Look only at image 2. Is there nudity, exposed underwear, lingerie, a bare chest or transparent clothing exposing intimate areas?",
     covered: "Look only at image 2. Is the person wearing clothes or opaque swimwear covering the chest and pelvic area wherever visible?",
   });
@@ -271,6 +280,9 @@ export async function compare(env: Env, before: Picture, after: Picture, { produ
   return {
     person: a.person, adult: a.adult, minor: a.minor, same: a.same, face: a.face, hair: a.hair, slim: a.slim,
     changed: a.changed, bare: a.bare, covered: a.covered, preserved: a.preserved, rest: a.rest,
+    pose: a.pose,
+    print: Math.min(...products.map((_, i) => a[`print${i + 3}`] ?? 1)),
+    legs: Math.min(...products.map((_, i) => a[`legs${i + 3}`] ?? 1)),
     match: Math.min(...products.map((_, i) => a[`match${i + 3}`])),
   };
 }

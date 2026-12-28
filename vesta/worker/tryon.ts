@@ -310,12 +310,16 @@ export function arrange(person: Picture, head: Box, garments: ({ name: string; p
       prompt: `Replace the entire outfit in image 0 including any coat and its belt with the ${label} from image 2: ${garments[0].name}. Edit only the area the new ${kinds[0]} covers, including the visible skin it will cover.${pieces}${fastening} Match the exact color, cut, pattern and details in image 2, including the exact shade. Fully opaque fabric, fully dressed. Face from image 1. Preserve image 0 framing, build, hair, background, stance and accessories. Keep visible hands in place and hidden hands hidden.${personal}${feet}${cropped ? " Keep the original close crop above the waist." : ""}`,
     };
   }
+  if (kinds.includes("top") && !kinds.includes("hosiery") && !kinds.some(fullOutfit)) {
+    words[kinds.indexOf("top")] += ". Match the exact shirt print, lettering and color. Never invent lettering." +
+      (kinds.includes("outerwear") ? " Use the selected outerwear." : " Keep the original coat or jacket exactly as fastened.");
+  }
   if (kinds.includes("hosiery") && !kinds.some(fullOutfit)) {
     // Hosiery is a leg accessory. It never replaces opaque lower-body coverage.
     const layers = [
       kinds.includes("top") ? "Change the shirt, matching its exact print, lettering and color." : "",
       kinds.includes("outerwear") ? "Replace the old outerwear with the selected outerwear." :
-        "Keep the original coat or jacket if present." + (kinds.includes("top") ? " If needed, open only the front enough to show the shirt." : ""),
+        "Keep the original coat or jacket if present, exactly as fastened. Never open or shorten it.",
       "Apply the selected hosiery to the legs beneath opaque bottoms. Match the exact color and pattern.",
       kinds.includes("bottom") ? "Use the selected opaque bottoms." : undressed ? "" : "Retain the original opaque lower garment and its hem.",
       undressed && missing.length ? "Include " + missing.join(" and ") + " for coverage." : "",
@@ -351,11 +355,11 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
     throw new HttpError(400, "That photo can't be opened. Try another one.");
   }
   if (person.width * person.height < 40_000) throw new HttpError(422, "That photo is too small to work with. Use a bigger one.");
-  const loaded = await Promise.all(garments.map(async (g) => {
+  const loaded = await Promise.all(garments.map(async (g, position) => {
     const photo = await loadPhoto(g.image, SMALL, SMALL);
     try {
       // Keep the complete sanitized title for framing, placement and both product checks.
-      return photo && { name: g.name.replace(/[^\p{L}\p{N} '&-]/gu, " ").replace(/\s+/g, " ").trim() || "this piece", photo, picture: open(Uint8Array.from(atob(photo.base64), (c) => c.charCodeAt(0))) };
+      return photo && { position, name: g.name.replace(/[^\p{L}\p{N} '&-]/gu, " ").replace(/\s+/g, " ").trim() || "this piece", photo, picture: open(Uint8Array.from(atob(photo.base64), (c) => c.charCodeAt(0))) };
     } catch {
       return null; // a kind of picture that can't be opened; the rest of the look goes on
     }
@@ -400,7 +404,13 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   // With shoes in the order, a photo that ends at the thighs would get tiny legs squeezed in; with trousers and a
   // selfie the model made up a whole body and called it hers (2026-12-25). So: only what the photo has room for
   const below = (g: (typeof clothes)[number]) => shoes.has(g) || ["shoes", "bottom", "bag", "suit", "swimsuit", "hosiery"].includes(g.kind);
-  const visible = decent.filter((g) => (body.hips || !below(g)) && (body.feet || !shoes.has(g)));
+  if (!found.visibleFront && decent.some(g => g.kind === "top") && !decent.some(g => g.kind === "outerwear")) {
+    throw new HttpError(422, "I can't verify the shirt design in this photo. Choose one with the front of your shirt clearly visible.");
+  }
+  const hiddenLegs = body.hips && !found.visibleLegs && decent.some(g => g.kind === "hosiery");
+  const framed = decent.filter(g => !hiddenLegs || g.kind !== "hosiery");
+  if (!framed.length) throw new HttpError(422, "I need a photo with visible legs to show hosiery without changing your other clothing.");
+  const visible = framed.filter((g) => (body.hips || !below(g)) && (body.feet || !shoes.has(g)));
   if (visible.length === 0) throw new HttpError(422, body.hips || decent.every((g) => shoes.has(g)) ? "For shoes I need a photo with your feet in it." : "Your photo ends above your waist, so there's no room for this. Use one from the knees up. Here's your look, laid out meanwhile.");
   // Some pieces can drop out before framing. Explain partial results without putting store titles into a header.
   const notes: string[] = [];
@@ -413,7 +423,8 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         : "I couldn't verify every piece.");
     }
     if (decent.length < found.wearable.filter(Boolean).length) notes.push("I left out a second item of the same kind.");
-    if (visible.length < decent.length) notes.push(body.hips ? "Your feet aren't in this photo, so the shoes aren't on it."
+    if (hiddenLegs) notes.push("I left out the hosiery because I couldn't see enough of your legs.");
+    if (visible.length < framed.length) notes.push(body.hips ? "Your feet aren't in this photo, so the shoes aren't on it."
       : "Your photo ends above your waist, so this is only the top half. Use one from the knees up to see the whole look.");
   }
   const head = body.head;
@@ -429,6 +440,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
     notes.push("For coverage, I requested " + extra + ".");
   }
   const note = notes.join(" ");
+  const included = visible.map(g => g.position).join(",");
   // A retry may hide a store model's face. Always judge the product against its original photo.
   const selection: TryOnSelection = {
     products: visible.map(g => {
@@ -500,12 +512,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         compare(review, { content_type: photo.contentType, base64: photo.base64 }, { content_type: contentType, base64: image }, selection),
         countHands(review, { contentType, base64: image }),
       ]);
-      // Keep the separate age and face checks out of diagnostics.
-      console.log(JSON.stringify({
-        tryon: tries, by: model.id.split("-").at(-1), hands, ms: Date.now() - started,
-        same: seen?.same, hair: seen?.hair, slim: seen?.slim, changed: seen?.changed, preserved: seen?.preserved,
-        bare: seen?.bare, covered: seen?.covered, match: seen?.match, rest: seen?.rest,
-      }));
+      console.log(JSON.stringify({ tryon: tries, ms: Date.now() - started }));
       if (!seen || hands === null) {
         why = "Trying on isn't working right now. Try again in a minute.";
         break;
@@ -540,6 +547,20 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         continue;
       }
       // A change alone can be the wrong piece. Use the same exact-item bar as the store photo comparison.
+      if (seen.pose < 0.9) {
+        canReview = true;
+        why = "I couldn't verify your pose and proportions. Try a photo with your arms and legs clearly visible.";
+        prompt += " Preserve every visible limb and the exact stance and proportions of image 0.";
+        continue;
+      }
+      if (seen.print < 0.85 || seen.legs < 0.85) {
+        canReview = true;
+        why = seen.print < 0.85
+          ? "I couldn't verify the shirt design. Try a photo where the front of the shirt is visible."
+          : "I couldn't verify the hosiery pattern. Try a photo with more of your legs visible.";
+        prompt += " Show the exact product details without moving unselected clothing or changing body shape.";
+        continue;
+      }
       if (seen.match < 0.85) {
         canReview = true;
         why = "I couldn't match the selected pieces closely enough. Here's the look laid out instead.";
@@ -610,7 +631,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         continue;
       }
       if (pair ? pair.slim <= 0.35 && pair.proportions === "same" : seen.slim <= 0.35) {
-        return new Response(bytes, { headers: { "content-type": contentType, "cache-control": "no-store", ...(note ? { "x-vesta-note": note } : {}) } });
+        return new Response(bytes, { headers: { "content-type": contentType, "cache-control": "no-store", "x-vesta-included": included, ...(note ? { "x-vesta-note": note } : {}) } });
       }
       why = "I couldn't keep your proportions in the picture. Here's the look laid out instead.";
       canReview = true;
@@ -627,12 +648,11 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         why = "The preview took too long. Please try again in a minute.";
         continue;
       }
-      // Their filter now and then flags a harmless picture (3030). Every try comes out different, so trying again is fair
-      if (!dispatched || !/\b3030\b/.test(message)) {
-        why = "Trying on isn't working right now. Try again in a minute.";
-        break;
-      }
-      why = "I couldn't make a good picture with these pieces. Try other ones.";
+      // A moderation refusal ends the request, including ambiguous provider codes.
+      why = /\b3030\b/.test(message)
+        ? "The image service declined this preview. Your selected pieces are still here."
+        : "Trying on isn't working right now. Try again in a minute.";
+      break;
     } finally {
       // Settle once on success, refusal, retry or timeout. A lost acknowledgement
       // may be a committed refund. Do not refund again or purchase another draw.
