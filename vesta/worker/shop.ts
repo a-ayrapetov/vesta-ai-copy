@@ -15,7 +15,6 @@ const CACHE_MS = 10 * 60_000;
 
 export interface ShopQuery {
   query?: string;
-  image?: { contentType: string; base64: string };
   /** A store item's gid: finds things that look like it. */
   likeId?: string;
   audience?: Audience;
@@ -147,12 +146,10 @@ export function clearShopCache() {
 export async function searchShops(asked: ShopQuery): Promise<CatalogItem[]> {
   // The store refuses a range that ends below its start; the highest price is the one that matters
   const q = asked.minPriceCents && asked.maxPriceCents && asked.minPriceCents > asked.maxPriceCents ? { ...asked, minPriceCents: undefined } : asked;
-  const key = q.image ? "" : JSON.stringify(q);
-  const hit = key ? cache.get(key) : undefined;
+  const key = JSON.stringify(q);
+  const hit = cache.get(key);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.items;
 
-  // Only share plain catalog results in this Worker instance. Never retain a shopper's image.
-  if (!key) return loadItems(q);
   const active = pending.get(key);
   if (active && Date.now() - active.at < TIMEOUT_MS) {
     // If the originating request disconnects, its I/O may be canceled by Workers.
@@ -222,7 +219,7 @@ async function fetchPage(q: ShopQuery, cursor?: string): Promise<{ products: any
   if (q.maxPriceCents || q.minPriceCents) {
     filters.price = { ...(q.minPriceCents ? { min: q.minPriceCents } : {}), ...(q.maxPriceCents ? { max: q.maxPriceCents } : {}) };
   }
-  const like = q.likeId ? [{ id: q.likeId }] : q.image ? [{ image: { content_type: q.image.contentType, data: q.image.base64 } }] : undefined;
+  const like = q.likeId ? [{ id: q.likeId }] : undefined;
   const catalog = {
     ...(q.query ? { query: q.query } : {}),
     ...(like ? { like } : {}),

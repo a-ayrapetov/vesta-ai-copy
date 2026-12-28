@@ -152,11 +152,12 @@ test("a second page throttle keeps the first page and blocks follow-up calls", a
   expect(send).toHaveBeenCalledTimes(2);
 });
 
-test("only one in-flight read for matching text, never share an image search", async () => {
+test("matching text reads share a request while product ID searches use their own key", async () => {
   const values = await Promise.all(Array.from({ length: 10 }, () => search()));
   expect(send).toHaveBeenCalledTimes(1);
   expect(values.every(items => items.length === 1)).toBe(true);
-  const image = { contentType: "image/jpeg", base64: "AA==" };
-  await Promise.all([searchShops({ image }), searchShops({ image })]);
-  expect(send).toHaveBeenCalledTimes(3);
+  const likeId = "gid://shopify/Product/456";
+  await Promise.all([searchShops({ likeId }), searchShops({ likeId })]);
+  expect(send).toHaveBeenCalledTimes(2);
+  expect(JSON.parse(String(send.mock.calls[1][1]?.body)).params.arguments.catalog.like).toEqual([{ id: likeId }]);
 });

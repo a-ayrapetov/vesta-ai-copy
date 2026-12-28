@@ -3139,11 +3139,23 @@ const scored = (s: { person?: number; undressed?: number; adult?: number; minor?
   /Is there a person/.test(q) ? s.person ?? 0.95 : /underwear or swimwear/.test(q) ? s.undressed ?? 0.02 : /18 years or older/.test(q) ? s.adult ?? 0.95 : /under 18/.test(q) ? s.minor ?? 0.02 : /very same garment/.test(q) ? 0.02 : 0.95;
 const likeThis = { searches: [], looks_like_photo: true, photo_shows: "garment", photo_note: "A jacket." };
 
-test("a photo of just a garment is still sent to the stores to find things like it", async () => {
+test.each(["legacy", "closet"])("catalog receives clothing words only, even if both classifiers miss a person (%s)", async source => {
+  const { browser, storeCalls } = await server({ ai: good({ plan: { ...likeThis, searches: [{ label: "Jacket", query: "black leather jacket", looks: "a jacket" }] }, eyes: scored({ person: 0.03 }) }) });
+  const member = await browser();
+  const input = source === "closet"
+    ? { wardrobeId: (await member.send("POST", "/api/closet", { photo: PHOTO })).data.id.replace("own-", "") }
+    : { photo: PHOTO };
+  const { data } = await member.say("find me this", input);
+  expect(storeCalls.some(c => c.like)).toBe(false);
+  expect(storeCalls[0].query).toBe("black leather jacket");
+  expect(allItems(data).length).toBeGreaterThan(0);
+});
+
+test("a legacy image-only plan asks for a description instead of sending the photo", async () => {
   const { browser, storeCalls } = await server({ ai: good({ plan: likeThis, eyes: scored({ person: 0.03 }) }) });
   const { data } = await (await browser()).say("find me this", { photo: PHOTO });
-  expect(storeCalls.filter((c) => c.like)).toHaveLength(1);
-  expect(allItems(data).length).toBeGreaterThan(0);
+  expect(storeCalls.length).toBe(0);
+  expect(data.reply).toMatch(/describe/i);
 });
 
 test.each([
@@ -3153,7 +3165,7 @@ test.each([
   const { browser, storeCalls } = await server({ ai: good({ plan: over, eyes: scored({ person: 0.95 }) }) });
   const { data } = await (await browser()).say("find me this", { photo: PHOTO });
   expect(storeCalls.filter((c) => c.like)).toEqual([]);
-  expect(data.reply).toMatch(/just the garment/);
+  expect(data.reply).toMatch(/describe/i);
 });
 
 test("a photo the planner calls a garment is measured like any other", async () => {
@@ -3165,14 +3177,19 @@ test("a photo the planner calls a garment is measured like any other", async () 
 });
 
 test.each([
-  ["a person in it: never", scored({ person: 0.95 }), 0],
-  ["nobody could look: never", () => { throw new Error("eyes down"); }, 0],
-  ["just a garment: yes", scored({ person: 0.03 }), 1],
-])("when the planner is down, a photo goes to the stores only if it is just a garment: %s", async (_what, eyes, searches) => {
+  ["a person in it", scored({ person: 0.95 })],
+  ["nobody could look", () => { throw new Error("eyes down"); }],
+  ["looks like a garment", scored({ person: 0.03 })],
+])("when the planner is down, no photo goes to the catalog: %s", async (_what, eyes) => {
   const { browser, storeCalls } = await server({ ai: (call) => { if (isEyes(call)) return sees(eyes as any, call.input); throw new Error("planner down"); } });
-  const answer = await (await browser()).say("find me this", { photo: PHOTO });
+  const member = await browser();
+  const answer = await member.say("find me this", { photo: PHOTO });
   expect(answer.status).toBe(200);
-  expect(storeCalls.filter((c) => c.like)).toHaveLength(searches as number);
+  expect(storeCalls.length).toBe(0);
+  expect(answer.data.reply).toMatch(/describe/i);
+  await member.say("black boots like these", { photo: PHOTO });
+  expect(storeCalls.length).toBeGreaterThan(0);
+  expect(storeCalls.every(c => c.query && !c.like)).toBe(true);
 });
 
 test("with the eyes down, what the planner said about the person in the photo is not passed on or kept", async () => {
@@ -3181,7 +3198,7 @@ test("with the eyes down, what the planner said about the person in the photo is
   const { browser, env } = await server({ ai: (call) => { if (isEyes(call)) throw new Error("eyes down"); return script(call); } });
   const { data } = await (await browser()).say("what suits me?", { photo: PHOTO });
   expect(data.reply).not.toMatch(/shoulders/);
-  expect(data.reply).toMatch(/can't look at photos right now/);
+  expect(data.reply).toMatch(/can't read this photo right now/);
   expect(JSON.stringify((await env.DB.prepare("SELECT * FROM chats").all()).results)).not.toMatch(/shoulders/i);
 });
 

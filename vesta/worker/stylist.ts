@@ -155,7 +155,7 @@ const PLAN_SYSTEM = `You are Vesta, a stylist with real taste. You turn what a s
 - An earlier photo note in the chat still describes them.
 - A photo with several people: do not guess who they are. photo_shows other, no searches unless their words name something to find; ask for one with only them in it.
 - A photo with no person and no garment (a pet, food, a blank picture, text): say in a few kind words what is in it. No searches unless their words name something to find; ask for a photo of themselves or what they are dressing for. A costume for a pet is fine to search.
-- A photo of a garment shows something to match or to find. Say what it is in your searches. In another color or cut than the photo: looks_like_photo false, and a search in words, such as "red tailored trousers". "What goes with this" means other garments, not more of the same.
+- A garment photo requires a descriptive store search in words even when looks_like_photo is true. Include only the garment, its color, cut, fabric and distinguishing details. For a different color or cut, use the requested change. For "what goes with this", search complementary pieces instead.
 - About this app: it is free and only finds things, buying happens in the store. Photos are used once and not kept. Chats, closet and numbers are on their own phone; "Delete everything" is at the bottom of My fit. "See this look on me" makes a picture of them, from their own photo, wearing the first piece of each row; it is free and orders nothing. You are an AI stylist called Vesta; which company's model runs behind you, you don't know.
 - Not about clothes or getting dressed: no searches; say in one sentence that you only do clothes. A question about style, fabric, care or fit that needs no shopping: no searches; answer it.
 ${VOICE}
@@ -216,7 +216,7 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
       maxTokens: 1200,
     });
     let plan = await planned();
-    if (r.photoIntent && plan) {
+    if (r.photo && plan) {
       // Even a plan labelled "garment" can describe the selected person. Discard it
       // before a replan, a streamed label or a store search if the check failed.
       const about = await checking;
@@ -238,15 +238,14 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
       if (isHate(r.message) || NEAR_HATE.test(r.message)) {
         return { by: "rules", reply: "I can't check the designs right now. Try a different description.", rails: [] };
       }
-      // Without the planner a photo can only go to the stores' picture search: never one with a person in it, or one nobody looked at
       const about = await checking;
-      if (r.photoIntent && about?.allowed === false) return { by: "rules", reply: DRESSED_PLEASE, rails: [] };
+      if (about?.allowed === false) return { by: "rules", reply: DRESSED_PLEASE, rails: [] };
       const unread = "I can't read this photo right now.";
-      if (r.photoIntent && /^(?:find (?:me )?this(?: look| outfit)?|what would suit me)[?.!]?$/i.test(r.message.trim())) {
+      if (r.photo && /^(?:find (?:me )?this(?: look| outfit)?|what (?:would suit|suits) me)[?.!]?$/i.test(r.message.trim())) {
         return { by: "rules", reply: unread + " Describe the clothes or the occasion and I'll search by your words.", rails: [] };
       }
-      const byRules = await answerByRules(!r.photoIntent && about && !about.person ? r : { ...r, photo: undefined });
-      if (r.photoIntent) byRules.reply = unread + " I went by your words. " + byRules.reply;
+      const byRules = await answerByRules({ ...r, photo: undefined });
+      if (r.photo) byRules.reply = unread + " I went by your words. " + byRules.reply;
       if (explicit && byRules.rails.length && !byRules.rails.some(rail => rail.items.some(item => item.owned))) {
         if (!within(byRules.rails, [], explicit)) return { by: "rules", reply: overTotal(explicit), rails: [] };
         byRules.rails = byRules.rails.filter(rail => rail.items.length);
@@ -318,8 +317,6 @@ type Checking = Promise<Awaited<ReturnType<typeof mayRead>> | undefined>;
 async function shop(env: Env, r: Request, plan: Plan, checking: Checking, named: ReturnType<typeof requestedSeparates>, each?: number): Promise<Answer> {
   const own = plan.closet.map((n) => r.closet[n - 1]).filter(Boolean);
   const closetRail: Rail[] = own.length ? [{ label: "From your closet", items: own }] : [];
-  // "This, but in red" is not what the photo shows
-  const wantsSimilar = !r.photoIntent && plan.looks_like_photo && !(plan.searches.length && extractColorTerms(r.message).length) && !SHOWS_PERSON.has(plan.photo_shows) && plan.photo_shows !== "model" && r.photo;
   const photo = r.photo ? { content_type: r.photo.contentType, base64: r.photo.base64 } : undefined;
   const refused = (a: Awaited<Checking>) => a?.allowed === false || (a === null && plan.photo_shows === "body");
   /** The note about the photo, with what can't be seen in it, so nobody makes that up. */
@@ -327,19 +324,14 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking, named:
   const NO_PHOTO: Answer = { reply: DRESSED_PLEASE, rails: [], by: "ai", seen: undefined, you: undefined };
   // Nobody could look: then nothing is said or kept about the person in it
   const unseen = (a: Awaited<Checking>) => (a === null ? { seen: undefined, you: undefined } : noted(a) !== plan.photo_note ? { seen: noted(a) } : {});
-  // A selected person's labels and search words also come from their photo. Check before sending either.
-  const checked = wantsSimilar || r.photoIntent ? await checking : undefined;
-  if (refused(checked)) return NO_PHOTO;
-  // Only a verified garment photo with no person may go to store search.
-  const similar = wantsSimilar && checked && !checked.person ? r.photo : undefined;
   const past = r.past.slice(-6);
   if (plan.show_again && plan.show_again <= past.length && !r.photo) return { reply: plan.reply || "Here they are again.", rails: [], by: "ai", again: past.length - plan.show_again };
-  if (plan.searches.length === 0 && !similar) {
+  if (plan.searches.length === 0) {
     const a = await checking;
     if (refused(a)) return NO_PHOTO;
-    if (wantsSimilar) return { reply: "I can only search the stores with a photo of just the garment, laid flat or hanging. Send one like that, or tell me what you are looking for.", rails: closetRail, by: "ai", seen: undefined, you: undefined };
     // What the planner wrote may describe the person; without the check it is not passed on
     if (a === null) return { reply: "I can't look at photos right now. Tell me what you want to wear, or where you are going.", rails: closetRail, by: "ai", ...unseen(a) };
+    if (r.photo && plan.looks_like_photo) return { reply: "Describe the garment, its color and cut so I can search by words.", rails: closetRail, by: "ai", seen: undefined, you: undefined };
     return { reply: plan.reply || "Tell me what you want to wear, or where you are going.", rails: closetRail, by: "ai" };
   }
 
@@ -354,9 +346,7 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking, named:
     ...(plan.max_price_usd ? { maxPriceCents: Math.round(plan.max_price_usd * 100) } : {}),
     ...(plan.min_price_usd ? { minPriceCents: Math.round(plan.min_price_usd * 100) } : {}),
   };
-  const searches: { label: string; looks: string; query: ShopQuery; also?: string }[] = similar
-    ? [{ label: "Looks like your photo", looks: "", query: { ...base, image: r.photo } }]
-    : plan.searches.map((s) => ({ label: s.label, looks: s.looks || s.query, also: s.also, query: { ...base, ...(s.max_price_usd ? { maxPriceCents: Math.round(s.max_price_usd * 100) } : {}), query: s.query, limit: 20 } }));
+  const searches: { label: string; looks: string; query: ShopQuery; also?: string }[] = plan.searches.map((s) => ({ label: s.label, looks: s.looks || s.query, also: s.also, query: { ...base, ...(s.max_price_usd ? { maxPriceCents: Math.round(s.max_price_usd * 100) } : {}), query: s.query, limit: 20 } }));
   for (const { query } of searches) {
     if (said) query.maxPriceCents = Math.min(query.maxPriceCents ?? said, said);
     if (bounds.minPriceCents) {
@@ -407,14 +397,14 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking, named:
   let rails = collect(results.map(result => result.status === "fulfilled" ? result.value : []), seen);
 
   // A fair share of the photos for every garment
-  const shopper = plan.copy_look || plan.photo_shows === "model" || plan.photo_shows === "body" || plan.photo_shows === "garment" || similar || !about?.person ? undefined : photo;
+  const shopper = plan.copy_look || plan.photo_shows === "model" || plan.photo_shows === "body" || plan.photo_shows === "garment" || !about?.person ? undefined : photo;
   const nearHate = NEAR_HATE.test([r.message, plan.photo_note, ...searches.map((s) => `${s.label} ${s.query.query}`)].join(" "));
   const match = new Map<string, number | undefined>();
   let person = false;
   const see = async (some: Rail[]) => {
     // An outfit gets two goes of the eyes, about 0.2 cents more: with one, every garment had only one or two right ones left
     const share = Math.floor(((MAX_PHOTOS - (shopper ? 1 : 0)) * (some.length > 2 ? 2 : 1)) / some.length);
-    const toSee = similar ? [] : some.flatMap((rail) => rail.items.slice(0, share));
+    const toSee = some.flatMap((rail) => rail.items.slice(0, share));
     const { products: looked, person: someone } = await look(env, toSee.map((item) => ({ image: item.image, shows: shows.get(item.id)! })), shopper, nearHate);
     person ||= someone;
     toSee.forEach((item, i) => match.set(item.id, looked[i].match));
@@ -455,7 +445,7 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking, named:
   // Shoes under a dollar, a watch for a million: nothing at that price at all. Then the nearest there are, and that is said
   let nearest = "";
   const limits = searches.map((s) => s.query);
-  if (!similar && limits.some((q) => q.maxPriceCents || q.minPriceCents) && rails.every(lacking)) {
+  if (limits.some((q) => q.maxPriceCents || q.minPriceCents) && rails.every(lacking)) {
     const tooLow = limits.some((q) => q.maxPriceCents);
     // The stores sort by how well it fits, not by price, so the limit is raised step by step
     const nearestTo = async (q: ShopQuery): Promise<Item[]> => {

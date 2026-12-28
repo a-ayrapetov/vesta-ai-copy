@@ -4,6 +4,7 @@ Anisa's original is untouched: `AnisaAl/vesta-ai-copy`, and the `main` branch he
 branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git log -- vesta`.
 
 
+
 ## 2026-12-27 | Fitting evidence and partial results
 
 | Shopper problem | Change | Evidence |
@@ -17,6 +18,13 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 | Shopper problem | Change | Evidence |
 |---|---|---|
 | A sleeping tab could upload the same photo a second time once the other tab’s send record expired. | Check the original queue time at reload, at the shared claim and on reconnect. At 12 hours discard the queued photo and ask for a fresh review. | Reproduced two intercepted uploads. With the fix, Chromium and WebKit recorded one upload across two tabs, cleared the queue and required reattachment. Offline queue order and recovery notices passed on both engines. |
+
+
+## 2026-12-27 | Photo privacy in store searches
+
+| Shopper problem | Change | Evidence |
+|---|---|---|
+| Older chats and closet searches could send a photo to stores when the person check missed someone. The fallback could also upload it. | Remove photo upload from the catalog adapter. Search by garment descriptions or product IDs. When no usable words are available, ask for a description. Check attached photos before using planner labels and searches, including older requests. | Offline Worker requests cover direct and closet photos, missed detections, an unavailable planner, a missing search description, price limits and store IDs. |
 
 
 ## 2026-12-27 | Choosing pieces for a photo

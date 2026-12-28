@@ -31,7 +31,6 @@ const FILLER = new Set(
 const REJECTS = /\b(garbage|trash|crap|shit|bullshit|sucks?|awful|terrible|horrible|useless|wrong|not what i|don'?t like|didn'?t like|hate (it|these|those|them)|ugly|same (exact )?(thing|ones?|items?|clothes|stuff)|boring)\b/i;
 const MORE = /\b(more|others?|another|different|else|again|next)\b/i;
 const GOES_WITH = /\b(go|goes|going|wear|pairs?|match(es)?|combine|style|works?)\b[^.?!]*\bwith\b|\bmatch(es)?\b/i;
-const LIKE_THIS = /\b(similar|like this|like these|same as this|find (me )?(this|these)|where can i (buy|get) this)\b/i;
 /** General questions the store search cannot answer. */
 const OPEN_QUESTION = /^\s*(why|who|when|where|how|is|are|am|does|did|will|can you explain|explain|what (is|are|does|do) (?!i (own|have|wear)))\b/i;
 const OFF_TOPIC = /\b(politics|religion|recipe|cook|weather|stocks?|invest|finance|math|calculate|programming|medical|medicine|disease|president|news)\b/i;
@@ -181,7 +180,6 @@ const NOUNS: Record<"masculine" | "feminine" | "any", [Garment, string][]> = {
   feminine: [["dress", "dress"], ["top", "top"], ["bottom", "pants"], ["outerwear", "jacket"], ["shoes", "shoes"]],
   any: [["top", "shirt"], ["outerwear", "jacket"], ["bottom", "pants"], ["shoes", "shoes"]],
 };
-const NOUN_FOR: Partial<Record<Garment, string>> = { top: "shirt", bottom: "pants", dress: "dress", shoes: "shoes", bag: "bag", accessory: "accessory", outerwear: "jacket" };
 
 /** What sits well next to a color. Common stylist pairings, strongest first. */
 const PAIRINGS: Record<string, string[]> = {
@@ -258,12 +256,6 @@ const LABELS: Record<Garment, string> = { top: "Top", outerwear: "Jacket", botto
 const CLOSET = /\b(my wardrobe|my closet|what (?:do )?i (?:own|have)|do i (?:own|have)|pieces? i (?:own|have))\b/i;
 const single = (label: string, items: Item[]): Rail[] => (items.length ? [{ label, items }] : []);
 
-function mostCommon<T extends string>(values: T[]): T | undefined {
-  const counts = new Map<T, number>();
-  for (const v of values) counts.set(v, (counts.get(v) ?? 0) + 1);
-  return Array.from(counts).sort((a, b) => b[1] - a[1])[0]?.[0];
-}
-
 export async function answerByRules(r: Pick<Request, "message" | "photo" | "photoIntent" | "past" | "fit" | "closet" | "used"> & { audience?: ProfileAudience }): Promise<{ reply: string; rails: Rail[] }> {
   const { closet } = r;
   const earlier = r.past.map((p: Past) => p.ask).filter(Boolean).reverse(); // newest first
@@ -281,30 +273,7 @@ export async function answerByRules(r: Pick<Request, "message" | "photo" | "phot
   const complement = (category: Garment) => NOUNS[audience].filter(([c]) => c !== category && !(c === "dress" || (category === "dress" && (c === "top" || c === "bottom"))));
   const look = (slots: [Garment, string][], queries: string[]) => searchLook(slots.map(([c], i) => ({ label: LABELS[c], query: queries[i] })), s);
 
-  // 1. A photo and no AI to look at it. A photo of a person would match nonsense, so words come first
-  if (r.photo && !goesWith && !LIKE_THIS.test(message) && (garment !== "unknown" || occasion || topicWords(message).length > 0)) {
-    const found = await answerByRules({ ...r, photo: undefined });
-    return { ...found, reply: `I can't look at photos right now, so I went by your words. ${found.reply}` };
-  }
-  // The store search recognises the garment by what looks like it
-  if (r.photo) {
-    // Exclude children's listings before they can influence the inferred garment or color.
-    const similar = forShopper(await searchShops({ image: r.photo, audience, ...s.prices }), s);
-    if (similar.length === 0) return { reply: "I could not match anything to that photo. Try one with just the garment, laid flat or hanging.", rails: [] };
-    const category = garment !== "unknown" ? garment : mostCommon(similar.map((o) => detectAnchorCategory(o.name)).filter((c) => c !== "unknown")) ?? "unknown";
-    if (LIKE_THIS.test(message) || !goesWith || category === "unknown") {
-      return { reply: `These are the closest matches I found. Ask "what goes with this?" for pieces to wear with it.${narrow}`, rails: single("Looks like your photo", choose(similar, s, MAX_CARDS)) };
-    }
-    const color = colors[0] ?? mostCommon(similar.flatMap((o) => extractColorTerms(o.name)));
-    const pair = color ? PAIRINGS[color] : undefined;
-    const slots = complement(category);
-    return {
-      reply: `That looks like ${color ? `a ${color} ` : "a "}${NOUN_FOR[category]}. ${pair ? `It goes with ${pair.join(", ")}.` : ""} If I read it wrong, tell me what it is.${narrow}`,
-      rails: await look(slots, pieceQueries(slots, pair)),
-    };
-  }
-
-  // 2. The shopper's own clothes
+  // 1. The shopper's own clothes
   if (CLOSET.test(message)) {
     if (closet.length === 0) return { reply: "Your closet is empty. Add photos of your clothes on the Closet page and I can work with them.", rails: [] };
     const mine = closet.filter((w) => {
@@ -328,7 +297,7 @@ export async function answerByRules(r: Pick<Request, "message" | "photo" | "phot
   }
   if (OFF_TOPIC.test(message) && garment === "unknown") return { reply: "I only do clothes. Tell me what you want to wear, or where you are going.", rails: [] };
 
-  // 3. "What goes with X"
+  // 2. "What goes with X"
   const aboutColor = /\bcolou?rs?\b/i.test(message) && colors.length > 0;
   if ((goesWith || aboutColor) && !/\b(own|have)\b/i.test(message)) {
     const pair = colors[0] ? PAIRINGS[colors[0]] : undefined;
@@ -338,14 +307,14 @@ export async function answerByRules(r: Pick<Request, "message" | "photo" | "phot
     return { reply: `${lead}${narrow}`, rails: await look(slots, pieceQueries(slots, pair)) };
   }
 
-  // 4. An occasion ("dinner Saturday", "too casual for a wedding?")
+  // 3. An occasion ("dinner Saturday", "too casual for a wedding?")
   if (occasion && garment === "unknown") {
     const theme = [...topicWords(message).filter((w) => !occasion.test.test(w) && !/^(casual|smart|formal|code|mean)$/.test(w)).slice(0, 3), occasion.style].join(" ");
     const slots = NOUNS[audience].slice(0, 4);
     return { reply: `For ${occasion.name}: ${occasion.advice}${narrow}`, rails: await look(slots, slots.map(([, noun]) => `${theme} ${noun}`)) };
   }
 
-  // 5. Anything else: search the shopper's own words
+  // 4. Anything else: search the shopper's own words
   const spelled = readNamedProduct(message, garment !== "unknown");
   let named = spelled.named;
   let topic = topicWords(spelled.text);

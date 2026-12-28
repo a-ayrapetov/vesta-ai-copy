@@ -137,9 +137,10 @@ test("the price range survives a color follow-up", async () => {
   expect(prices).toEqual([4500, 4999]);
 });
 
-test("a garment-only photo search respects a price cap without AI", async () => {
+test("a photo fallback uses only garment words and respects the price cap without AI", async () => {
   const { request, prices } = await offers("boots like this under $50", "", true);
-  expect(request.like).toHaveLength(1);
+  expect(request.like).toBeUndefined();
+  expect(request.query).toMatch(/boots/i);
   expect(request.filters.price).toEqual({ max: 5000 });
   expect(prices).toEqual([2999, 4500, 4999]);
 });
