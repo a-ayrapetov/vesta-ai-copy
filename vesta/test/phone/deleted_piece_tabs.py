@@ -100,6 +100,8 @@ def exercise(browser, guest, queued, remove, naming=False):
             original = snapshot(a)[2]
             a.evaluate("connect()")
             expect(suggest).to_be_enabled()
+            a.evaluate("sessionStorage.setItem('connection', 'yes')")
+            a.add_init_script("window.connected = sessionStorage.getItem('connection') === 'yes'")
             a.reload()
             expect(suggest).to_be_enabled()
             a.locator("input[type=file]").first.set_input_files(
