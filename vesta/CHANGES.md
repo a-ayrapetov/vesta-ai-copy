@@ -1,5 +1,9 @@
 # What changed in Vesta, and why
 
+## 2026-12-28 | Require the requested garment on a sized search
+
+A different product in the right size could end a search on page one. Direct searches for jackets, jeans, dresses and coats now keep the garment check with and without a size label. A repair patch, a belt sold for jeans, a dress shirt or a hanger cannot replace the requested item. Keep patch pockets, cap sleeves and included belts eligible. The existing two-page limit and exact offer checks remain in place.
+
 ## 2026-12-28 | Keep Saved edits intact while an outfit is being written
 
 A slow device could accept a new name or remove a piece, then silently undo that change when the earlier write finished. Lock those controls during the write and announce progress. After confirmation, deletion no longer offers a working Cancel button. A failed write keeps the editable draft and a failed deletion requires fresh confirmation. The headless slow_looks.py test holds and aborts real local transactions in Chromium and WebKit.

@@ -106,12 +106,17 @@ function shirtPhrase(words: string[]) {
   return tokens.join(" ").replace(/[^a-z0-9]+/g, " ").trim();
 }
 
+// A cap sleeve or patch pocket is construction, not the product. Reject
+// a separate accessory sold for the garment even if both name the same size.
+function wrongProduct(title: string) {
+  const product = title.replace(/\b(?:cap[ -]sleeves?|patch[ -]pockets?)\b/gi, " ");
+  return otherProduct.test(product) || craftProduct.test(product) || nonHuman.test(product) ||
+    /\b(?:belts?|buckles?|chains?|suspenders?|scarves|scarfs?|zippers?|buttons?)\s+(?:(?:made|designed)\s+)?for\b/i.test(product);
+}
+
 function sellsPiece(kind: RegExp, title: string, phrase: string, direct: boolean) {
-  // These modifiers describe a shirt's construction. Still reject a separate
-  // patch, hat or other product elsewhere in the same listing.
-  const product = title.replace(/\b(?:cap[ -]sleeves?|patch[ -]pockets?)\b/gi, " ")
-    .replace(/\bposter(?=[ -]+(?:graphic|print)[ -]+(?:t[ -]?shirts?|tees?)\b)/gi, " ");
-  if (otherProduct.test(product) || craftProduct.test(product) || nonHuman.test(product)) return false;
+  const product = title.replace(/\bposter(?=[ -]+(?:graphic|print)[ -]+(?:t[ -]?shirts?|tees?)\b)/gi, " ");
+  if (wrongProduct(product)) return false;
   if (kind === hosiery) {
     return (direct ? hosieryName(title) : hosiery.test(title)) && !shirt.test(title) &&
       !/\b(?:garter belts?|suspender belts?|socks?|mittens?|christmas|ornaments?)\b/i.test(title);
@@ -240,10 +245,10 @@ function parsePieces(message: string, includeSingleAccessory: boolean, directSea
   const original = message.trim().replace(/[!?.]+$/, "");
   const requestText = shoppingClauses(original);
   const hasContext = requestText !== original;
-  // Variant queries use seller options and size ranges. Keep their established
-  // path when the name lacks the garment or shade specified on the offer.
-  const singleDirect = directSearch && !/\bsizes?\b/i.test(message);
-  const limitedBoots = (singleDirect && boots.test(message)) || /^boots?\s+(?:under|up to|at most|below)\b/i.test(message);
+  // Size-qualified footwear has its own seller-option and range handling.
+  // Apparel still needs a matching product even when the size is exact.
+  const directBoots = directSearch && !/\bsizes?\b/i.test(message) && boots.test(message);
+  const limitedBoots = directBoots || /^boots?\s+(?:under|up to|at most|below)\b/i.test(message);
   if (!limitedBoots && !hasContext && !categories.some(c => c.pattern.test(message)) && !(includeSingleAccessory && extras.some(c => c.pattern.test(message)))) return [];
   // Move a trailing artist to the same slot as an artist before the noun.
   const direct = requestText.replace(/\s*,?\s+please$/i, "")
@@ -331,7 +336,7 @@ function parsePieces(message: string, includeSingleAccessory: boolean, directSea
     const soft = /\b(?:prefer|preferably|ideally|preferred|optional|if possible|open to)\b/i.test(part);
     if (pattern === clothing && audience === "any") return [];
     const leather = pattern === jacket && /\bleather\b/i.test(part) && !/\b(?:no|without|avoid|except) leather\b/i.test(part);
-    if (!(singleDirect && leather) && (pattern === jacket || pattern === coat) && audience === "any" && !colors.length && !excluded.length && !/\bunisex\b/i.test(part)) return [];
+    if (!directSearch && (pattern === jacket || pattern === coat) && audience === "any" && !colors.length && !excluded.length && !/\bunisex\b/i.test(part)) return [];
     const suffix = part.slice(match.index + match[0].length).trim();
     // Never cut a list short at a price, brand, second sentence or recipient.
     if (suffix && !/^(?:[.?!]|that (?:fit|match|go with)|to (?:fit|match|go with)|in |for |under |up to |at most |below |over |size |with (?:my|this|her|his)|\$)/i.test(suffix)) return [];
@@ -345,13 +350,14 @@ function parsePieces(message: string, includeSingleAccessory: boolean, directSea
     const category = swimTop.test(part) ? "Swim tops" : swimBottom.test(part) ? "Swim bottoms" : label;
     const verifyProduct = pattern === shirt || pattern === hosiery;
     // A single explicit product needs the same title check as a companion in a list.
-    const directGarment = singleDirect && (pattern === boots || pattern === jeans || pattern === jacket);
+    const directGarment = directSearch && (pattern === jeans || pattern === jacket ||
+      pattern === coat || pattern === dress || (pattern === boots && directBoots));
     const phrase = design ? fold(design).replace(/[^a-z0-9]+/g, " ").trim() : pattern === shirt ? shirtPhrase(words) : "";
     const accepts = (title: string, listedColor?: string) => {
       if (forbidden.some(p => p.test(title))) return false;
       if (directSearch) title = soldName(title);
-      if (directGarment && (otherProduct.test(title) || craftProduct.test(title) || nonHuman.test(title))) return false;
-      if (singleDirect && leather && !/\bleather\b/i.test(title)) return false;
+      if (directGarment && wrongProduct(title)) return false;
+      if (directSearch && leather && !/\bleather\b/i.test(title)) return false;
       if (verifyProduct && !sellsPiece(pattern, title, phrase, directSearch)) return false;
       if (only && /\bt[ -]?shirts?\b/i.test(query) && !/\b(?:t[ -]?shirts?|tees?)\b/i.test(title)) return false;
       if ((only || parts.length > 1) && (pattern === dress || extras.some(c => c.pattern === pattern)) && !pattern.test(title)) return false;

@@ -96,6 +96,58 @@ for (const path of ["/api/store-search", "/api/search"]) {
     });
   }
 
+  // Size, price and color alone cannot fill a slot with another product.
+  for (const wording of ["size XL", "in XL"]) {
+    test.each([
+      ["jacket", "jacket repair patch", "patch pocket jacket"],
+      ["jeans", "belt for jeans", "jeans with a belt"],
+      ["dress", "dress shirt", "cap sleeve dress"],
+      ["coat", "coat hanger", "belted coat"],
+    ])("sized category %s rejects a %s and keeps a %s, " + wording + " on " + path, async (kind, wrong, right) => {
+      const request = "Black " + kind + " " + wording + " under $70";
+      const decoy = product(89, "Black " + wrong, [variant(310, "XL", "Black", 2600)]);
+      const wanted = variant(211, "XL", "Black", 5900);
+      const good = product(90, "Black " + right, [wanted]);
+      for (const location of ["absent", "later", "first"]) {
+        clearShopCache();
+        const { search, storeCalls } = await fixture(cursor => cursor
+          ? page(location === "later" ? [good] : [])
+          : page(location === "first" ? [good, decoy] : [decoy], "next"));
+        const results = await search(request);
+        if (location === "absent") expect(results).toEqual([]);
+        else expect(results).toMatchObject([{ url: wanted.url, priceCents: 5900, image: wanted.media[0].url,
+          store: wanted.seller.name, variantId: wanted.id }]);
+        expect(storeCalls).toHaveLength(location === "first" ? 1 : 2);
+      }
+    });
+
+    test.each(["jacket", "jeans", "dress", "shirt", "coat"])(
+      "sized category %s " + wording + " on " + path, async garment => {
+        const request = "Black " + garment + " " + wording + " under $70";
+        const other = product(1, "Black scarf", [variant(310, "XL", "Black", 2600)]);
+        const poster = product(2, "Black " + garment + " poster", [variant(311, "XL", "Black", 1800)]);
+        const wanted = variant(211, "XL", "Black", 5900);
+        const good = product(90, "Black " + garment, [variant(210, "M", "Black"), wanted]);
+        for (const location of ["later", "absent", "first"]) {
+          clearShopCache();
+          const { search, storeCalls } = await fixture(cursor => cursor
+            ? page(location === "later" ? [good] : [other])
+            : page([other, poster, ...(location === "first" ? [good] : [])], "next"));
+          const items = await search(request);
+          expect(items.map((item: { url: string }) => item.url), location)
+            .toEqual(location === "absent" ? [] : [wanted.url]);
+          expect(storeCalls).toHaveLength(location === "first" ? 1 : 2);
+          expect(storeCalls.every(call => call.query === request && call.filters.price?.max === 7000)).toBe(true);
+        }
+      });
+  }
+
+  test.each(["Jacket size XL", "Coat in XL", "Leather jacket size XL", "Dress size XL"])(
+    "sized category without a color %s on " + path, async request => {
+      const { search } = await fixture(() => page([product(1, "Scarf", [variant(1, "XL")])]));
+      expect(await search(request)).toEqual([]);
+    });
+
   test("letter size retains the requested garment, price, stock and seller color on " + path, async () => {
     const xl = variant(130, "XL", "Black", 7000);
     const soldOut = { ...variant(113, "XL", "Black", 5900), availability: { available: false } };
