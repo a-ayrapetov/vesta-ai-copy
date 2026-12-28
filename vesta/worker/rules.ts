@@ -1,3 +1,4 @@
+import { swimPiece } from "../shared/swim";
 /**
  * The free stylist: no AI, no key, no cost. Reads what was typed with word lists
  * and searches real stores with the shopper's own words. It answers when every AI
@@ -82,13 +83,10 @@ function matchesPiece(pattern: RegExp, query: string, title: string) {
   if (pattern === shirt && /\bdress shirts?\b/i.test(query)) return /\bdress[ -]shirts?\b/i.test(title);
   if (pattern === dress) return dress.test(title) && !/\bdress (?:shirts?|shoes?|pants|socks?)\b/i.test(title);
   if (pattern !== swim) return true;
-  if (!swim.test(title) || /\b(?:cover[ -]?ups?|sold separately|board shorts?|trunks?|bikini briefs?)\b/i.test(title)) return false;
-  const top = /\btops?\b/i.test(title), bottom = /\bbottoms?\b/i.test(title);
-  if (swimTop.test(query)) return top && !bottom && !/\bsets?\b/i.test(title);
-  if (swimBottom.test(query)) return bottom && !top && !/\bsets?\b/i.test(title);
-  if (top !== bottom || /\b(?:tops?|bottoms?) only\b/i.test(title)) return false;
+  if (!swim.test(title) || /\b(?:cover[ -]?ups?|board shorts?|trunks?|bikini briefs?)\b/i.test(title)) return false;
   if (/\bbikinis?\b/i.test(query) && !/\bbikinis?\b/i.test(title)) return false;
-  return !/\bsets?\b/i.test(query) || /\b(?:sets?|(?:2|two)[ -]piece)\b/i.test(title) || (top && bottom);
+  const role = swimTop.test(query) ? "top" : swimBottom.test(query) ? "bottom" : "set";
+  return swimPiece(title) === role;
 }
 
 /** An explicit shopping list takes priority over a complete look suggested from a photo.
@@ -148,7 +146,7 @@ export function requestedSeparates(message: string) {
     };
     const strict = excluded.length > 0 || (!soft && colors.length > 0) || /\bunisex\b/i.test(part);
     pieces.push({ label: category, query, audience, requestedSize: singleSize(part), prices: itemPrices(part), strict, colors,
-      accepts, matches: (q: string, label = "") =>
+      accepts, matches: (q: string, label: string = ""): boolean =>
       pattern.test(q) && detectAnchorCategory(q.replace(pattern, "")) === "unknown" && words.every(word => fold(q + " " + label).includes(word)) &&
       (department(q) === "any" || department(q) === audience) && (pattern !== swim || q.toLowerCase() === query) });
   }

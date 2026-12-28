@@ -5,6 +5,10 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 
 
 
+## 2026-12-27 | Align the discovery and fitting listing checks
+
+An ambiguous bikini listing could be returned for a full set and then blocked at fitting. Require the same explicit contents for search results and fitting, including when a top mentions separately sold matching bottoms. A product title is insufficient to verify opacity. Keep the product inspection. Test explicit terms, department and size in test/discovery.test.ts.
+
 ## 2026-12-27 | Exact selection for opaque swim replacements
 
 The two selected references previously followed the shirt path. A fastened coat blocked a complete outfit and a generic match could hide a substituted half. The fitting now maps both halves to their original images, requests no extra layers and verifies each component and the independent body comparison. A single half keeps the other garment. Unclear contents and duplicate slots stop before model inspection. Ask suppresses a conflicting shortcut in either order. The adult, identity, opacity, consent, moderation and spending gates still apply.

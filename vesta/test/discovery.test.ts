@@ -107,9 +107,10 @@ for (const planned of [false, true]) {
     ["bikini top and bottom set", "masculine", "bikini set", "any"],
     ["men's black shirt", "feminine", "black shirt", "Male"],
   ] as const)("explicit garment %s beats a conflicting preference, planner " + planned, async (words, profile, query, audience) => {
-    const result = await discover(words, profile, planned, true);
+    const title = /bikini$/.test(query) ? query + " set" : query;
+    const result = await discover(words, profile, planned, true, { title });
     expect(result.calls).toEqual([{ query, audience }]);
-    expect(result.items.map(i => i.name)).toEqual([query]);
+    expect(result.items.map(i => i.name)).toEqual([title]);
   });
 
   test.each([
@@ -133,6 +134,8 @@ for (const planned of [false, true]) {
   test.each([
     ["red dress", "red dress shirt"], ["opaque bikini", "opaque bikini top"],
     ["bikini top", "bikini bottoms"], ["bikini set", "bikini top sold separately"],
+    ["opaque bikini", "Opaque bikini"], ["bikini", "Bikini set (bottom not included)"],
+    ["bikini", "Bikini top and bottoms"], ["bikini", "Bikini top and bottoms sold individually"],
     ["bikini", "board shorts"], ["black swimsuit", "swimsuit cover-up"],
   ])("reject a substitute for %s: %s, planner " + planned, async (message, title) => {
     const result = await discover(message, "feminine", planned, true, { title });
@@ -183,3 +186,10 @@ test("a teen's restricted photo request cannot reactivate a search the planner r
   expect(result.calls).toEqual([]);
   expect(result.items).toEqual([]);
 });
+
+
+test.each(["Bikini top, matching bottoms sold separately", "Bikini set top only"])(
+  "a single purchased upper remains searchable by its own title %s", async title => {
+    const result = await discover("bikini top", "feminine", false, false, { title });
+    expect(result.items.map(item => item.name)).toEqual([title]);
+  });
