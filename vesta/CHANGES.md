@@ -4,6 +4,12 @@ Anisa's original is untouched: `AnisaAl/vesta-ai-copy`, and the `main` branch he
 branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git log -- vesta`.
 
 
+## 2026-12-27 | Interrupted text chat
+
+| Shopper problem | Change | Evidence |
+|---|---|---|
+| Try now could request AI again after promising to retry without it. | Preserve the attempt count when waking the queue. An offline draft gets its first full send. Interrupted text retries use rules. | In offline Chromium, two simulated connection resets reproduced three full requests before the fix. Afterward only the first request allowed AI. All five Ask recovery scenarios and both server retry checks passed locally. |
+
 ## 2026-12-27 | Product references and extra clothing
 
 | Shopper problem | Change | Evidence |

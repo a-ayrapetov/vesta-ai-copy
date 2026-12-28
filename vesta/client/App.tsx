@@ -202,14 +202,14 @@ function Vesta() {
   };
   const sending = (id: string) => now.current.questions.some(q => q.chatId === id && q.state === "asking");
   const flushing = useRef(false);
-  const flush = async (retryId?: string) => {
+  const flush = async () => {
     if (flushing.current) return;
     flushing.current = true;
     try {
       for (;;) {
         const next = now.current.questions.find(q => q.state === "waiting" && !sending(q.chatId));
-        // Even a deliberate retry needs the answers to earlier questions for context.
-        if (!next || !await send(next.id === retryId ? { ...next, tries: 0 } : next)) break;
+        // Try now only wakes the queue. Keep the attempt count so interrupted text retries without AI.
+        if (!next || !await send(next)) break;
       }
     } finally { flushing.current = false; }
   };
@@ -282,7 +282,7 @@ function Vesta() {
   const again = (id: string) => {
     const q = now.current.questions.find((x) => x.id === id);
     if (!q || q.lostPhoto || sending(q.chatId)) return;
-    if (q.state === "waiting") void flush(id);
+    if (q.state === "waiting") void flush();
     else void send({ ...q, tries: 0 }).then((through) => { if (through) void flush(); });
   };
 
