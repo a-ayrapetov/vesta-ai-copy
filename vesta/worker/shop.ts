@@ -45,8 +45,13 @@ function httpsUrl(value: unknown): string | null {
   }
 }
 
-type SizeOffer = Pick<Item, "url" | "store" | "image"> & { size: string; priceCents: number };
-type CatalogItem = Item & { sizeOffers?: SizeOffer[] };
+type SizeOffer = Pick<Item, "url" | "store" | "image" | "variantId" | "sellerId"> & { size: string; priceCents: number };
+type CatalogItem = Item & { sizeOffers?: SizeOffer[]; featuredSize?: string | null };
+
+function identity(variant: any) {
+  const id = (value: unknown) => typeof value === "string" && value.length <= 200 && value.trim() ? value : undefined;
+  return { variantId: id(variant.id), sellerId: id(variant.seller?.id) };
+}
 export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "minPriceCents" | "maxPriceCents" | "sizeOffers" | "requestedSize"> = {}): CatalogItem | null {
   if (!Array.isArray(product?.variants)) return null;
   const size = (options: any) => Array.isArray(options) ? options.find(o => /size/i.test(o?.name ?? "")) : undefined;
@@ -100,7 +105,7 @@ export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "
       const limit = wanted && !selected ? 19 : 20;
       if (previous ? previous.priceCents <= amount : bySize.size >= limit) continue;
       if (!isFake(String(product.title), amount)) bySize.set(key, {
-        size: label, url: httpsUrl(v.url)!, priceCents: amount, store: plain(v.seller?.name), image,
+        ...identity(v), size: label, url: httpsUrl(v.url)!, priceCents: amount, store: plain(v.seller?.name), image,
       });
     }
   }
@@ -127,7 +132,8 @@ export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "
     priceCents: price.amount,
     currency: price.currency,
     ...(bounds.sizeOffers
-      ? { sizes: [...bySize.values()].map(o => o.size), sizeOffers: [...bySize.values()] }
+      ? { ...identity(variant), featuredSize: plain(size(variant.options)?.label) || null,
+          sizes: [...bySize.values()].map(o => o.size), sizeOffers: [...bySize.values()] }
       : { sizes: [...labels].filter(label => !blocked.has(sizeKey(label)) && offers.get(label) !== false).slice(0, 20) }),
     ...(rating?.count > 0 ? { rating: { value: Math.round(rating.value * 10) / 10, count: rating.count } } : {}),
     about: plain(product.description?.plain).slice(0, 400),

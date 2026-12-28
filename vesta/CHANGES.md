@@ -5,6 +5,7 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 
 
 
+
 ## 2026-12-27 | Preserve references and category synonyms
 
 Two existing offline tests turned red after explicit query matching. A coordinating coat was mistaken for a second request before the shopper could see shirts. Bomber listings with no literal jacket noun lost the recorded sizes. Classify the requested phrase before the styling reference and recognize bomber jackets while still requiring the selected color. Retain the grouping control in test/server.test.ts.
@@ -18,6 +19,13 @@ An ambiguous bikini listing could be returned for a full set and then blocked at
 The two selected references previously followed the shirt path. A fastened coat blocked a complete outfit and a generic match could hide a substituted half. The fitting now maps both halves to their original images, requests no extra layers and verifies each component and the independent body comparison. A single half keeps the other garment. Unclear contents and duplicate slots stop before model inspection. Ask suppresses a conflicting shortcut in either order. The adult, identity, opacity, consent, moderation and spending gates still apply.
 
 An independent challenge also showed that single swim garments and jeans lacked the pose question. Request it for every preview, retaining full-outfit side-by-side review. Synthetic regression evidence in test/tryon-quality.test.ts and test/swim.test.ts. True photo quality and media permission remain open.
+
+## 2026-12-27 | Product pages shared by several variants
+
+| Shopper problem | Change | Evidence |
+|---|---|---|
+| The first photo could show size M even though selecting M changed the image or seller at the same price and URL. | Keep the catalog variant, seller IDs and featured size together through local filtering. For older results compare the photo and seller as well as the link and price. Leave ambiguous labels unset until a size is chosen. | Five synthetic cases failed on d123111. A sixth caught a price-only filter picking one size from a shared offer. All six and forty existing size checks passed offline with the actual storefront script and Worker conversion. Retailer inventory was simulated. |
+
 
 ## 2026-12-27 | Fitting recovery after exclusions
 

@@ -171,26 +171,38 @@ products.addEventListener("touchend", event => {
   if (hit === products || hit?.matches("#products > article")) event.preventDefault();
 }, { passive: false });
 
+// A seller may reuse the same landing page, price or photo for several variants.
+// Old results lack IDs. Only accept a consistent match across all available fields.
+function sameOffer(item, offer) {
+  return item.url === offer.url && item.priceCents === offer.priceCents &&
+    item.image === offer.image && item.store === offer.store &&
+    item.variantId === offer.variantId && item.sellerId === offer.sellerId;
+}
+
 function render() {
   const visible = [];
   const ceiling = price.value ? Number(price.value) * 100 : Infinity;
   const matchesSize = label => !size.value || label.toLowerCase() === size.value.toLowerCase();
-  for (const { sizeOffers, ...item } of items) {
+  for (const { sizeOffers, featuredSize, ...item } of items) {
     if (size.value && !item.sizes.some(matchesSize)) continue;
     let sizeLabel = "";
+    let knownSize = featuredSize;
     if (sizeOffers && (size.value || item.priceCents > ceiling)) {
       const offer = sizeOffers.find(o => matchesSize(o.size) && o.priceCents <= ceiling);
       if (!offer || !secure(offer.url) || !secure(offer.image) || !(offer.priceCents > 0)) continue;
       // The card, seller link and private save all use this same offer.
-      const featured = offer.url === item.url && offer.priceCents === item.priceCents && offer.image === item.image;
-      sizeLabel = size.value ? offer.size : "";
+      const featured = sameOffer(item, offer) && (featuredSize === undefined || featuredSize === offer.size);
+      if (size.value) sizeLabel = offer.size;
+      else knownSize = undefined; // A price filter did not choose a size.
       Object.assign(item, { priceCents: offer.priceCents, url: offer.url, store: offer.store,
-        image: offer.image, images: featured ? item.images : [offer.image] });
+        variantId: offer.variantId, sellerId: offer.sellerId, image: offer.image, images: featured ? item.images : [offer.image] });
     }
     if (item.priceCents <= ceiling) {
       // A size list alone cannot identify the linked variant.
       if (sizeOffers) {
-        const sizes = sizeOffers.filter(o => o.url === item.url && o.priceCents === item.priceCents).map(o => o.size);
+        // An explicitly unlabelled featured listing stays unlabelled until a size is chosen.
+        const sizes = sizeOffers.filter(o => sameOffer(item, o) &&
+          (knownSize === undefined || knownSize === o.size)).map(o => o.size);
         if (!sizeLabel && sizes.length === 1) sizeLabel = sizes[0];
         item.sizes = sizeLabel ? [sizeLabel] : sizes;
         // The product gallery may include another variant's lead photo.

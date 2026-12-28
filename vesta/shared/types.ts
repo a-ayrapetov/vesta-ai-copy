@@ -3,6 +3,9 @@ export interface Item {
   id: string;
   /** The store search's own id, used for "more like this". Missing on the shopper's own pieces. */
   gid?: string;
+  /** Catalog identifiers are scoped to the seller. Keep the product id for existing links. */
+  variantId?: string;
+  sellerId?: string;
   name: string;
   image: string;
   images: string[];
