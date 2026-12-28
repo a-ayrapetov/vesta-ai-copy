@@ -471,7 +471,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
     const packed = new Response(form);
     const remaining = deadline - Date.now();
     if (remaining < MIN_DRAW_WINDOW_MS) throw new Error("No time left for review");
-    // Leave room for the faster editor and independent checks when Dev stalls.
+    // Keep a review margin. A timed-out dispatch may still be running at the provider.
     const left = Math.min("steps" in model ? 35_000 : TIMEOUT_MS, remaining - 5_000);
     markSent();
     const result: any = await Promise.race([
@@ -649,9 +649,9 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       }
       const message = (error instanceof Error ? error.message : String(error)).slice(0, 300);
       console.error(`${model.id} failed after ${Date.now() - started} ms`);
-      if (error instanceof DrawTimeout && dispatched && "steps" in model && tries === 1) {
+      if (error instanceof DrawTimeout) {
         why = "The preview took too long. Please try again in a minute.";
-        continue;
+        break;
       }
       // A moderation refusal ends the request, including ambiguous provider codes.
       why = /\b3030\b/.test(message)

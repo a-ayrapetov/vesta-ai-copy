@@ -49,7 +49,7 @@ const separates = ["Motörhead England Tee", "Black Celestial Fishnet Tights"];
 test("partial fitting identifies original positions even with a missing first reference", async () => {
   const { answer } = await preview(["Cap", ...separates], [{}], { missingImage: 0, input: { bare3: 0.99 } });
   expect(answer.status).toBe(422);
-  expect(answer.headers.get("x-vesta-review")).toBe("photo");
+  expect(answer.headers.get("x-vesta-review")).toBe("selection");
   expect(answer.data.message).toMatch(/Pieces 1, 3 unavailable.*1 of 3/);
 });
 
@@ -110,7 +110,7 @@ test("hosiery is a layer and never passes as opaque bottoms for coverage", async
 test.each([{ bare3: 0.99 }, { visibleLegs: 0.1 }])("hosiery omission requires a new choice before drawing %j", async input => {
   const { answer, drawn } = await preview(separates, [{}], { input });
   expect(answer.status).toBe(422);
-  expect(answer.headers.get("x-vesta-review")).toBe("photo");
+  expect(answer.headers.get("x-vesta-review")).toBe("selection");
   expect(answer.data.message).toMatch(/hosiery/i);
   expect(drawn).toBe(0);
 });
@@ -303,7 +303,7 @@ test.each([
   const { answer, drawn } = await preview([...names], [{}], options);
   expect(answer.status).toBe(422);
   expect(answer.data.message).toMatch(notice);
-  expect(answer.headers.get("x-vesta-review")).toBe("photo");
+  expect(answer.headers.get("x-vesta-review")).toBe("selection");
   expect(drawn).toBe(0);
 });
 

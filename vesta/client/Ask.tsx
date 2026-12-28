@@ -1,3 +1,4 @@
+import { lookTotal } from "../shared/offerKey";
 import { visitorScope, localKey } from "./workspace";
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
 import type { ChatRequest, Idea, Turn } from "../shared/types";
@@ -109,8 +110,8 @@ function WearLook({ turn }: { turn: Turn }) {
     return !item || kinds.has(key) ? [] : (kinds.add(key), [item]);
   }).slice(0, 4);
   if (look.length < 2) return null;
-  const together = look.reduce((sum, item) => sum + (item.priceCents ?? 0), 0);
-  return <div className="wear-look"><button className="button main" onClick={() => wear(look)}><Icon name="photo" />See this look on me</button><p className="quiet small-print">The first of each, {money(together)} together.</p></div>;
+  const together = lookTotal(look);
+  return <div className="wear-look"><button className="button main" onClick={() => wear(look)}><Icon name="photo" />See this look on me</button><p className="quiet small-print">{together === undefined ? "Check each price at the store." : `The first of each, ${money(together)} together.`}</p></div>;
 }
 
 function AppleGuide() {

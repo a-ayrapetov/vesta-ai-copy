@@ -144,3 +144,9 @@ test("a photo fallback uses only garment words and respects the price cap withou
   expect(request.filters.price).toEqual({ max: 5000 });
   expect(prices).toEqual([2999, 4500, 4999]);
 });
+
+test.each([{}, { priceCents: 700, currency: "EUR" }])("an incomplete or mixed look cannot advertise a USD total for %j", async other => {
+  const { lookTotal } = await import("../shared/offerKey");
+  expect(lookTotal([{ priceCents: 3000 }, other])).toBeUndefined();
+  expect(lookTotal([{ priceCents: 3000 }, { priceCents: 1399, currency: "USD" }])).toBe(4399);
+});

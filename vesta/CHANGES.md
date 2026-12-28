@@ -3,6 +3,14 @@
 Anisa's original is untouched: `AnisaAl/vesta-ai-copy`, and the `main` branch here. Everything below is on
 branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git log -- vesta`.
 
+## 2026-12-27 | Dispatch and checkout
+
+| Shopper problem | Change | Evidence |
+|---|---|---|
+| A timeout could start a second generation while the first was still running. | End the request and retain the charge on uncertain dispatch. | A stalled editor with a synthetic clock now requires one dispatch and zero output reviews. |
+| Missing and mixed-currency prices could appear in a dollar total. | Share the Saved price policy with chat and ask shoppers to reselect their size at the retailer. | Missing and EUR examples, USD cents control. |
+| An unrelated validation error could offer another attempt. | Reserve the selection review marker for piece preflight, keeping photo review separate. | Headless refusal, selection and recovery checks. |
+
 ## 2026-12-27 | Confirm the exact outfit before generation
 
 | Shopper problem | Change | Evidence |

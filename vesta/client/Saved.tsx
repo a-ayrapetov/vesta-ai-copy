@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link } from "wouter";
 import type { Item } from "../shared/types";
-import { offerKey as offer, legacyOffer } from "../shared/offerKey";
+import { offerKey as offer, legacyOffer, lookTotal } from "../shared/offerKey";
 import { garmentOf } from "../worker/words";
 import { money, photoAt } from "./api";
 import { Card, useOpenItem, useWear } from "./Rail";
@@ -11,8 +11,10 @@ import { useMine } from "./Mine";
 import * as store from "./store";
 import "./Saved.css";
 
-const price = (items: Item[]) => items.every(item => item.priceCents !== undefined && (!item.currency || item.currency === "USD"))
-  ? money(items.reduce((sum, item) => sum + item.priceCents!, 0)) : "Check prices";
+function price(items: Item[]) {
+  const total = lookTotal(items);
+  return total === undefined ? "Check prices" : money(total);
+}
 
 export function Saved({ message, savingOffer }: { message?: string; savingOffer?: boolean }) {
   const { ready, saved, problem, temporary } = useMine();
@@ -112,7 +114,7 @@ export function Saved({ message, savingOffer }: { message?: string; savingOffer?
                 <button className="look-take" aria-label={`Take out ${item.name}`} onClick={() => toggle(offer(item))}><Icon name="close" /></button>
               </li>)}
             </ul>
-            <p className="quiet small-print">Before tax and shipping. Select a piece to check stock and price.</p>
+            <p className="quiet small-print">Saved prices exclude tax and shipping. Check the current price and select your size again at the store.</p>
             {!duplicate && !missingPhoto && <button type="button" className="button main small" onClick={event => {
               event.currentTarget.focus({ preventScroll: true });
               wear(chosen);

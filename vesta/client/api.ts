@@ -25,10 +25,13 @@ async function dispatch(method: string, path: string, body?: unknown, accept = "
     throw new Offline();
   }
   if (res.ok) return res;
-  const { message } = (await res.json().catch(() => ({}))) as { message?: string };
-  if (method === "POST" && path === "tryon" && (res.status === 503 || res.status === 422) && res.headers.get("X-Vesta-Review") === "photo") {
+  const details = await res.json().catch(() => null) as { message?: unknown } | null;
+  const message = typeof details?.message === "string" ? details.message.trim() : "";
+  const review = res.headers.get("X-Vesta-Review");
+  if (message && method === "POST" && path === "tryon" &&
+      ((res.status === 503 && review === "photo") || (res.status === 422 && review === "selection"))) {
     if (!await isCurrentPage()) throw new StorageError("Your data was deleted.");
-    throw new PhotoReviewRequired(message || "I couldn't verify the preview.");
+    throw new PhotoReviewRequired(message);
   }
   throw new Error(message || "Something broke. Try again.");
 }

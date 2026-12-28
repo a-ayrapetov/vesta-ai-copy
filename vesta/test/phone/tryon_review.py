@@ -42,8 +42,11 @@ def check(browser, case):
             attempts.append(req.post_data_json)
             if reply == "offline":
                 return route.abort()
+            if reply == "null":
+                return route.fulfill(status=422, headers={"X-Vesta-Review": "selection"},
+                                     content_type="application/json", body="null")
             if reply == "subset":
-                return route.fulfill(status=422, headers={"X-Vesta-Review": "photo"},
+                return route.fulfill(status=422, headers={"X-Vesta-Review": "selection"},
                                      json={"message": "Piece 2 unavailable. Review your selection."})
             if reply == "partial":
                 return route.fulfill(path=DIST / "shop/campaign.webp",
@@ -178,15 +181,18 @@ def check(browser, case):
             assert attempts[2]["photo"] == attempts[1]["photo"] != attempts[0]["photo"]
             assert saved_photo() == attempts[0]["photo"]
         elif case == "gates":
-            for reply in ("invalid", "limit", "unavailable", "offline"):
+            for reply in ("invalid", "null", "limit", "unavailable", "offline"):
                 send()
                 if reply == "offline":
                     offline.wait_for()
                 else:
-                    expect(alert).to_have_text("Preview unavailable")
+                    if reply == "null":
+                        expect(alert).to_contain_text("Try again.")
+                    else:
+                        expect(alert).to_have_text("Preview unavailable")
                     assert not offline.count()
                 assert not again.count()
-            assert len(attempts) == 4
+            assert len(attempts) == 5
         elif case == "replacement":
             send()
             again.wait_for()

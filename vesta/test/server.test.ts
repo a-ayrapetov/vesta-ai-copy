@@ -2255,17 +2255,18 @@ test("fitting review link: no offer on an unavailable verifier or a refused allo
     expect(res.headers.get("x-vesta-review")).toBeNull();
   }
 });
-test("outfit outage: a timed-out Dev still costs money and only a checked Klein image gets through", async () => {
+test("outfit outage: a timed-out edit keeps its charge and stops before any second dispatch", async () => {
   const { browser, aiCalls, env } = await server({ ai: c =>
     c.model.endsWith("flux-2-dev") ? new Promise(() => {}) : dresser()(c) });
   const original = globalThis.setTimeout;
   vi.stubGlobal("setTimeout", (fn: () => void, ms: number, ...args: unknown[]) =>
     original(fn, ms >= 30_000 && ms <= 45_000 ? 1 : ms, ...args));
   const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment("Men's navy 2-piece suit")] }));
-  expect(res.status).toBe(200);
-  expect(aiCalls.filter(isTryOn).map(c => c.model.split("-").at(-1))).toEqual(["dev", "9b"]);
-  expect(aiCalls.filter(isDressReview)).toHaveLength(1);
-  expect(await balance(env.DB)).toBeGreaterThan(77_250 + 18_000);
+  expect(res.status).toBe(503);
+  expect(res.data.message).toMatch(/too long/i);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(1);
+  expect(aiCalls.filter(isDressReview)).toHaveLength(0);
+  expect(await balance(env.DB)).toBeGreaterThan(77_250);
 });
 
 test("outfit outage: return the entire hold when preparing the upload runs into the review window", async () => {
@@ -2847,13 +2848,13 @@ test.each([
   expect(aiCalls.filter(isTryOn)).toHaveLength(pictures);
 });
 
-test("of two pairs of jeans she wears one", async () => {
+test("two pairs of jeans require choosing one before drawing", async () => {
   const { browser, aiCalls } = await server({ ai: dresser() });
-  await (await browser()).send("POST", "/api/tryon", wear({ garments: ["Straight leg jeans", "Bootcut jeans", "White tee"].map(garment) }));
-  const prompt = (await sentForm(aiCalls.find(isTryOn)!)).get("prompt");
-  expect(prompt).toContain("Straight leg jeans");
-  expect(prompt).not.toContain("Bootcut");
-  expect(prompt).toContain("White tee");
+  const reply = await (await browser()).send("POST", "/api/tryon", wear({ garments: ["Straight leg jeans", "Bootcut jeans", "White tee"].map(garment) }));
+  expect(reply.status).toBe(422);
+  expect(reply.data.message).toMatch(/Piece 2 unavailable.*same kind/);
+  expect(reply.headers.get("x-vesta-review")).toBe("selection");
+  expect(aiCalls.some(isTryOn)).toBe(false);
 });
 
 // Real scores from clef-2, 2026-12-24: photos in kids' and teen listings got up to 0.73 for "adult", grown women 0.95 and more
