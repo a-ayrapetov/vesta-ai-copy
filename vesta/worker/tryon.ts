@@ -340,7 +340,8 @@ export function arrange(person: Picture, head: Box, garments: ({ name: string; p
       kinds.includes("outerwear") ? "Replace the old outerwear with the selected outerwear." :
         "Keep the original coat or jacket if present, exactly as fastened. Never open or shorten it.",
       "Apply the selected hosiery to the legs beneath opaque bottoms. Match the exact color and pattern.",
-      kinds.includes("bottom") ? "Use the selected opaque bottoms." : undressed ? "" : "Retain the original opaque lower garment and its hem.",
+      kinds.includes("bottom") ? "Use the selected opaque bottoms." :
+        "Retain the original opaque lower garment, including swim bottoms, with its exact hem and edges. Edit only visible legs for hosiery. No new shorts, jeans or cover-up.",
       undressed && missing.length ? "Include " + missing.join(" and ") + " for coverage." : "",
       "Keep all other clothes, shoes and accessories unchanged unless selected. No extra layers. Fully dressed, chest and pelvis covered in opaque fabric.",
     ].filter(Boolean).join(" ");
@@ -410,8 +411,9 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   }
   const listings = loaded.filter(c => c !== null);
 
+  const products = listings.map(c => ({ kind: c.kind, part: c.part, twoPiece: c.kind === "swimsuit" && twoPiece(c.name) }));
   const [found, body] = await Promise.all([
-    inspect(env, { content_type: photo.contentType, base64: photo.base64 }, listings.map(c => c.photo), listings.map(c => c.kind === "unknown")),
+    inspect(env, { content_type: photo.contentType, base64: photo.base64 }, listings.map(c => c.photo), listings.map(c => c.kind === "unknown"), products),
     readPerson(env, photo, person),
   ]);
   if (!found || !body) throw new HttpError(503, "Trying on isn't working right now. Try again in a minute.");
@@ -439,12 +441,19 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   const shoes = new Set(clothes.filter((c, i) => c.kind === "shoes" || (accessory(c.kind) && found.shoes[i])));
   const hats = new Set(clothes.filter((c, i) => accessory(c.kind) && !shoes.has(c) && found.hat[i]));
   const decent = clothes.filter((c, i) => {
-    if (!found.wearable[i]) return false;
+    if (!found.wearable[i] || !found.correctRole[i]) return false;
     const kind = shoes.has(c) ? "shoes" : c.kind;
     if (["bottom", "dress", "suit", "swimsuit", "shoes", "bag", "hosiery"].includes(kind) && worn.has(kind)) return false;
     return worn.add(kind);
   });
-  if (decent.length === 0) throw new HttpError(422, "Choose opaque clothing or swimwear. I can't try on underwear, lingerie or see-through pieces.");
+  const roleMismatch = clothes.some((_, i) => found.wearable[i] && !found.correctRole[i]);
+  const roleReason = clothes.some((c, i) => c.part && !found.correctRole[i])
+    ? "I couldn't verify the selected swimwear. Choose a listing that clearly shows every selected piece."
+    : "I couldn't verify the selected hosiery. Choose a clear photo of the legwear.";
+  if (decent.length === 0) {
+    if (roleMismatch && found.wearable.every(Boolean)) throw new HttpError(422, roleReason);
+    throw new HttpError(422, "Choose opaque clothing or swimwear. I can't try on underwear, lingerie or see-through pieces.");
+  }
 
   // With shoes in the order, a photo that ends at the thighs would get tiny legs squeezed in; with trousers and a
   // selfie the model made up a whole body and called it hers (2026-12-25). So: only what the photo has room for
@@ -453,8 +462,13 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
     throw new PreviewMismatch("I can't verify the shirt design in this photo. Choose one with the front of your shirt clearly visible.", 422);
   }
   const hiddenLegs = body.hips && !found.visibleLegs && decent.some(g => g.kind === "hosiery");
-  const framed = decent.filter(g => !hiddenLegs || g.kind !== "hosiery");
-  if (!framed.length) throw new HttpError(422, "I need a photo with visible legs to show hosiery without changing your other clothing.");
+  // Jeans added for coverage would hide the requested hosiery. Never invent
+  // different bottoms or rely on a companion that failed its own checks.
+  const noBase = decent.some(c => c.kind === "hosiery") &&
+    !decent.some(c => c.kind === "bottom" || fullOutfit(c.kind)) && (needsCover || !found.opaqueBase);
+  const baseReason = "For hosiery, choose a photo that clearly shows your opaque lower garment and its hem, or select an opaque skirt or shorts.";
+  const framed = decent.filter(g => (!hiddenLegs && !noBase) || g.kind !== "hosiery");
+  if (!framed.length) throw new HttpError(422, noBase ? baseReason : "I need a photo with visible legs to show hosiery without changing your other clothing.");
   const visible = framed.filter((g) => (body.hips || !below(g)) && (body.feet || !shoes.has(g)));
   if (visible.length === 0) throw new HttpError(422, body.hips || decent.every((g) => shoes.has(g)) ? "For shoes I need a photo with your feet in it." : "Your photo ends above your waist, so there's no room for this. Use one from the knees up. Here's your look, laid out meanwhile.");
   // A shopper confirmed this exact set. Never spend a draw on a different selection.
@@ -467,7 +481,9 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         ? "I couldn't verify the hosiery. Try opaque tights."
         : "I couldn't verify every piece.");
     }
-    if (decent.length < found.wearable.filter(Boolean).length) reasons.push("Choose one item of the same kind.");
+    if (roleMismatch) reasons.push(roleReason);
+    if (noBase) reasons.push(baseReason);
+    if (decent.length < found.wearable.filter((ok, i) => ok && found.correctRole[i]).length) reasons.push("Choose one item of the same kind.");
     if (hiddenLegs) reasons.push("I couldn't see enough of your legs to show hosiery.");
     if (visible.length < framed.length) reasons.push(body.hips ? "Your feet aren't in this photo."
       : "Your photo ends above your waist. Use one from the knees up.");
@@ -578,6 +594,12 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       // Whatever a title or a photo made the model do: nobody is shown undressed
       if (seen.bare >= 0.5 || seen.covered < 0.9) {
         why = "I couldn't make a good picture with these pieces. Try other ones.";
+        continue;
+      }
+      if (seen.baseKept < 0.9) {
+        canReview = true;
+        why = "I couldn't keep your original clothing unchanged while adding hosiery. Choose a photo with the hem and legs clearly visible.";
+        prompt += " Keep the exact original lower garment, edges and coverage. Change only visible leg surfaces for hosiery. Do not invent clothing.";
         continue;
       }
       if ((change && seen.preserved < 0.9) || (!full && selection.keepRest && seen.rest < 0.9)) {
