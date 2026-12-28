@@ -28,7 +28,7 @@ const variant = (id: number, label: string, amount: number, available = true) =>
 });
 
 async function discover(message: string, audience: "masculine" | "feminine", planned: boolean, photo = false,
-    options: { title?: string; plan?: object; prior?: string[]; added?: number } = {}) {
+    options: { title?: string; plan?: object; prior?: string[]; added?: number; stock?: string[] } = {}) {
   const calls: { query: string; audience: string; ceiling?: number }[] = [];
   planner.result = planned ? {
     audience, photo_shows: photo ? "shopper" : "none", asks_for: "outfit",
@@ -39,8 +39,10 @@ async function discover(message: string, audience: "masculine" | "feminine", pla
     const { query, filters } = JSON.parse(String(init.body)).params.arguments.catalog;
     const dept = filters.attributes?.[0].values[0] ?? "any";
     calls.push({ query, audience: dept, ceiling: filters.price?.max });
-    const products = !/dress|bikini|swimsuit|shirt|tights|stockings|jeans|clothing|jacket|coat/.test(query) ? [] : [{
-      id: String(query.length) + query[0].charCodeAt(0), title: options.title ?? query,
+    const available = options.stock ? options.stock.includes(query)
+      : /dress|bikini|swimsuit|shirt|tights|stockings|jeans|clothing|jacket|coat/.test(query);
+    const products = !available ? [] : [{
+      id: query.replace(/\W/g, ""), title: options.title ?? query,
       variants: options.added ? [variant(8, "M", options.added)] : [variant(1, "L", 2100), variant(2, "M", 10500), variant(3, "M", 4500), variant(4, "M", 1400, false),
         variant(5, "XL", 5900)],
     }];
@@ -50,7 +52,28 @@ async function discover(message: string, audience: "masculine" | "feminine", pla
     past: [{ ask: "men’s shirts", reply: "", shown: options.prior ?? [] }],
     ...(photo ? { photo: { contentType: "image/jpeg", base64: "" }, photoIntent: "me" as const } : {}) });
   expect(result.by).toBe(planned ? "ai" : "rules");
-  return { calls, items: result.rails.flatMap(rail => rail.items), reply: result.reply };
+  return { calls, items: result.rails.flatMap(rail => rail.items), labels: result.rails.map(rail => rail.label), reply: result.reply };
+}
+
+for (const reverse of [false, true]) {
+  for (const missing of [true, false]) {
+    test.each([
+      ["Black jacket size XL under $70", "Jackets", "black jacket", "yellow jacket"],
+      ["A navy dress", "Navy dress", "navy dress", "burgundy dress"],
+      ["a party dress", "Party dress", "navy dress", "burgundy dress"],
+    ])("one rail for %s, reversed " + reverse + ", first choice missing " + missing, async (message, label, query, alternate) => {
+      const searches = [query, alternate].map(query => ({ label, query }));
+      if (reverse) searches.reverse();
+      const result = await discover(message, "masculine", true, false, {
+        plan: { asks_for: "one garment", searches }, stock: missing ? [alternate] : [query, alternate],
+      });
+      const occasion = label === "Party dress";
+      const expected = [...(missing ? [] : [query]), ...(occasion ? [alternate] : [])];
+      expect(result.items.map(item => item.name).sort()).toEqual(expected.sort());
+      expect(result.labels).toHaveLength(expected.length ? 1 : 0);
+      if (occasion) expect(result.labels).toEqual([label]);
+    });
+  }
 }
 
 for (const planned of [false, true]) {

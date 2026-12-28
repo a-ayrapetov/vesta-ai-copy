@@ -262,8 +262,12 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
       pieces[0].prices.maxPriceCents = keep.cap;
       if (plan) plan.show_again = null;
     }
+    const firstLabel = plan?.searches[0]?.label.toLowerCase();
     const named = keep || r.photoIntent || pieces.length > 1 || pieces.some(piece => piece.audience !== "any" ||
-      (piece.strict && (plan?.searches.length === 1 || plan?.searches.every(s => piece.matches(s.query)))) ||
+      // Multiple phrasings of one row share the shopper's constraints. A
+      // conflicting alternate cannot turn a required color into a preference.
+      (piece.strict && (plan?.asks_for === "one garment" ||
+        plan?.searches.every(s => s.label.toLowerCase() === firstLabel))) ||
       !plan?.searches.some(s => piece.matches(s.query, s.label))) ? pieces : [];
     // A valid text plan may retain its labels and alternates. Its inferred
     // department must still yield to the current request.
