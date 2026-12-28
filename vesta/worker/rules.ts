@@ -69,6 +69,10 @@ const swim = /\b(?:bikinis?|swimsuits?|bathing suits?|swim)(?:\s+(?:sets?|tops?|
 const swimTop = /\b(?:bikini|swim|swimsuit|bathing suit) tops?\b/i;
 const swimBottom = /\b(?:bikini|swim|swimsuit|bathing suit) bottoms?\b/i;
 const swimPair = /\btops? (?:and|&) (?:matching )?bottoms? sets?\b/i;
+const bag = /\b(?:bags?|handbags?|purses?|totes?|clutch(?:es)?)\b/i;
+const heels = /\b(?:heels?|pumps?|stilettos?)\b/i;
+const shoes = /\b(?:shoes?|sandals?|boots?|sneakers?|footwear)\b/i;
+const extras = [{ pattern: bag, label: "Bags" }, { pattern: heels, label: "Heels" }, { pattern: shoes, label: "Shoes" }];
 const categories = [
   { pattern: shirt, label: "Shirts" }, { pattern: hosiery, label: "Hosiery" },
   { pattern: dress, label: "Dresses" }, { pattern: jacket, label: "Jackets" },
@@ -103,11 +107,32 @@ export function requestedSeparates(message: string) {
   const focus = direct.replace(prefix, "").replace(/^i\s+(?=(?:only|just)\s+)/i, "");
   const start = /^(?:only|just)\s+(?:(?:want|need)\s+)?(?:an?\s+)?/i;
   const end = /(?:,\s*|\s+)(?:(?:and\s+)?nothing else|only|by itself|alone)$/i;
-  const ban = /(?:,\s*|\s+)(?:no|without)\s+(?:an?\s+)?(?:shoes?|heels?|bags?|accessories|jeans|pants|sandals?|boots?)(?:\s+(?:or|and)\s+(?:an?\s+)?(?:shoes?|heels?|bags?|accessories|jeans|pants|sandals?|boots?))*$/i;
-  const only = start.test(focus) || end.test(focus) || ban.test(focus);
-  if (only) message = focus.replace(start, "").replace(ban, "").replace(end, "").replace(/^an?\s+/i, "");
-  // Isolate the explicit color exception before splitting on the comma.
-  // Keep every other negation with the planner.
+  // Separate terminal exclusions before parsing the requested slots. Unrelated
+  // negations, including color exceptions, still use the existing checks.
+  const ban = /(?:,\s*|\s+)(?:but\s+)?(?:no|without|skip|avoid)\s+(.+)$/i.exec(focus);
+  const forbidden: RegExp[] = [];
+  if (ban) {
+    for (const word of ban[1].split(/\s+(?:or|and)\s+|,\s*/i)) {
+      const token = word.replace(/^(?:an?|the)\s+/i, "");
+      const term = [...extras, { pattern: jeans }].find(c => c.pattern.exec(token)?.[0] === token);
+      if (term) forbidden.push(term.pattern);
+      else if (/^accessories$/i.test(token)) forbidden.push(...extras.map(c => c.pattern));
+      else { forbidden.length = 0; break; }
+    }
+  }
+  const wanted = ban && forbidden.length ? focus.slice(0, ban.index).trim() : focus;
+  const only = start.test(wanted) || end.test(wanted) || forbidden.length > 0;
+  if (only) message = wanted.replace(start, "").replace(end, "").replace(/^an?\s+/i, "");
+  // A dress fills both clothing slots. In a constrained outfit use an allowed
+  // complementary row even when the planner has omitted the outfit entirely.
+  const outfit = /^(?:(?:make|build|put together|create|style)\s+)?(?:an?\s+)?(?:outfit|(?:full|whole|complete) look)\s+around\s+(?:an?\s+)?/i;
+  if (forbidden.length && outfit.test(message) && dress.test(message)) {
+    const anchor = message.replace(outfit, "");
+    if (!forbidden.includes(bag)) message = anchor + " and bag";
+    else if (!forbidden.includes(heels) && !forbidden.includes(shoes)) message = anchor + " and heels";
+    else message = anchor;
+  }
+  const allowed = only || /\band\b|&/i.test(message) ? [...categories, ...extras] : categories;
   const excluded: string[] = [];
   message = message.replace(/(?:,\s*|\s+)(?:no|not|except|avoid|without)\s+([a-z]+)(?=[.?!]?$)/i, (phrase, word: string) => {
     if (!extractColorTerms(word).length) return phrase;
@@ -132,9 +157,10 @@ export function requestedSeparates(message: string) {
   for (const part of parts) {
     // A reference after "that matches" describes the existing outfit.
     const [requested] = part.split(/\b(?:that|to) (?:match(?:es)?|go(?:es)? with) (?:this|that|my|her|his|the)\b/i);
-    const kinds = categories.filter(c => c.pattern.test(requested));
+    const kinds = allowed.filter(c => c.pattern.test(requested));
     if (kinds.length !== 1) return [];
     const { pattern, label } = kinds[0];
+    if (forbidden.some(p => p.test(part))) return [];
     const audience = department(part);
     const colors = extractColorTerms(part.replace(/\bgrey\b/gi, "gray")).filter(c => c !== "denim");
     const soft = /\b(?:prefer|preferably|ideally|preferred|optional|if possible|open to)\b/i.test(part);
@@ -147,11 +173,13 @@ export function requestedSeparates(message: string) {
     if (detectAnchorCategory(part.slice(0, match.index)) !== "unknown" ||
         (!/^(?:that (?:match|go with)|to (?:match|go with)|with (?:my|this|her|his))/i.test(suffix) && detectAnchorCategory(suffix) !== "unknown")) return [];
     const prefix = part.slice(0, match.index).split(/\b(?:order|buy|shop|find|show|want|need|get|give|looking for)\b/i).pop()!;
-    const words = topicWords(fold(prefix)).filter(word => !["size", "matching", "prefer", "preferably", "ideally"].includes(word)).slice(-5);
+    const words = topicWords(fold(prefix)).filter(word => !["a", "an", "the", "size", "matching", "prefer", "preferably", "ideally"].includes(word)).slice(-5);
     const noun = pattern === clothing ? (audience === "feminine" ? "women's clothing" : "men's clothing") : match[0].toLowerCase();
     const query = [...words, noun].join(" ").slice(0, 90);
     const category = swimTop.test(part) ? "Swim tops" : swimBottom.test(part) ? "Swim bottoms" : label;
     const accepts = (title: string) => {
+      if (forbidden.some(p => p.test(title))) return false;
+      if ((only || parts.length > 1) && (pattern === dress || extras.some(c => c.pattern === pattern)) && !pattern.test(title)) return false;
       if (!matchesPiece(pattern, query, title)) return false;
       if (!colors.length && !excluded.length) return true;
       const listed = extractColorTerms(title.replace(/\bgrey\b/gi, "gray"));
@@ -162,7 +190,7 @@ export function requestedSeparates(message: string) {
     pieces.push({ label: category, query, audience, requestedSize: singleSize(part), prices: itemPrices(part), only, strict, colors,
       accepts, sameKind: (title: string): boolean => pattern.test(title) || (pattern === jacket && /\bbombers?\b/i.test(title)),
       matches: (q: string, label: string = ""): boolean =>
-      pattern.test(q) && detectAnchorCategory(q.replace(pattern, "")) === "unknown" && words.every(word => fold(q + " " + label).includes(word)) &&
+      !forbidden.some(p => p.test(q + " " + label)) && pattern.test(q) && detectAnchorCategory(q.replace(pattern, "")) === "unknown" && words.every(word => fold(q + " " + label).includes(word)) &&
       (department(q) === "any" || department(q) === audience) && (pattern !== swim || q.toLowerCase() === query) });
   }
   return new Set(pieces.map(p => p.label)).size === pieces.length ? pieces : [];

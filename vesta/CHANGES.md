@@ -8,6 +8,12 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 
 
 
+## 2026-12-27 | Keep the requested set and select the correct size before pricing
+
+Explicit tops, bags and footwear can be separate purchases. A second requested product could disappear or an excluded third product could enter the preview or total. Interpret exclusions before separating search rows. Check both alternate wording and product titles. For an outfit around a dress with one excluded accessory group, retain a permitted complementary row. Check mixed, missing and fallback plans in test/discovery.test.ts.
+
+A size filter after selecting a seller could present M when XL was wanted. Carry the requested size into offer selection before picking a price, link and image even when the proposed searches include another product. New positives verify seller and link in both source orders. Known missing, unavailable and over-cap XL records stay out of the result. Synthetic listing evidence only.
+
 ## 2026-12-27 | Interpret shopping scope before using the plan
 
 An exclusive item request can start or end with the restriction. Strip the scope cue, polite ending and accessory exclusions only for a known standalone request. Keep the garment qualifiers. Preserve actual accompanying rows for a stated outfit when the planner classification disagrees. Red evidence in scope-red.log, 216 focused checks passed after corrections. This remains a limited English grammar.

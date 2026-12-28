@@ -28,7 +28,7 @@ const variant = (id: number, label: string, amount: number, available = true) =>
 });
 
 async function discover(message: string, audience: "masculine" | "feminine", planned: boolean, photo = false,
-    options: { title?: string; plan?: object; prior?: string[]; added?: number; stock?: string[] } = {}) {
+    options: { title?: string; plan?: object; prior?: string[]; added?: number; stock?: string[]; offers?: ReturnType<typeof variant>[] } = {}) {
   const calls: { query: string; audience: string; ceiling?: number }[] = [];
   planner.result = planned ? {
     audience, photo_shows: photo ? "shopper" : "none", asks_for: "outfit",
@@ -43,8 +43,8 @@ async function discover(message: string, audience: "masculine" | "feminine", pla
       : /dress|bikini|swimsuit|shirt|tights|stockings|jeans|clothing|jacket|coat/.test(query);
     const products = !available ? [] : [{
       id: query.replace(/\W/g, ""), title: options.title ?? query,
-      variants: options.added ? [variant(8, "M", options.added)] : [variant(1, "L", 2100), variant(2, "M", 10500), variant(3, "M", 4500), variant(4, "M", 1400, false),
-        variant(5, "XL", 5900)],
+      variants: options.offers ?? (options.added ? [variant(8, "M", options.added)] : [variant(1, "L", 2100), variant(2, "M", 10500), variant(3, "M", 4500), variant(4, "M", 1400, false),
+        variant(5, "XL", 5900)]),
     }];
     return Response.json({ result: { structuredContent: { products } } });
   });
@@ -289,7 +289,7 @@ for (const request of ["outfit", "one garment", undefined]) {
     expect(result.items.map(i => i.name)).toEqual(["red dress"]);
   });
   test.each(["Only a black jacket size XL under $70", "Only a black jacket size XL under $70, no jeans",
-    "Please show me just a black jacket size XL under $70"])("reject yellow for %s, plan " + request, async message => {
+    "Please show me just a black jacket size XL under $70"])("reject yellow for controlled price case %#, plan " + request, async message => {
     const result = await discover(message, "feminine", true, false, { title: "Yellow jacket", plan: {
       asks_for: request, searches: [{label: "Jacket", query: "black jacket"}, {label: "Pants", query: "jeans"}],
     } });
@@ -312,5 +312,55 @@ for (const request of ["outfit", "one garment", undefined]) {
 
 test("a yellow bomber cannot fill a black jacket row beside jeans", async () => {
   const result = await discover("black jacket and jeans", "masculine", true, false, { title: "Yellow bomber" });
+  expect(result.items).toEqual([]);
+});
+
+
+for (const [planned, scope] of [[true, "one garment"], [true, "outfit"], [true, undefined], [false, undefined]] as const) {
+  const rows = ["red dress", "black heels", "black bag"];
+  const runner = { plan: { asks_for: scope, searches: rows.map(query => ({ label: query, query })) } };
+  test.each([
+    ["A red dress and a black bag, no heels", "black bag", "heels"],
+    ["A red dress and black heels, no bag", "black heels", "bag"],
+    ["Just a red dress and black heels", "black heels", "bag"],
+    ["A red dress and a black bag only", "black bag", "heels"],
+    ["A red dress and a bag, but skip the heels", "bag", "heels"],
+    ["Build an outfit around a red dress, no heels", "bag", "heels"],
+    ["Build an outfit around a red dress without a bag", "heels", "bag"],
+  ])("explicit set %s and partner %s, plan " + planned + " " + scope, async (message, other, banned) => {
+    const result = await discover(message, "feminine", planned, false, { ...runner, stock: [...rows, "heels", "bag"] });
+    expect(result.calls.map(row => row.query).join(" ")).not.toContain(banned);
+    expect(result.items).toHaveLength(2);
+    expect(result.items.some(i => i.name === "red dress")).toBe(true);
+    expect(result.items.some(i => i.name.endsWith(other))).toBe(true);
+  });
+}
+
+for (const prefix of ["", "I need "]) for (const asks_for of ["outfit", undefined]) {
+  test.each(["first M", "first XL", "M only", "over", "sold out"])(
+    "use only the requested XL offer: %s, " + prefix + " planner " + asks_for, async placement => {
+      const medium = { ...variant(111, "M", 4900), seller: { name: "A" } };
+      const xl = { ...variant(222, "XL", placement === "over" ? 7001 : 6500, placement !== "sold out"), seller: { name: "B" } };
+      const offers = placement === "first XL" ? [xl, medium] : placement === "M only" ? [medium] : [medium, xl];
+      const result = await discover(prefix + "Black jacket size XL under $70", "masculine", true, false, {
+        offers, plan: { asks_for, searches: [{ label: "Jacket", query: "black jacket" }, { label: "Pants", query: "jeans" }] },
+      });
+      expect(result.calls.map(c => c.query)).toEqual(["black jacket"]);
+      expect(result.calls[0].ceiling).toBe(7000);
+      if (placement.startsWith("first")) {
+        expect(result.items).toHaveLength(1);
+        expect(result.items[0]).toMatchObject({ priceCents: 6500, store: "B", url: xl.url, image: xl.media[0].url });
+      } else expect(result.items).toEqual([]);
+    });
+}
+
+test("an excluded garment must survive neither fallback wording nor a mixed product listing", async () => {
+  const result = await discover("A red dress and a black bag, no heels", "feminine", true, false, {
+    title: "Red dress with heels", stock: ["red dress", "black bag"], plan: {
+      searches: [{ label: "Dress", query: "red dress", also: "red dress with heels" },
+        { label: "Bag", query: "black bag", also: "bag with heels" }],
+    },
+  });
+  expect(result.calls.map(c => c.query)).toEqual(["red dress", "black bag"]);
   expect(result.items).toEqual([]);
 });
