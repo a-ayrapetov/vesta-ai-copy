@@ -78,6 +78,13 @@ export function requestedSeparates(message: string) {
   return new Set(pieces.map(p => p.label)).size === pieces.length ? pieces : [];
 }
 
+/** A partial pair needs an explicit explanation even when the picker says it found both. */
+export function missingSeparate(pieces: ReturnType<typeof requestedSeparates>, rails: Rail[]) {
+  if (pieces.length !== 2 || rails.length !== 1) return "";
+  const missing = pieces.find(piece => piece.label !== rails[0].label);
+  return missing ? `I couldn’t find a match for “${missing.query}”.` : "";
+}
+
 
 // Tie a qualifier to its own amount. Height and age elsewhere in the message say nothing about the budget.
 const OUTFIT_PRICE = /(?:\$\s*|\busd\s*|\b(?:(?<!air )max(?:imum)?|under|below|up to|at most|budget(?: of| is)?)\s*(?::\s*)?(?:\$\s*)?|\b(?=\d[\d,.]*\s*(?:dollars?|usd|bucks|total|each|apiece)\b))(\d+(?:,\d{3})*(?:\.\d{1,2})?)\b(?:\s*(?:dollars?|usd|bucks)\b)?/gi;
@@ -312,7 +319,9 @@ export async function answerByRules(r: Pick<Request, "message" | "photo" | "phot
   const requested = requestedSeparates(message);
   if (requested.length && (r.photoIntent || requested.length > 1 || hosiery.test(message))) {
     const rails = await searchLook(requested, s, requested.length === 1 ? singleSize(message) : undefined);
-    return { rails, reply: rails.length ? "Here are the pieces I found. Compare the listed sizes with the store’s size chart." : NOTHING };
+    if (!rails.length) return { rails, reply: NOTHING };
+    const found = missingSeparate(requested, rails) || "Here are the pieces I found.";
+    return { rails, reply: found + " Compare the listed sizes with the store’s size chart." };
   }
   if (/\bwhat size\b|\bmy size\b/i.test(message)) {
     return { reply: "Sizes differ by store, so I will not guess. Open the item, use that store's size chart, and compare it with your numbers on My fit.", rails: [] };

@@ -244,6 +244,31 @@ const separatesStore = ({ query }: { query: string }) => {
 };
 const photoShopping = "I want to order her a white shirt and black stockings. Show me things that fit her.";
 const bandLook = "I want motorhead shirts and stockings";
+test.each([true, false])("empty band search reports the missing shirt without substituting a plain one, planner %s", async planned => {
+  const { browser, storeCalls } = await server({
+    store: call => /mot[oö]rhead/i.test(call.query)
+      ? { result: { structuredContent: { products: [] } } }
+      : separatesStore(call),
+    ai: planned ? good({ plan: { photo_shows: "shopper" } }) : undefined,
+  });
+  const { data } = await (await browser()).say(bandLook, { photo: PHOTO, photoIntent: "me" });
+  expect(storeCalls.map(c => c.query)).toEqual([expect.stringMatching(/mot[oö]rhead/i), expect.stringMatching(/stockings/i)]);
+  expect(allItems(data).map((item: any) => item.name)).toEqual(["Black stockings"]);
+  expect(data.reply).toMatch(/couldn’t find.*motorhead shirts/i);
+  expect(data.reply).not.toContain("Black leather, cut close.");
+});
+test.each([true, false])("reversed list reports missing legwear after a failed search, planner %s", async planned => {
+  const { browser } = await server({
+    store: call => {
+      if (/stockings|hosiery/i.test(call.query)) throw new Error("shop unavailable");
+      return separatesStore(call);
+    },
+    ai: planned ? good({ plan: { photo_shows: "shopper" } }) : undefined,
+  });
+  const { data } = await (await browser()).say("I want stockings and Motörhead shirts", { photo: PHOTO, photoIntent: "me" });
+  expect(allItems(data).map((item: any) => item.name)).toEqual(["Motörhead England Tee"]);
+  expect(data.reply).toMatch(/couldn’t find.*stockings/i);
+});
 test("a brand qualifier survives generic backup searches and identical row labels", async () => {
   const { browser, storeCalls } = await server({ store: separatesStore, ai: good({ plan: {
     photo_shows: "shopper", asks_for: "one garment", searches: [

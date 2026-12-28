@@ -13,7 +13,7 @@ import { ask, type Photo } from "./ai";
 import type { Env } from "./env";
 import { look, MAX_PHOTOS, mayRead } from "./eyes";
 import { deriveFitTags, fitGuidelines, hasFitSignal, scoreFit } from "./fit";
-import { answerByRules, NOTHING, outfitLimits, previousItemRequest, priorOutfit, requestedSeparates } from "./rules";
+import { answerByRules, missingSeparate, NOTHING, outfitLimits, previousItemRequest, priorOutfit, requestedSeparates } from "./rules";
 import { searchShops, ShopError, type ShopQuery } from "./shop";
 import { extractColorTerms, garmentOf, isHate, isLuxury, NEAR_HATE } from "./words";
 
@@ -228,7 +228,7 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
     // The explicit choice wins before the check that would otherwise replan to avoid these clothes.
     // Keep photo_shows intact so an uncertain body photo still gets the same privacy checks.
     if (plan && r.photoIntent === "look") plan.copy_look = true;
-    const named = r.photoIntent ? requestedSeparates(r.message) : [];
+    const named = r.photoIntent && !isHate(r.message) && !NEAR_HATE.test(r.message) ? requestedSeparates(r.message) : [];
     // Told not to, it still does now and then. Then it hears which ones, once
     const worn = plan && !named.length && r.photo && SHOWS_PERSON.has(plan.photo_shows) && !plan.copy_look ? repeats(plan, r.message) : [];
     if (plan && worn.length) plan = (await planned(`\n\nYou were about to search for ${worn.map((q) => JSON.stringify(q)).join(" and ")}. That is what they already have on. Search for an outfit in other colors and other pieces.`)) ?? plan;
@@ -256,7 +256,7 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
     if (explicit) plan.total_usd = explicit / 100;
     else if (each) plan.total_usd = null;
     if (plan.copy_look && !r.photo) plan.copy_look = false;
-    if (named.length && !isHate(r.message) && !NEAR_HATE.test(r.message)) {
+    if (named.length) {
       const proposed = plan.searches;
       plan.searches = named.map(({ label, query, matches }) => {
         const suggestion = proposed.find(s => matches(s.query));
@@ -273,7 +273,7 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
     // Left to itself the planner takes anyone in a good photo for a model; then nobody could try the clothes on (2026-12-25)
     if (plan.photo_shows === "model" && (!plan.copy_look || r.photoIntent === "me")) plan.photo_shows = "shopper";
     const seen = r.photo && plan.photo_note ? (r.photoIntent === "look" || plan.photo_shows === "model" ? `a look they want, on a model who is not the shopper: ${plan.photo_note}` : plan.copy_look ? `the look they want: ${plan.photo_note}` : plan.photo_note) : undefined;
-    const result = { ...(r.photo && SHOWS_PERSON.has(plan.photo_shows) ? { you: true } : {}), ...(seen ? { seen } : {}), ...(await shop(env, r, plan, checking, each)) };
+    const result = { ...(r.photo && SHOWS_PERSON.has(plan.photo_shows) ? { you: true } : {}), ...(seen ? { seen } : {}), ...(await shop(env, r, plan, checking, named, each)) };
     // Either the planner or the final product comparison can identify a shopper. A reference never opts in to try-on.
     if (r.photoIntent === "look") delete result.you;
     if (named.length && result.rails.length && /\b(?:fits?|size)\b/i.test(r.message))
@@ -315,7 +315,7 @@ function repeats(plan: Plan, message: string): string[] {
 
 type Checking = Promise<Awaited<ReturnType<typeof mayRead>> | undefined>;
 
-async function shop(env: Env, r: Request, plan: Plan, checking: Checking, each?: number): Promise<Answer> {
+async function shop(env: Env, r: Request, plan: Plan, checking: Checking, named: ReturnType<typeof requestedSeparates>, each?: number): Promise<Answer> {
   const own = plan.closet.map((n) => r.closet[n - 1]).filter(Boolean);
   const closetRail: Rail[] = own.length ? [{ label: "From your closet", items: own }] : [];
   // "This, but in red" is not what the photo shows
@@ -381,8 +381,8 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking, each?:
     const [first, second] = await Promise.all([searchShops(s.query), twice ? searchShops({ ...s.query, query: s.also }).catch(() => []) : []]);
     const both = Array.from({ length: Math.max(first.length, second.length) }).flatMap((_, k) => [first[k], second[k]].filter(Boolean));
     const items = both.filter((item, k) => both.findIndex((x) => x.id === item.id) === k);
-    // A very precise wish can find nothing at all; the garment by its name finds something to choose from
-    return items.length || !s.query.query ? items : searchShops({ ...s.query, query: s.label });
+    // Never replace a requested print or brand with its generic row label.
+    return items.length || !s.query.query || named.length ? items : searchShops({ ...s.query, query: s.label });
   }));
   const about = await checking;
   if (refused(about)) return NO_PHOTO;
@@ -523,9 +523,11 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking, each?:
   const warning = nearest && full.length && !plan.total_usd
     ? limits.some(q => q.maxPriceCents) ? "These alternatives are above your price limit." : "These alternatives are below your price range."
     : "";
+  const partial = missingSeparate(named, full);
+  const summary = partial || (picked?.reply ?? (full.length ? "Here's what the stores have." : NOTHING));
   return {
     ...(r.photo && plan.photo_shows !== "model" && !(plan.copy_look && !SHOWS_PERSON.has(plan.photo_shows)) && (person || SHOWS_PERSON.has(plan.photo_shows)) ? { you: true } : {}),
-    reply: [warning, picked?.reply ?? (full.length ? "Here's what the stores have." : NOTHING), plan.question].filter(Boolean).join(" "),
+    reply: [warning, summary, !partial && plan.question].filter(Boolean).join(" "),
     rails: [...closetRail, ...full],
     by: "ai",
     ...unseen(about),

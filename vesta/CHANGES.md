@@ -15,6 +15,7 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 
 | Shopper problem | Change | Evidence |
 |---|---|---|
+| An empty band search could silently substitute an ordinary shirt. A partial outfit could pass without naming the missing piece. | Keep the explicit search terms even when the store returns nothing. When one of two pieces is missing, say which one and keep the other available. | Four offline Worker cases failed before the fix and passed afterward. Tested an empty shirt search and a failed legwear search in reverse order, with and without a planner. |
 | Asking for a band shirt and stockings could bring an extra jacket into the fitting or collapse both pieces into one result. | Keep the named shirt and legwear in separate rows, with the band on the shirt. Use the same shopping list when the planner is unavailable. | Offline planner, catalog, budget and photo refusal checks. |
 | An extra suggestion could only be removed by rebuilding the look in Saved. | Check or uncheck pieces before fitting or after an error. Changing the selection retires the old request and requires a fresh confirmation. | Chromium and WebKit at 320 and 384 pixels, including variant selection, interrupted requests and enlarged text. |
 | Importing fitting styles during a component test loaded the old parent project's build settings. | Load the stylesheet at the application entry with the other page styles. | Profile first-render test and production build. |
