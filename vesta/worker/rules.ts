@@ -189,10 +189,11 @@ export function productLimits(message: string) {
 export function adviceOnly(message: string) {
   // A request to stop is complete on its own. Do not match a qualified
   // exclusion such as "don't show me any more products over $50".
-  for (const clause of message.split(/[.!?;]/)) {
+  for (const clause of message.split(/[.!?;…]/)) {
     const action = clause.trim().toLowerCase().replace(/\s+/g, " ")
-      .replace(/^please /, "").replace(/,? (?:please|thanks|thank you)$/, "");
-    if (/^(?:stop|cancel) (?:(?:the |my |this )?search|searching|shopping|looking(?: for (?:items|products))?)$/.test(action)
+      .replace(/^please,? /, "").replace(/,? (?:please|thanks|thank you)$/, "");
+    if (action === "stop" || action === "cancel"
+      || /^(?:stop|cancel) (?:(?:the |my |this )?search|searching|shopping|looking(?: for (?:items|products))?)$/.test(action)
       || /^no more (?:searches|shopping|items|products)$/.test(action)
       || /^stop (?:showing|suggesting|recommending) (?:me )?(?:(?:any )?more )?(?:items|products)$/.test(action)
       || /^(?:don['’]t|do not) (?:show|suggest|recommend) (?:me )?(?:any )?more (?:items|products)$/.test(action))

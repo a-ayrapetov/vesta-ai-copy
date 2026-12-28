@@ -1,5 +1,9 @@
 # What changed in Vesta, and why
 
+## 2026-12-28 | Honor standalone Stop and Cancel
+
+Recognize the command as a complete clause before photo checks, planning or catalog search. Keep product terms like “stop sign print shirt” searchable. Offline regressions cover both plain text and an attachment marker.
+
 ## 2026-12-28 | Keep search cancellations and short corrections in context
 
 Stop before planning on standalone cancellations. Ask once for a missing size or color and carry the previous garment, budget and other option through a short correction. Compare two listed prices locally, including a reversed price assumption. Keep “dress up to $50” distinct from “dress up for dinner” so the price filter retains the product checks. Covered by the offline chat regressions.
