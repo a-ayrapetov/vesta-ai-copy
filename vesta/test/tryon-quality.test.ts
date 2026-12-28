@@ -279,6 +279,19 @@ test.each([{}, { shoes2: 0.95 }, { hat2: 0.94 }])("Oxford shirt checks survive c
   expect(checks[0].questions.preserved).toBeDefined();
 });
 
+test.each([
+  "Oxford University graphic tee", "Oxford cloth button-up", "Oxford sweatshirt", "Oxford overshirt",
+  "White Oxford shirt shown with loafers", "Oxford shirt styled with black boots",
+])("the sold shirt still needs front and print evidence: %s", async name => {
+  const hidden = await preview([name], [{}], { input: { visibleFront: 0.02 } });
+  expect(hidden.answer.status).toBe(422);
+  expect(hidden.drawn).toBe(0);
+  const wrong = await preview([name], [{ print3: 0.1 }]);
+  expect(wrong.answer.status).toBe(503);
+  expect(wrong.checks[0].questions.print3).toBeDefined();
+  expect(wrong.checks[0].questions.preserved).toBeDefined();
+});
+
 test("Oxford shirt and Oxford shoes are reviewed in separate slots, with feet required only for shoes", async () => {
   const pair = ["Oxford shirt", "Leather Oxfords"];
   const { answer, checks } = await preview(pair, [{}]);
@@ -306,7 +319,7 @@ test.each([
   ...bottoms.map(name => [name, "bottom"]),
   ["Crewneck sweatshirt", "top"], ["Short-sleeve shirt", "top"], ["Dress shirt", "top"],
   ["T-shirt dress", "dress"], ["Leather high-tops", "shoes"],
-  ["Oxford shirt dress", "dress"], ["Blue Oxford shirt", "top"], ["Oxford dress shirt", "top"], ["Cotton Oxford button-down", "top"],
+  ["Oxford Shirt-Dress", "dress"], ["Oxford shirt dress", "dress"], ["Blue Oxford shirt", "top"], ["Oxford dress shirt", "top"], ["Cotton Oxford button-down", "top"],
   ["Leather Oxfords", "shoes"], ["Oxford shoes", "shoes"], ["Black leather Oxford", "shoes"],
 ])("both fitting attempts place %s as %s and verify it against the source", async (name, kind) => {
   const { answer, checks, aiCalls } = await preview([name], [{ match3: 0.02 }, { match3: 0.97 }]);

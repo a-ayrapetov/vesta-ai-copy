@@ -1,3 +1,4 @@
+import { garmentOf } from "../worker/words";
 import { swimPiece } from "../shared/swim";
 import { expect, it, vi } from "vitest";
 import type { Rail } from "../shared/types";
@@ -83,6 +84,21 @@ it.each([
 vi.mock("../client/Saved.css", () => ({}));
 vi.mock("../client/Offers.css", () => ({}));
 
+it.each([
+  ["Oxford tee", "top"], ["Oxford University graphic tee", "top"],
+  ["Oxford cotton button-up", "top"], ["Oxford cotton button up", "top"],
+  ["Oxford sweatshirt", "top"], ["Oxford overshirt", "top"],
+  ["Oxford bomber jacket", "outerwear"], ["Oxford trench coat", "outerwear"],
+  ["Oxford trousers", "bottom"], ["Oxford tote", "bag"],
+  ["Oxford Shirt-Dress", "dress"], ["Oxford dress shirt", "top"],
+  ["Oxford shirt styled with boots", "top"], ["Oxford tee styled with loafers", "top"],
+  ["Leather Oxford", "shoes"], ["Leather Oxfords", "shoes"],
+  ["Oxford shoes to match shirt", "shoes"], ["Oxford high-tops", "shoes"],
+  ["Leather high-tops", "shoes"], ["Black shoes", "shoes"],
+] as const)("classify the product for sale in %s", (title, kind) => {
+  expect(garmentOf(title)).toBe(kind);
+});
+
 it("the fitting shortcut and Saved distinguish Oxford shirts from Oxford shoes", async () => {
   vi.stubGlobal("navigator", { userAgent: "test" });
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
@@ -92,12 +108,23 @@ it("the fitting shortcut and Saved distinguish Oxford shirts from Oxford shoes",
     const shirt = rail("Shirts", "Oxford shirt");
     const dressShirt = rail("Shirts", "Oxford dress shirt");
     const shoes = rail("Shoes", "Leather Oxfords");
-    for (const top of [shirt, dressShirt]) {
+    for (const top of [shirt, dressShirt, rail("Tees", "Oxford University graphic tee"),
+      rail("Shirts", "Oxford cotton button-up"), rail("Shirts", "Oxford shirt styled with boots"),
+      rail("Outerwear", "Oxford bomber jacket"), rail("Dresses", "Oxford Shirt-Dress"),
+      rail("Pants", "Oxford trousers"), rail("Bags", "Oxford tote")]) {
       for (const pair of [[top, shoes], [shoes, top]]) {
         const selected = pair.map(row => row.items[0]);
         expect(firstLook(pair)).toEqual(selected);
         expect(competingPieces(selected)).toBe(false);
       }
+    }
+    for (const pair of [
+      [rail("Tops", "Oxford sweatshirt"), rail("Tees", "Oxford tee styled with loafers")],
+      [rail("Jackets", "Oxford bomber jacket"), rail("Coats", "Oxford trench coat")],
+      [shoes, rail("Formal shoes", "Oxford shoes to match shirt")],
+    ]) {
+      expect(firstLook(pair)).toEqual([pair[0].items[0]]);
+      expect(competingPieces(pair.map(row => row.items[0]))).toBe(true);
     }
     expect(firstLook([shirt, dressShirt])).toEqual([shirt.items[0]]);
     expect(competingPieces([shirt.items[0], dressShirt.items[0]])).toBe(true);

@@ -1,5 +1,9 @@
 # What changed in Vesta, and why
 
+## 2026-12-28 | Identify the garment before a styling example
+
+The picker and fitting service classify the product before wording like "styled with boots". Oxford can describe a fabric, a school or footwear. An explicit garment takes priority. Hidden fronts and incorrect prints still block the selected shirts, even if the catalog model wears shoes.
+
 ## 2026-12-28 | Check the actual swim pieces and preserve clothing under hosiery
 
 The fitting service checks each swim reference for the selected piece or complete set. Hosiery requires visible legs and separate opaque coverage. If the original garment must stay, both its visible edge before editing and its preservation after editing need independent evidence. Vesta stops if it would have to invent bottoms or cover the hosiery with jeans. The questions share the existing photo checks. A missing answer stops the fitting.

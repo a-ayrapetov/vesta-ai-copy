@@ -13,7 +13,7 @@ import { spentToday } from "./data";
 import { HttpError, type Env } from "./env";
 import { compare, fullOutfit, inspect, loadPhoto, isGrown, toBase64, type TryOnSelection } from "./eyes";
 import { cover, open, save, sideBySide, within, type Box, type Picture } from "./pictures";
-import { detectAnchorCategory, footwearName, oxfordShirt, type Garment as Category } from "./words";
+import { detectAnchorCategory, garmentOf, soldName, type Garment as Category } from "./words";
 
 /**
  * The small model first, the big one when the check turns its picture down. On 2026-12-25 five people were dressed by both:
@@ -243,18 +243,15 @@ function suitSet(name: string) {
 
 // A title guides placement only. The separate photo checks decide coverage.
 type ProductKind = Category | "swimsuit" | "suit" | "hosiery";
-function placement(name: string): ProductKind {
-  const swim = swimPiece(name);
+function placement(title: string): ProductKind {
+  const name = soldName(title);
+  const swim = swimPiece(title);
   if (swim === "set") return "swimsuit";
   if (swim === "top" || swim === "bottom") return swim;
-  if (footwearName(name)) return "shoes";
   if (suitSet(name)) return "suit";
-  if (/\b(?:t[- ]?shirt|shirt) dress(?:es)?\b/i.test(name)) return "dress";
-  if (/\b(?:denim shorts?|skorts?|joggers?)\b/i.test(name)) return "bottom";
-  if (oxfordShirt(name) || /\bsweatshirts?\b/i.test(name)) return "top";
   if (/\b(?:stockings|pantyhose|hosiery|tights)\b/i.test(name) &&
       detectAnchorCategory(name.replace(/\b(?:control|lace|comfort|smooth|silicone)[ -]top\b/gi, "")) === "unknown") return "hosiery";
-  return detectAnchorCategory(name);
+  return garmentOf(name);
 }
 
 // Only a color from the controlled palette may enter a caption. The reference photo still
@@ -267,7 +264,8 @@ function colorCue(g: ReferenceDetails) {
 }
 
 // Keep the selling name for placement. Only the generator needs a short caption.
-function promptLabel(name: string) {
+function promptLabel(title: string) {
+  const name = soldName(title) || "this piece";
   if (name.length <= 70) return name;
   const start = name.slice(0, 50).trimEnd();
   const end = name.slice(-17).trimStart();
@@ -315,7 +313,7 @@ export function arrange(person: Picture, head: Box, garments: ({ name: string; p
       : front === "single breasted" ? " with a single row of buttons" : "";
     const bottoms = lower && lower !== "unclear" ? lower : "bottoms (trousers or skirt as shown)";
     const pieces = kinds[0] === "suit" ? ` Show both the jacket${fasten}, tailored sleeves and matching ${bottoms}. Cut it to the shopper's full original waist and shoulder width. The closed opaque front sits over the torso with room for the belly. The sleeves follow the arms in their original pose.`
-      : kinds[0] === "swimsuit" && twoPiece(garments[0].name) ? " Match both the swim top and bottoms, including their exact cut, trim, waistband and pattern."
+      : kinds[0] === "swimsuit" && twoPiece(soldName(garments[0].name)) ? " Match both the swim top and bottoms, including their exact cut, trim, waistband and pattern."
       : kinds[0] === "dress" ? " Drape it from shoulders to hem behind the hands." : "";
     // Deep red silks were labelled alternately red and burgundy under different light.
     // Use the broad family as a cue and always take the actual shade from the image.
@@ -411,7 +409,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   }
   const listings = loaded.filter(c => c !== null);
 
-  const products = listings.map(c => ({ kind: c.kind, part: c.part, twoPiece: c.kind === "swimsuit" && twoPiece(c.name) }));
+  const products = listings.map(c => ({ kind: c.kind, part: c.part, twoPiece: c.kind === "swimsuit" && twoPiece(soldName(c.name)) }));
   const [found, body] = await Promise.all([
     inspect(env, { content_type: photo.contentType, base64: photo.base64 }, listings.map(c => c.photo), listings.map(c => c.kind === "unknown"), products),
     readPerson(env, photo, person),
@@ -512,7 +510,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   const selection: TryOnSelection = {
     products: visible.map(g => {
       const kind = shoes.has(g) ? "shoes" : hats.has(g) ? "hat" : g.kind;
-      return { photo: g.photo, kind, part: g.part, twoPiece: kind === "swimsuit" && twoPiece(g.name) };
+      return { photo: g.photo, kind, part: g.part, twoPiece: kind === "swimsuit" && twoPiece(soldName(g.name)) };
     }),
     change, keepRest: !needsCover,
   };
