@@ -94,6 +94,11 @@ An independent challenge also showed that single swim garments and jeans lacked 
 |---|---|---|
 | The first photo could show size M even though selecting M changed the image or seller at the same price and URL. | Keep the catalog variant, seller IDs and featured size together through local filtering. For older results compare the photo and seller as well as the link and price. Leave ambiguous labels unset until a size is chosen. | Five synthetic cases failed on d123111. A sixth caught a price-only filter picking one size from a shared offer. All six and forty existing size checks passed offline with the actual storefront script and Worker conversion. Retailer inventory was simulated. |
 
+## 2026-12-27 | Interrupted text chat
+
+| Shopper problem | Change | Evidence |
+|---|---|---|
+| Try now could request AI again after promising to retry without it. | Preserve the attempt count when waking the queue. An offline draft gets its first full send. Interrupted text retries use rules. | In offline Chromium, two simulated connection resets reproduced three full requests before the fix. Afterward only the first request allowed AI. All five Ask recovery scenarios and both server retry checks passed locally. |
 
 ## 2026-12-27 | Fitting recovery after exclusions
 
