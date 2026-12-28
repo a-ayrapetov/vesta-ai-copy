@@ -10,7 +10,7 @@ import { FOR_KIDS, KIDS, singleSize, priceBounds, SIZE } from "../shared/asked";
 import type { ChatRequest, Item, Rail } from "../shared/types";
 import { SHAPE_LABELS, type FitContext, type ProfileAudience } from "../shared/bodyProfile";
 import { ask, type Photo } from "./ai";
-import { listingReply, revisedPiece } from "./chatFollowup";
+import { listingReply, revisedPiece, unfinishedChange } from "./chatFollowup";
 import type { Env } from "./env";
 import { look, MAX_PHOTOS, mayRead } from "./eyes";
 import { deriveFitTags, fitGuidelines, hasFitSignal, scoreFit } from "./fit";
@@ -250,10 +250,8 @@ function addingToLook(message: string, past: Past[]) {
 export async function answer(env: Env, r: Request): Promise<Answer> {
   const text = productLimits(r.message);
   if (text !== r.message) r = { ...r, message: text };
-  const advice = adviceOnly(text);
-  if (advice) return { by: "rules", reply: advice, rails: [] };
-  const listed = !r.photo && listingReply(r.message, r.past);
-  if (listed) return { by: "rules", reply: listed, rails: [] };
+  const local = (!r.photo && listingReply(text, r.past)) || adviceOnly(text) || unfinishedChange(text);
+  if (local) return { by: "rules", reply: local, rails: [] };
   // Every photo is measured, whatever the planner makes of it and whatever the answer is
   const checking: Checking = r.photo ? mayRead(env, { content_type: r.photo.contentType, base64: r.photo.base64 }) : Promise.resolve(undefined);
   try {
@@ -282,8 +280,8 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
     const keep = !r.photo && canName ? addingToLook(r.message, r.past) : undefined;
     if (keep && !keep.extra) return { by: plan ? "ai" : "rules", reply: keep.note, rails: [] };
     const revision = canName && !r.photo && !keep ? revisedPiece(r.message, r.past) : undefined;
-    // Product IDs span sizes. Recheck an earlier product only for an explicitly
-    // changed size with a priced offer. Keep the original exclusion set for “more”.
+    // A new size requires a priced offer. For a color-only correction keep
+    // the exclusions and check each returned variant before allowing a repeat.
     if (revision?.sizeChanged) r = { ...r, used: new Set() };
     const pieces = revision ? [revision] : canName ? requestedSeparates(keep?.extra ?? r.message) : [];
     if (revision && plan) {
@@ -413,7 +411,7 @@ function repeats(plan: Plan, message: string): string[] {
 
 type Checking = Promise<Awaited<ReturnType<typeof mayRead>> | undefined>;
 
-type RequestedPieces = (ReturnType<typeof requestedSeparates>[number] & Pick<ShopQuery, "requirePricedSize">)[];
+type RequestedPieces = (ReturnType<typeof requestedSeparates>[number] & Pick<ShopQuery, "requirePricedSize"> & { canReoffer?: (item: Item) => boolean })[];
 async function shop(env: Env, r: Request, plan: Plan, checking: Checking, named: RequestedPieces,
     each?: number, strict?: RequestedPieces[number]): Promise<Answer> {
   const own = plan.closet.map((n) => r.closet[n - 1]).filter(Boolean);
@@ -507,7 +505,7 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking, named:
         (strict?.sameKind(s.query.query ?? "") ? strict : undefined);
       const items = results[i].filter((item) => fits(item) && (!piece || piece.accepts(item.name, item.listedColor)) &&
         (!strict || piece || !strict.sameKind(item.name) || strict.accepts(item.name, item.listedColor)) &&
-        !seen.has(item.id) && seen.add(item.id));
+        (!seen.has(item.id) || piece?.canReoffer?.(item)) && seen.add(item.id));
       items.forEach((item) => shows.set(item.id, s.looks));
       // Three searches for a party dress are one choice of party dresses, taken from each in turn
       const same = rails.find((rail) => rail.label.toLowerCase() === s.label.toLowerCase());

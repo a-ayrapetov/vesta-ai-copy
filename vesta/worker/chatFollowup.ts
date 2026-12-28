@@ -1,6 +1,7 @@
 import { priceBounds, singleSize, withoutPrices } from "../shared/asked";
 import { listingSizeQuestion } from "../shared/listingQuestion";
 import { requestedSeparates } from "./rules";
+import type { Item } from "../shared/types";
 import type { Past } from "./stylist";
 import { extractColorTerms, isHate, NEAR_HATE } from "./words";
 
@@ -8,6 +9,14 @@ function listingQuestion(message: string) {
   const question = message.trim().replace(/[?.!]+$/, "");
   if (/^which(?: one| of (?:these|those|them))? (?:is (?:the )?(?:cheapest|least expensive)|costs (?:the )?least)$/i.test(question)) return "cheapest";
   const text = question.toLowerCase().replace(/[?,.]? (?:and )?by how much$/, "");
+  const compare = /^(?:no shopping,? )?(?:just )?compare (?:those|these|the) two (jackets|coats|shirts|bags|tops|skirts|sweaters|dresses|boots|shoes|jeans|sneakers|heels) by price$/.exec(text);
+  if (compare) {
+    const plural = compare[1];
+    const garment = /^(?:boots|shoes|jeans|sneakers|heels)$/.test(plural) ? plural : plural.replace(/(?:es|s)$/, "");
+    return { garment, comparison: "cheaper" };
+  }
+  const amount = /^how much (more|less) (?:is|was) the (first|second)(?: one)?$/.exec(text);
+  if (amount) return { subject: amount[2], comparison: amount[1] === "more" ? "more expensive" : "cheaper", amountOnly: true };
   const pair = /^which (one|jacket|coat|dress|shirt|top|skirt|bag|sweater|boots|shoes|jeans|sneakers|heels) (?:is|are) (cheaper|less expensive|more expensive|waterproof)$/.exec(text);
   if (pair) return { garment: pair[1], comparison: pair[2] };
   const order = /^is the (first|second)(?: one)? (more expensive|cheaper|less expensive) than the (first|second)(?: one)?$/.exec(text);
@@ -52,7 +61,7 @@ export function listingReply(message: string, past: Past[]) {
     const startFirst = intent.subject ? intent.subject === "first" : (first.cents > second.cents) === more;
     const [a, b] = startFirst ? [first, second] : [second, first];
     const difference = a.cents - b.cents;
-    const answer = intent.subject ? ((difference > 0) === more ? "Yes. " : "No. ") : "";
+    const answer = intent.subject && !intent.amountOnly ? ((difference > 0) === more ? "Yes. " : "No. ") : "";
     return answer + a.name + " was listed for " + dollars(Math.abs(difference)) + (difference > 0 ? " more than " : " less than ") + b.name + ".";
   }
   if (intent !== "cheapest") {
@@ -71,13 +80,26 @@ export function listingReply(message: string, past: Past[]) {
 
 interface Change { size?: string; color?: string; ceiling?: number }
 
+function correctionText(message: string) {
+  return message.trim().toLowerCase().replace(/[!?.]+$/, "").replace(/\s+/g, " ")
+    .replace(/,? please$/, "").replace(/ instead$/, "").replace(/^please /, "")
+    .replace(/^(?:actually,? |no, )/, "").replace(/^(?:no,? )?i (?:meant|said) /, "")
+    .replace(/^(?:can|could) you /, "").replace(/^(?:only|just) (?=change |under |below |up to |at most )/, "");
+}
+
+/** A dangling correction needs a value, never a speculative new search. */
+export function unfinishedChange(message: string) {
+  const text = correctionText(message);
+  if (/^(?:change (?:the )?size(?: to)?|make (?:it|that|them) (?:a )?size)$/.test(text)) return "Which size would you like?";
+  if (/^change (?:the )?colou?r(?: to)?$/.test(text)) return "Which color would you like?";
+}
+
 function correction(message: string): Change | undefined {
-  const text = message.trim().toLowerCase().replace(/[!?.]+$/, "")
-    .replace(/,? please$/, "").replace(/ instead$/, "").replace(/^actually,? /, "")
-    .replace(/^(?:no,? )?i (?:meant|said) /, "").replace(/^(?:can|could) you /, "")
-    .replace(/^(?:make (?:it|that|them)|change (?:it|that|them) to|what about|how about|show me(?: those| them)?|(?:the )?same) /, "");
+  const text = correctionText(message)
+    .replace(/^change (?:the )?size to (?:a )?(?:size )?/, "size ")
+    .replace(/^(?:make (?:it|that|them) (?:a (?=size ))?|change (?:it|that|them) to |what about |how about |show me(?: those| them)? |(?:the )?same )/, "");
   if (text === "more") return {};
-  const shade = /^(?:(?:only|just) )?change (?:the )?colou?r to ([a-z]+)$/.exec(text)?.[1];
+  const shade = /^change (?:the )?colou?r to ([a-z]+)$/.exec(text)?.[1];
   if (shade && shade !== "denim" && extractColorTerms(shade).includes(shade)) return { color: shade };
   const price = /(?:^| )(?:under|up to|below|at most) \$?\d+(?:\.\d{1,2})?$/.exec(text);
   const ceiling = price && priceBounds(price[0]).maxPriceCents;
@@ -97,15 +119,20 @@ function correction(message: string): Change | undefined {
 export function revisedPiece(message: string, past: Past[]) {
   const change = correction(message);
   if (!change || !past.length) return;
-  const newSize = change.size;
-  let previousSize: string | undefined;
+  const newSize = change.size, newColor = change.color;
+  let previousSize: string | undefined, previousColor: string | undefined;
   const recent = recentSearch(past);
-  const shown = recent[0]?.shown;
-  if (!shown?.length) return;
+  let shown: string[] | undefined;
+  // A new value may complete a clarification or refine a price-only turn.
+  // "More" still needs a displayed result on the immediately preceding search.
+  if (!recent[0]?.shown.length && !newSize && !newColor) return;
   for (const turn of recent) {
     if (turn.seen) return;
+    if (!turn.shown.length && unfinishedChange(turn.ask)) continue;
+    if (turn.shown.length) shown ??= turn.shown;
     const older = correction(turn.ask);
     if (older) {
+      previousColor ??= older.color;
       change.color ??= older.color;
       previousSize ??= older.size;
       change.ceiling ??= older.ceiling;
@@ -129,12 +156,22 @@ export function revisedPiece(message: string, past: Past[]) {
     // Explicit boots and sneakers share the broader Shoes catalog category.
     const kind = /\bboots?$/.test(noun) ? /\bboots?\b/i : /\bsneakers?$/.test(noun) ? /\bsneakers?\b/i : undefined;
     const same = (title: string) => kind ? kind.test(title) : piece.sameKind(title);
-    if (!shown.every(same)) return;
+    if (!shown?.length || !shown.every(same)) return;
     const accepts = piece.accepts;
     piece.accepts = (title, listedColor) => same(title) && accepts(title, listedColor);
     previousSize ??= singleSize(turn.ask);
     piece.requestedSize = newSize ?? previousSize;
     piece.prices = change.ceiling ? { maxPriceCents: change.ceiling } : priceBounds(turn.ask, 1);
-    return { ...piece, requirePricedSize: !!piece.requestedSize, sizeChanged: !!newSize && newSize !== previousSize };
+    // A product ID can contain several differently priced colors. A new color
+    // can revisit that listing only with a specific variant and seller color.
+    // A title, a multicolor match or an inherited color on "more" is insufficient.
+    const before = previousColor ?? oldColor;
+    const names = shown;
+    const canReoffer = newColor && before && before !== newColor ? (offer: Item) => {
+      if (!offer.variantId || !offer.listedColor || !names.some(line => line.startsWith(offer.name.slice(0, 90) + " $"))) return false;
+      const shades = extractColorTerms(offer.listedColor);
+      return shades.includes(newColor) && !shades.includes(before);
+    } : undefined;
+    return { ...piece, requirePricedSize: !!piece.requestedSize, sizeChanged: !!newSize && newSize !== previousSize, canReoffer };
   }
 }
