@@ -109,7 +109,14 @@ function shirtPhrase(words: string[]) {
 // A cap sleeve or patch pocket is construction, not the product. Reject
 // a separate accessory sold for the garment even if both name the same size.
 function wrongProduct(title: string) {
-  const product = title.replace(/\b(?:cap[ -]sleeves?|patch[ -]pockets?)\b/gi, " ");
+  // "Jacket with embroidered patches" names the garment first. A patch
+  // for a jacket, a repair kit or a separate part is still ineligible.
+  const product = title.replace(/\b(?:cap[ -]sleeves?|patch[ -]pockets?)\b/gi, " ")
+    .replace(/\b(jackets?|jeans|coats?|dress(?:es)?)\s+with\s+embroidered\s+patches\b/gi, "$1 ");
+  // Replacement parts can come before or after the garment noun, with
+  // no "for" between them. Buttons and zippers alone can be features.
+  if (/\b(?:replacement|repair)\b/i.test(product) &&
+      /\b(?:buttons?|zips?|zippers?|snaps?|buckles?|fasteners?|clasps?|sliders?|rivets?)\b/i.test(product)) return true;
   return otherProduct.test(product) || craftProduct.test(product) || nonHuman.test(product) ||
     /\b(?:belts?|buckles?|chains?|suspenders?|scarves|scarfs?|zippers?|buttons?)\s+(?:(?:made|designed)\s+)?for\b/i.test(product);
 }
