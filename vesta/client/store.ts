@@ -88,7 +88,7 @@ export function sameFit(expected: BodyProfileInput | null, stored?: BodyProfileI
   return JSON.stringify(expected ?? null) === JSON.stringify(stored ?? null);
 }
 
-const FIT_EDIT = "fit-edit";
+export const FIT_EDIT = "fit-edit";
 export class FitConflict extends StorageError {
   constructor() { super("My fit changed in another tab. Reload before saving or using measurements."); }
 }
@@ -153,11 +153,15 @@ export async function saveAudience(audience: ProfileAudience) {
   const update = (fit?: BodyProfileInput) => ({ ...fit, audience });
   const previous = await run<BodyProfileInput | undefined>("notes", "readwrite", notes => {
     const read = notes.get("fit");
-    read.onsuccess = () => notes.put(update(read.result), "fit");
+    read.onsuccess = () => {
+      notes.put(update(read.result), "fit");
+      if (read.result?.audience !== audience) notes.put(crypto.randomUUID(), FIT_EDIT);
+    };
     return read;
   }, notes => {
     const fit = notes.get("fit") as BodyProfileInput | undefined;
     notes.set("fit", update(fit));
+    if (fit?.audience !== audience) notes.set(FIT_EDIT, crypto.randomUUID());
     return fit;
   });
   return update(previous);

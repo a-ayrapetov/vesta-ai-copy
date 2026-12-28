@@ -1,5 +1,9 @@
 # What changed in Vesta, and why
 
+## 2026-12-28 | Tie a backup to the fit the shopper chose to include
+
+Another tab could replace measurements after opt-in and before preparation. Save the profile edit marker at opt-in. Check the marker and the values when preparing the copy and inside the final download transaction. A mismatch clears the choice and preview, revokes any active file URL and requires a reload and fresh opt-in. The offline two-tab phone test covers clearing, replacing and re-entering identical numbers before preparation and after preview in Chromium and WebKit.
+
 ## 2026-12-28 | Recognize hyphenated hosiery titles from retail listings
 
 A nonbreaking hyphen or typographic dash in thigh highs, stay-ups or hold-ups no longer lets a second pair bypass the fitting checks. Classification normalizes the separator locally. The displayed title and stored offer are unchanged.
