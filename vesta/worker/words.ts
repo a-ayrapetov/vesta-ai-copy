@@ -172,11 +172,11 @@ export function hosieryName(title: string) {
   return detectAnchorCategory(item) === "unknown";
 }
 
-export function garmentOf(title: string): Garment {
+export function garmentOf(title: string): Garment | "hosiery" {
   const words = soldName(title);
   if (/\b(blazers?|jackets?|coats?)\b/i.test(words)) return "outerwear";
   if (SHOES.test(words)) return "shoes";
-  if (hosieryName(words)) return "accessory";
+  if (hosieryName(words)) return "hosiery";
   if (/\b(?:t[- ]?shirt|shirt)[ -]dress(?:es)?\b/i.test(words)) return "dress";
   if (/\b(?:denim shorts?|skorts?|joggers?)\b/i.test(words)) return "bottom";
   if (/\b(?:sweatshirts?|overshirts?|polos?|button[ -](?:downs?|ups?))\b/i.test(words)) return "top";

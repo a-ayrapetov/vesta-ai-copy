@@ -1,5 +1,9 @@
 # What changed in Vesta, and why
 
+## 2026-12-28 | Offer one pair of hosiery per fitting
+
+Stockings, stay-ups and tights share one slot in the outfit shortcut and Saved. The shortcut counts the first alternative once. Saved keeps both choices available and asks the shopper to resolve competing pieces before showing an outfit total or opening the fitting room. The service stops a conflicting request before fetching references or inspecting the shopper.
+
 ## 2026-12-28 | Keep hosiery checks for stay-ups and decorative top bands
 
 The fitting service recognizes stocking bands, thigh-high fishnets and stay-ups as legwear. A reference to the catalog model's shoes or skirt no longer changes the selection. These pieces need the same product, visible legs, coverage and hem checks as tights. A fishnet shirt remains a shirt.

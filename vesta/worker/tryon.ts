@@ -13,7 +13,7 @@ import { spentToday } from "./data";
 import { HttpError, type Env } from "./env";
 import { compare, fullOutfit, inspect, loadPhoto, isGrown, toBase64, type TryOnSelection } from "./eyes";
 import { cover, open, save, sideBySide, within, type Box, type Picture } from "./pictures";
-import { garmentOf, hosieryName, soldName, type Garment as Category } from "./words";
+import { garmentOf, soldName, type Garment as Category } from "./words";
 
 /**
  * The small model first, the big one when the check turns its picture down. On 2026-12-25 five people were dressed by both:
@@ -249,7 +249,6 @@ function placement(title: string): ProductKind {
   if (swim === "set") return "swimsuit";
   if (swim === "top" || swim === "bottom") return swim;
   if (suitSet(name)) return "suit";
-  if (hosieryName(name)) return "hosiery";
   return garmentOf(name);
 }
 
@@ -367,6 +366,9 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   }
   const parts = garments.map(g => swimPiece(g.name));
   const kinds = garments.map(g => placement(g.name));
+  if (kinds.filter(kind => kind === "hosiery").length > 1) {
+    throw new HttpError(422, "Choose one pair of stockings or tights for this fitting.");
+  }
   if (parts.includes("uncertain")) {
     throw new HttpError(422, "Choose a listing that clearly includes a swimsuit, a swim top or swim bottoms.");
   }

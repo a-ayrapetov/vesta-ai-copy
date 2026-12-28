@@ -1,3 +1,4 @@
+import { lookTotal } from "../shared/offerKey";
 import { garmentOf } from "../worker/words";
 import { swimPiece } from "../shared/swim";
 import { expect, it, vi } from "vitest";
@@ -97,6 +98,33 @@ it.each([
   ["Leather high-tops", "shoes"], ["Black shoes", "shoes"],
 ] as const)("classify the product for sale in %s", (title, kind) => {
   expect(garmentOf(title)).toBe(kind);
+});
+
+it("keep hosiery alternatives available but count one in the fitting and total", async () => {
+  vi.stubGlobal("navigator", { userAgent: "test" });
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  try {
+    const { firstLook } = await import("../client/Ask");
+    const { competingPieces } = await import("../client/Saved");
+    const tee = rail("Shirts", "Motorhead England Tee");
+    tee.items[0].priceCents = 3000;
+    const a = rail("Stockings", "Black lace-top stockings");
+    a.items[0].priceCents = 1399;
+    const b = rail("Tights", "Diamond net stay-ups");
+    b.items[0].priceCents = 1850;
+    for (const [first, second] of [[a, b], [b, a]]) {
+      const rows = [tee, first, second];
+      const selection = firstLook(rows);
+      expect(selection).toEqual([tee.items[0], first.items[0]]);
+      expect(lookTotal(selection)).toBe(first === a ? 4399 : 4850);
+      expect(competingPieces(selection)).toBe(false);
+      expect(competingPieces(rows.map(r => r.items[0]))).toBe(true);
+      expect(firstLook([first, second])).toEqual([first.items[0]]);
+      expect(rows.flatMap(r => r.items)).toHaveLength(3);
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
 });
 
 it("the fitting shortcut and Saved distinguish Oxford shirts from Oxford shoes", async () => {

@@ -101,7 +101,7 @@ export function Saved({ message, savingOffer }: { message?: string; savingOffer?
           </div>}
           <div className="look-title">
             <h2>{chosen.length ? "Shop the look" : "Build a look"}</h2>
-            {!!chosen.length && <span aria-live="polite" aria-atomic="true">
+            {!!chosen.length && !duplicate && <span aria-live="polite" aria-atomic="true">
               <span className="unseen">Outfit total </span>
               <strong className="look-total price">{price(chosen)}</strong>
             </span>}

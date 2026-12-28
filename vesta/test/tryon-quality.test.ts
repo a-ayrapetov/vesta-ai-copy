@@ -42,7 +42,7 @@ async function preview(names: string[], results: Scores[], options: { input?: Sc
   const garments = names.map((name, i) => ({ name, listedColor: options.listedColor, image: `https://cdn.shopify.com/s/files/${i}.png` }));
   const answer = await (await browser()).send("POST", "/api/tryon", { photo: PHOTO, garments, allowBasics: options.allowBasics });
   const checks = aiCalls.filter(c => isEyes(c) && c.input.questions.same).map(c => c.input);
-  return { answer, drawn, checks, aiCalls };
+  return { answer, drawn, checks, aiCalls, fetched };
 }
 
 const separates = ["Motörhead England Tee", "Black Celestial Fishnet Tights"];
@@ -546,4 +546,16 @@ test("merchant color labels cannot instruct the renderer or change the garment c
   expect(form.get("prompt")).not.toContain("remove the coat");
   expect(form.get("prompt")).toContain("below the waist");
   expect(checks[0].questions.pose).toBeDefined();
+});
+
+test.each([
+  ["Black lace-top stockings", "Diamond net stay-ups"],
+  ["Black tights", "Black stockings shown with leather boots"],
+])("reject competing legwear before any photo fetch or inspection: %s and %s", async (a, b) => {
+  const { answer, drawn, aiCalls, fetched } = await preview([a, b], [{}]);
+  expect(answer.status).toBe(422);
+  expect(answer.data.message).toMatch(/one pair/i);
+  expect(fetched).toBe(0);
+  expect(aiCalls).toHaveLength(0);
+  expect(drawn).toBe(0);
 });
