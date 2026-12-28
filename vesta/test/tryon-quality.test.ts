@@ -70,7 +70,7 @@ test.each([{ print3: 0.84 }, { print3: undefined }, { legs4: 0.84 }, { legs4: un
 
 test.each([0.89, undefined])("a closed or uncertain coat blocks an unverifiable shirt before rendering: %s", async visibleFront => {
   const { answer, drawn } = await preview(separates, [{}], { input: { visibleFront } });
-  expect(answer.status).toBe(422);
+  expect(answer.status).toBe(visibleFront === undefined ? 503 : 422);
   expect(drawn).toBe(0);
 });
 
