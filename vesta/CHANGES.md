@@ -8,6 +8,10 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 
 
 
+## 2026-12-27 | A busy upload cannot become an automatic recovery
+
+Two offline tabs loaded one approved synthetic marker. If the first was interrupted, the second tab could send a photo again after the coordination lock ended. Both Chromium and WebKit reproduced this issue. The observing page now discards its file and wardrobe reference, marks the local question as needing new review and leaves the owner's durable record alone. Only text may remain eligible for automatic recovery. A shopper must select the source again in the observing tab. The interrupted owner still has its deliberate, time-limited retry. Unit evidence in test/server.test.ts. Never include real photo content in the replay.
+
 ## 2026-12-27 | Stay recoverable while another tab owns the reply
 
 When a browser without Web Locks lost an active tab, the next tab treated a live lease as a completed answer. Keep a local waiting row without rewriting the shared queue. The normal online, periodic and explicit retry paths recheck ownership. An automatic text retry stays rules-only. A finished receipt still prevents repeat sends. Headless held-result, owner termination and profile conflict probes are local to the candidate. No automatic photo recovery after expiry.

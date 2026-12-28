@@ -650,6 +650,22 @@ test("clearing then re-entering the same values cannot restore an older recommen
   }
 });
 
+test("a recovery cannot auto-send a photo or wardrobe piece while the first owner is busy", async () => {
+  const store = await import("../client/store");
+  const personal = [{ photo: "marker" }, { wardrobeId: "own-fixture" }, { photo: "marker", wardrobeId: "own-fixture" }];
+  for (const privateData of personal) {
+    const base = { request: { message: "Blue dress", ...privateData }, tries: 0 };
+    expect(store.waitForOwner(base)).toEqual({
+      state: "failed", request: { message: "Blue dress" }, tries: 0, unsent: false, lostPhoto: true,
+      message: expect.stringMatching(/another tab/i),
+    });
+  }
+  expect(store.waitForOwner({ request: { message: "Blue dress" }, tries: 0 }))
+    .toMatchObject({ state: "waiting", tries: 1, unsent: false });
+  expect(store.waitForOwner({ request: { message: "Blue dress" }, tries: 3 }))
+    .toMatchObject({ state: "waiting", tries: 3, unsent: false });
+});
+
 test("an outstanding recovery belongs to the question even if another page resets its retry count", async () => {
   const store = await import("../client/store");
   const held = new Set<string>();

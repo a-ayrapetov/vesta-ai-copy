@@ -138,9 +138,7 @@ function Vesta() {
       if (error instanceof store.QuestionBusy) {
         // Show the contention locally. Do not edit the owner's outbox. Retain
         // a text-only rules retry in case the other tab closes without saving.
-        change(all => all.map(q => q.id === question.id ? {
-          ...q, state: "waiting", tries: Math.max(1, q.tries), unsent: false, message: error.message,
-        } : q), true);
+        change(all => all.map(q => q.id === question.id ? { ...q, ...store.waitForOwner(q) } : q), true);
         return false;
       }
       change(all => all.filter(q => q.id !== question.id), true);

@@ -561,6 +561,20 @@ export async function empty() {
   resets?.postMessage(next);
 }
 
+/** The losing tab cannot know whether the other page started an upload.
+ * Drop its private source locally. Never turn an uncertain upload into a
+ * background rules retry. The owner's persisted review remains theirs. */
+export function waitForOwner(q: { request: { message: string; photo?: string; wardrobeId?: string }; tries: number }) {
+  const message = "Another tab is working on this question.";
+  if (q.request.photo || q.request.wardrobeId) {
+    return {
+      request: { message: q.request.message }, state: "failed" as const, lostPhoto: true, unsent: false, tries: q.tries,
+      message: message + " Check its reply. To try again, select the source and review it again.",
+    };
+  }
+  return { state: "waiting" as const, tries: Math.max(1, q.tries), unsent: false, message };
+}
+
 export class QuestionBusy extends StorageError {
   constructor() { super("Another tab is working on this question. Check there for the reply."); }
 }
