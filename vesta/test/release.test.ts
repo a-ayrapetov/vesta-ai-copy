@@ -25,6 +25,9 @@ describe("production release", () => {
       expect(() => assertAccount(id)).toThrow("Wrong Cloudflare account");
     }
   });
+  it.each(["", "@cf/deepseek-ai/deepseek-v4.1-flash-1017", "unknown", undefined])("rejects an untested chat route %s", AI_MODELS => {
+    expect(() => assertTarget({ ...config, vars: { ...config.vars, AI_MODELS } }, context)).toThrow();
+  });
   it("accepts only the tested configuration for this app", () => {
     expect(() => assertTarget(config, context)).not.toThrow();
   });

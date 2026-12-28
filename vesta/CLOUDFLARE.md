@@ -38,7 +38,7 @@ Prices read 2026-12-26 at `developers.cloudflare.com/workers/platform/pricing/`,
 
 Take Workers Paid. Free is too tight for Vesta: one answer runs several searches and looks at up to 64 photos. Not tried on Free.
 
-What one thing costs, measured on the live site:
+Historical measurements from the live site before the routing update
 
 | Thing | Models | Cost |
 |---|---|---|
@@ -59,7 +59,15 @@ What a month costs, calculated from that (10,000 free neurons are worth 11 cents
 
 The limit is the real plan: whatever happens, AI stops there and the app goes on with plain rules. Arkadiy's site stays at 5 until he changes it. For a new copy in Anisa's account start at `"AI_DOLLARS_PER_DAY": "1"` in `wrangler.jsonc`.
 
-Why these models: five text models played the same 57 shoppers; DeepSeek V4.1 Flash was the most accurate and the fastest, and far cheaper than the runner-up GLM 5.3 ($0.30 per million tokens in and $1.20 out, against $1.40 and $4.40). To save more, in this order, each proven with `npm run shoppers` before and after:
+### Model selection
+
+DeepSeek V4.1 Flash won the earlier 57-shopper comparison. The [1017 alias](https://developers.cloudflare.com/changelog/post/2026-12-14-deepseek-v4.1-flash-1214-workers-ai/) resolves to 1214 from December 28. Vesta normalizes it before reserving money. For the current and previous production lists, a busy primary or metered invalid answer can use one independent backup. [GPT-OSS 120B](https://developers.cloudflare.com/workers-ai/models/gpt-oss-120b/) handles text and [Qwen 3.8 27B](https://developers.cloudflare.com/workers-ai/models/qwen3.8-27b/) handles photos. All run on Workers AI. Check the exact list with the release dry run. The Worker also recognizes the old deployment list if retained in settings.
+
+With a 1,200-token answer limit, the initial DeepSeek hold is $0.316013. The text backup needs $0.045700, the image backup $0.121805. Either fits a fresh $0.50 guest allowance even if the first call's cost is unknown. Other actions and shared limits can consume the remaining room. The former GLM 5.3 hold alone exceeded $1.47. An account quota error, safety refusal, ambiguous accounting write or timeout ends the attempt.
+
+At one output megapixel and one combined input megapixel per draw, two eligible Klein 4B edits cost about $0.002764 versus $0.018382 for 4B followed by 9B at [published rates](https://developers.cloudflare.com/workers-ai/platform/pricing/). These estimates exclude inspection, verification, failed requests and retries outside that pair. Vesta still reserves the conservative $0.002 or $0.018 for each edit, plus checks.
+
+Further experiments to measure with `npm run shoppers` before and after
 1. Fewer photos per garment for clef-2 (`worker/stylist.ts`). Accuracy falls first here, so measure.
 2. Keep the small picture model first. Never drop the check that follows it.
 3. Remember answers to the same store search for an hour.
@@ -73,7 +81,7 @@ R2 needs a card on file; the first 10 GB are free.
 
 The table above estimates typical use. The free allocation is shared across the account. Question count varies with the models, other Workers and picture use.
 
-The AI counter holds an upper bound before a call starts. One D1 statement accepts or refuses the hold for all concurrent visitors. Text calls allow the model context of 1,048,576 input tokens plus the requested completion cap. Vision allows 65,536 tokens. Successful metered calls release unused money. A timeout or invalid usage report leaves the full hold in place. Image charges keep the conservative fixed allowance per attempt for the current input and output sizes. This can switch chat to rules early. The guard applies to this app at the configured model prices. It cannot set an account-wide invoice limit.
+The AI counter holds an upper bound before a call starts. One D1 statement accepts or refuses the hold for all concurrent visitors. Chat calls reserve the chosen model's published context window plus the requested completion cap. Clef-2 allows 65,536 tokens. Successful metered calls release unused money. A timeout or invalid usage report leaves the full hold in place. Image charges keep the conservative fixed allowance per attempt for the current input and output sizes. This can switch chat to rules early. The guard applies to this app at the configured model prices. It cannot set an account-wide invoice limit.
 
 Before changing a model, check [Cloudflare pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/), the model context and completion cap, [clef-2 limits](https://developers.cloudflare.com/workers-ai/models/clef-2/) and the image sizes used in the app. Run the budget tests before release.
 

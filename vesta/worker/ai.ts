@@ -5,6 +5,7 @@
  */
 import { reserveAI, today } from "./data";
 import type { Env } from "./env";
+import { DIALOGUE, FLASH, GLM, INKLING, modelOrder, VISION } from "./modelOrder";
 
 export interface Photo { contentType: string; base64: string }
 export interface Question<T> {
@@ -18,14 +19,16 @@ export interface Question<T> {
 }
 
 /**
- * Dollars per million tokens: https://developers.cloudflare.com/workers-ai/platform/pricing/ (read 2026-12-24).
+ * Dollars per million tokens: https://developers.cloudflare.com/workers-ai/platform/pricing/ (read 2026-12-27).
  * EDIT: a model used in wrangler.jsonc must be listed here, or its cost cannot be limited.
  */
-const MODELS: Record<string, { in: number; out: number; sees: boolean; options?: Record<string, unknown> }> = {
-  "@cf/deepseek-ai/deepseek-v4.1-flash-1214": { in: 0.3, out: 1.2, sees: true, options: { reasoning_effort: "none" } },
-  "@cf/deepseek-ai/deepseek-v4.1-flash-1017": { in: 0.3, out: 1.2, sees: true, options: { reasoning_effort: "none" } },
-  "@cf/zai-org/glm-5.3": { in: 1.4, out: 4.4, sees: false, options: { reasoning_effort: "low" } },
-  "@cf/thinkingmachines/inkling-2-small": { in: 0.3, out: 1, sees: true, options: { chat_template_kwargs: { enable_thinking: false } } },
+const direct = { chat_template_kwargs: { enable_thinking: false } };
+const MODELS: Record<string, { in: number; out: number; context: number; sees: boolean; options: Record<string, unknown> }> = {
+  [FLASH]: { in: 0.3, out: 1.2, context: 1_048_576, sees: true, options: { reasoning_effort: "none" } },
+  [GLM]: { in: 1.4, out: 4.4, context: 1_048_576, sees: false, options: { reasoning_effort: "low" } },
+  [DIALOGUE]: { in: 0.35, out: 0.75, context: 128_000, sees: false, options: { reasoning_effort: "low" } },
+  [VISION]: { in: 0.45, out: 3.2, context: 262_144, sees: true, options: direct },
+  [INKLING]: { in: 0.3, out: 1, context: 1_048_576, sees: true, options: direct },
 };
 
 const TIMEOUT_MS = 25_000;
@@ -42,7 +45,6 @@ export const outfitEditor = {
   },
 };
 class ModelTimeout extends Error {}
-const CONTEXT_TOKENS = 1_048_576;
 
 export function reserveModel(env: Env, maximum: number) {
   return env.reserveReview ? env.reserveReview(maximum)
@@ -120,12 +122,12 @@ function terminalReply(value: unknown): boolean {
 export async function ask<T>(env: Env, q: Question<T>): Promise<T | null> {
   if (!env.AI) return null;
   const deadline = Math.min(Date.now() + TIMEOUT_MS, env.fittingDeadline ?? Infinity);
-  const models = new Set((env.AI_MODELS || "").split(",").map((name) => name.trim()).filter(Boolean));
-  for (const id of models) {
+  for (const id of modelOrder(env.AI_MODELS, !!q.photo)) {
+    if (!Object.hasOwn(MODELS, id)) continue;
     const model = MODELS[id];
     if (!model || (q.photo && !model.sees)) continue;
-    // All four models accept up to 1,048,576 tokens including photos. Tokenization is only known afterwards.
-    const maximum = Math.ceil(CONTEXT_TOKENS * model.in + q.maxTokens * model.out);
+    // Reserve each model's full published window. An earlier uncertain bill stays held.
+    const maximum = Math.ceil(model.context * model.in + q.maxTokens * model.out);
     const started = Date.now();
     if (started >= deadline) return null;
     // Only a failed provider attempt or a confirmed, unusable reply may
@@ -180,7 +182,7 @@ async function run<T>(env: Env, id: string, model: (typeof MODELS)[string], q: Q
           : q.text,
       },
     ],
-    max_completion_tokens: q.maxTokens,
+    ...(id === DIALOGUE ? { max_tokens: q.maxTokens } : { max_completion_tokens: q.maxTokens }),
     response_format: { type: "json_object" },
     ...model.options,
   };
@@ -195,7 +197,7 @@ async function run<T>(env: Env, id: string, model: (typeof MODELS)[string], q: Q
   // input rate so the guard never depends on receiving a cache discount.
   const cost = Number.isSafeInteger(inputCount) && inputCount > 0
     && Number.isSafeInteger(outputCount) && outputCount > 0 && outputCount <= q.maxTokens
-    && inputCount + outputCount <= CONTEXT_TOKENS
+    && inputCount + outputCount <= model.context
     && (total === undefined || total === inputCount + outputCount)
     && (cached === undefined || (Number.isSafeInteger(cached) && cached >= 0 && cached <= inputCount))
     ? Math.ceil(inputCount * model.in + outputCount * model.out) : null;

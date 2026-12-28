@@ -1,5 +1,13 @@
 # What changed in Vesta, and why
 
+## 2026-12-27 | Cloud chat and virtual fitting candidate
+
+| Change | Reason and evidence |
+|---|---|
+| Use one DeepSeek ID and a different backup for text and photos | The prior names can resolve to the same model. The old first text fallback required a hold larger than a guest's allowance. Normalize the alias, use GPT-OSS 120B for text and Qwen 3.8 27B for photos, and check the list during release. Server tests cover the original list, unavailable models, guest limits and usage accounting. Synthetic Cloudflare calls returned a shopping result through each text route with a simulated catalog. |
+
+This candidate keeps the daily ceiling and photo handling unchanged. Passing synthetic checks does not establish accuracy on a customer's photo.
+
 ## 2026-12-27 | Stop a blocked model response before reading its answer
 
 A provider refusal could trigger a second model or deliver valid-looking JSON alongside a filter notice. Check provider status and refusal fields before reading the answer. Stop after a refusal, shared quota or uncertain accounting write. A usable answer can still survive a failed refund with the original hold. Valid reported usage is settled once, including filtered responses. A busy model or a confirmed malformed answer can still use an alternate within the existing limits. Local synthetic tests reproduced the failures with text and a placeholder in both model orders. The focused provider, expense and vision suites passed 153 checks. No change to model names, prices or limits.
