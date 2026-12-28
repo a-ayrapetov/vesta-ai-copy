@@ -83,6 +83,30 @@ it.each([
 vi.mock("../client/Saved.css", () => ({}));
 vi.mock("../client/Offers.css", () => ({}));
 
+it("the fitting shortcut and Saved distinguish Oxford shirts from Oxford shoes", async () => {
+  vi.stubGlobal("navigator", { userAgent: "test" });
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  try {
+    const { firstLook } = await import("../client/Ask");
+    const { competingPieces } = await import("../client/Saved");
+    const shirt = rail("Shirts", "Oxford shirt");
+    const dressShirt = rail("Shirts", "Oxford dress shirt");
+    const shoes = rail("Shoes", "Leather Oxfords");
+    for (const top of [shirt, dressShirt]) {
+      for (const pair of [[top, shoes], [shoes, top]]) {
+        const selected = pair.map(row => row.items[0]);
+        expect(firstLook(pair)).toEqual(selected);
+        expect(competingPieces(selected)).toBe(false);
+      }
+    }
+    expect(firstLook([shirt, dressShirt])).toEqual([shirt.items[0]]);
+    expect(competingPieces([shirt.items[0], dressShirt.items[0]])).toBe(true);
+    expect(competingPieces([shoes.items[0], { name: "Brown loafers" }])).toBe(true);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it("Saved allows opposite swim halves but refuses competing pieces before photo selection", async () => {
   vi.stubGlobal("navigator", { userAgent: "test" });
   vi.stubGlobal("matchMedia", () => ({ matches: false }));

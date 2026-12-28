@@ -1,5 +1,9 @@
 # What changed in Vesta, and why
 
+## 2026-12-28 | Distinguish Oxford shirts from shoes
+
+An Oxford shirt needs a visible front and a matching design. The fitting service, outfit shortcut and Saved now distinguish the fabric from footwear. A catalog model wearing shoes or a hat cannot move a known shirt out of its slot. Tests include a cropped shoe photo, hidden print, wrong design and both orders of a shirt with leather Oxfords.
+
 ## 2026-12-28 | Check the shirt color on the selected offer
 
 A request for a black band shirt can match a tee whose seller lists Black separately from its name. Vesta keeps familiar color-bearing artist names and quoted designs together. It checks the requested color independently and ignores the artist as evidence of the shirt color when the option is missing. Tests cover alternate sellers, unavailable colors and the same searches paired with stockings.
