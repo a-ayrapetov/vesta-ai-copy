@@ -3,15 +3,16 @@ import { privacy } from "./privacy";
 import * as z from "zod";
 import { https, itemSchema, listedColor } from "../shared/offer";
 import { bodyProfileInputSchema } from "../shared/bodyProfile";
-import { FOR_KIDS, singleSize, priceBounds } from "../shared/asked";
+import { FOR_KIDS, priceBounds } from "../shared/asked";
 import type { ChatEvent, Item, Turn } from "../shared/types";
 import { ask } from "./ai";
 import * as data from "./data";
+import { directSize } from "./directSize";
 import { HttpError, type Env } from "./env";
 import { getIdeas, refreshIdeas } from "./ideas";
 import { mcp } from "./mcp";
 import { adviceOnly, directPieces, productLimits, railsForFit } from "./rules";
-import { searchShops, ShopError, type ShopQuery } from "./shop";
+import { searchShops, ShopError } from "./shop";
 import { answer, withFitNote, type Past } from "./stylist";
 import { fromStore } from "./eyes";
 import { PreviewMismatch, tryOn } from "./tryon";
@@ -218,17 +219,20 @@ async function storefront(request: Request, env: Env, url: URL): Promise<Respons
   return new Response(request.method === "HEAD" ? null : page, { headers });
 }
 
-async function catalog(message: string, sizing: Pick<ShopQuery, "sizeOffers" | "requestedSize"> = {}) {
+async function catalog(message: string, storefront = false) {
   if (isHate(message) || NEAR_HATE.test(message)) throw new HttpError(400, "Try a different description.");
   const query = productLimits(message);
-  if (adviceOnly(query)) return [];
-  const pieces = directPieces(query);
+  if (adviceOnly(query)) return { items: [], requestedSize: undefined };
+  const { description, requestedSize } = directSize(query);
+  const pieces = directPieces(description);
   const piece = pieces.length === 1 ? pieces[0] : undefined;
   // Keep the sold-product check on each shirt or hosiery slot. Its
   // companions still have their own garment, color and exclusion checks.
   const verified = pieces.some(p => p.verifyProduct) ? pieces : [];
-  return searchShops({ query, limit: 10, offerColors: piece?.offerColors, ...priceBounds(query), ...sizing },
+  const sizing = storefront || requestedSize ? { sizeOffers: true, requestedSize } : {};
+  const items = await searchShops({ query, limit: 10, offerColors: piece?.offerColors, ...priceBounds(query), ...sizing },
     { forKids: FOR_KIDS.test(message), pieces: verified });
+  return { items, requestedSize };
 }
 
 /** No visitor cookie, private profile, uploads or AI fallback on this endpoint. */
@@ -247,9 +251,8 @@ async function storeSearch(request: Request, env: Env, url: URL): Promise<Respon
     throw new HttpError(429, "Too many searches at once. Try again in a minute.");
   }
   const { message } = await body(request, z.strictObject({ message: z.string().trim().min(2).max(140) }), 1024);
-  const requestedSize = singleSize(message);
-  const items = (await catalog(message, { sizeOffers: true, requestedSize })).slice(0, 10);
-  return Response.json({ items, requestedSize }, { headers: { "cache-control": "no-store" } });
+  const { items, requestedSize } = await catalog(message, true);
+  return Response.json({ items: items.slice(0, 10), requestedSize }, { headers: { "cache-control": "no-store" } });
 }
 
 const VISIT_PAGES = new Set(["/", "/fit", "/closet", "/saved"]);
@@ -338,8 +341,7 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, 
     case "POST search": {
       const { message } = await body(request, z.strictObject({ message: z.string().trim().min(1).max(2000) }));
       await throttle(request, env, "search", owner, "Too many searches at once. Try again in a minute.");
-      const requestedSize = singleSize(message);
-      const matches = await catalog(message, requestedSize ? { sizeOffers: true, requestedSize } : {});
+      const { items: matches, requestedSize } = await catalog(message);
       // A direct result can go straight into Saved. Keep only the size linked to this offer.
       const items = !requestedSize ? matches : matches.map(({ sizeOffers, ...item }) => ({
         ...item, listedSize: item.featuredSize ?? undefined,

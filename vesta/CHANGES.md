@@ -12,6 +12,10 @@ Stop before planning on standalone cancellations. Ask once for a missing size or
 
 Stopping a search or leaving a size or color change unfinished no longer sends the message to a planner or store. Questions about the difference between two prices use the listed amounts in cents. A short correction keeps the last confirmed garment and its limits. A different, explicitly requested seller color can return under the same product ID when the displayed name and variant evidence match. Asking for more still excludes that product. Offline chat tests cover both store orders, unavailable options and stale plans.
 
+## 2026-12-28 | Respect a single apparel size on direct searches
+
+Both direct search routes recognize a single unambiguous letter size before or after a garment. Keep the original store query and link the priced variant that matches the size, color and budget. Leave ambiguous labels and regional hints unselected. Offline controls cover seller order, shortages, mixed inventory and later pages.
+
 ## 2026-12-28 | Start with an occasion and keep the shopping request editable
 
 Ask offers three starters, hides them while a draft is in progress and waits for a send action. Both shopping preferences interleave the two existing collections. The Closet checks storage capacity in the same write transaction as each addition. Older oversized closets retain every piece locally and limit the chat payload. Fitting hides unusable seller links, related items come into view, and the store action says Save item. On touch devices the styling question stays above the disappearing suggestion button during rename.

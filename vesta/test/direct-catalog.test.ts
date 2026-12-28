@@ -74,6 +74,60 @@ for (const path of ["/api/store-search", "/api/search"]) {
     return { search, send, storeCalls, aiCalls, browser };
   }
 
+  const sizeWordings = ["Black jacket size XL under $70", "Black jacket in XL under $70",
+    "Black jacket XL under $70", "XL black jacket under $70", "Black jacket , XL under $70",
+    "Black jacket in XL only under $70"];
+  for (const order of ["M first", "XL first", "M only"]) {
+    test.each(sizeWordings)("letter size " + order + ": %s on " + path, async message => {
+      const m = variant(110, "M", "Black", 3900);
+      const xl = variant(211, "XL", "Black", 5900);
+      const variants = order === "M only" ? [m] : order === "M first" ? [m, xl] : [xl, m];
+      const { search, storeCalls } = await fixture(() => page([product(90, "Black jacket", variants)]));
+      const found = await search(message);
+      expect(storeCalls.map(c => [c.query, c.filters.price?.max])).toEqual([[message, 7000]]);
+      if (order === "M only") return expect(found).toEqual([]);
+      const exact = { id: "shop-90", priceCents: 5900, listedColor: "Black", url: xl.url, image: xl.media[0].url,
+        images: [xl.media[0].url], store: xl.seller.name, sellerId: xl.seller.id, variantId: xl.id };
+      expect(found).toMatchObject([{ ...exact, featuredSize: "XL" }]);
+      if (member) expect(found[0]).toMatchObject({ listedSize: "XL", sizes: ["XL"] });
+      else expect(found[0].sizeOffers.find((offer: { size: string }) => offer.size === "XL")).toMatchObject({
+        url: xl.url, variantId: xl.id, priceCents: 5900, image: xl.media[0].url,
+      });
+    });
+  }
+
+  test("letter size retains the requested garment, price, stock and seller color on " + path, async () => {
+    const xl = variant(130, "XL", "Black", 7000);
+    const soldOut = { ...variant(113, "XL", "Black", 5900), availability: { available: false } };
+    const { search, storeCalls } = await fixture(cursor => cursor ? page([product(2, "Black jacket", [xl])]) : page([
+      product(1, "Black jacket", [variant(110, "M", "Black", 3900), variant(111, "XL", "Red", 1900),
+        variant(112, "XL", "Black", 7001), soldOut]),
+      product(3, "Black scarf", [variant(114, "XL", "Black")]),
+    ], "next"));
+    expect(await search("black jacket, xl under $70")).toMatchObject([{ url: xl.url, priceCents: 7000 }]);
+    expect(storeCalls.map(c => c.pagination.cursor)).toEqual([undefined, "next"]);
+  });
+
+  test("letter size rejects ambiguous and regional hints on " + path, async () => {
+    const { send } = await fixture(() => page([product(1, "Black jacket", [variant(1, "M"), variant(2, "XL")])]));
+    for (const text of ["UK XL", "EUR XL", "XL UK", "XL Plus", "M & S", "S/M", "XL and L", "L or XL", "XL tall", "XL petite", "XL or M", "XL-XXL", "XL / XXL",
+      "not XL", "except XL", "in l", "XL for men", "size XL/M", "XL with shoes", "XL to XXL", "size XL or M", "US size XL", "with XL logo", "in XL and jeans"]) {
+      const reply = await send("Black jacket " + text);
+      expect(reply.status).toBe(200);
+      if (member) expect(reply.data.rails.flatMap((rail: any) => rail.items).some((i: any) => i.listedSize), text).toBe(false);
+      else expect(reply.data.requestedSize, text).toBeUndefined();
+    }
+  });
+
+  if (!member) test.each([
+    ["Black jacket, XL", "xl"], ["Black jacket in XL only", "xl"],
+    ["Black shirt in M", "m"], ["L black coat", "l"], ["Black sweatshirt S", "s"],
+    ["black jeans in xxl", "xxl"], ["Mot\u00f6rhead tee, 3XL", "3xl"], ["Black leggings in XS", "xs"],
+  ])("letter size sets the storefront filter for %s", async (message, expected) => {
+    const { send } = await fixture(() => page([]));
+    expect((await send(message)).data.requestedSize).toBe(expected);
+  });
+
   test.each(mixed)("mixed direct %s on " + path + " (%#)", async (message, first, second, expected) => {
     const { search, storeCalls } = await fixture(cursor => cursor ? page(second) : page(first, "next"));
     const items = await search(message);
