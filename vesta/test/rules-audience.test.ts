@@ -34,11 +34,17 @@ test("without AI, an outfit excludes children's sizes from every group", async (
   expect(result.rails.flatMap(rail => rail.items)).toEqual([adult]);
 });
 
-test("a photo search with only children's sizes reports no match unless requested", async () => {
+test("a photo fallback searches only named clothes and excludes children's sizes unless requested", async () => {
   vi.mocked(searchShops).mockResolvedValue([kids]);
+  vi.mocked(searchShops).mockClear();
   const noMatch = await ask("find this", "", photo);
   expect(noMatch.rails).toEqual([]);
-  expect(noMatch.reply).toContain("could not match");
-  const match = await ask("find this for my daughter", "", photo);
+  expect(noMatch.reply).toMatch(/garment|describe/i);
+  expect(searchShops).not.toHaveBeenCalled();
+  const unspecified = await ask("rain boots like these", "", photo);
+  expect(unspecified.rails).toEqual([]);
+  expect(searchShops).toHaveBeenCalledWith(expect.objectContaining({ query: expect.stringMatching(/rain boots/i) }));
+  const match = await ask("rain boots like these for my daughter", "", photo);
   expect(match.rails.flatMap(rail => rail.items)).toEqual([kids]);
+  expect(vi.mocked(searchShops).mock.calls.every(([query]) => query.query && !("image" in query))).toBe(true);
 });

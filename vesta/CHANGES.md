@@ -5,6 +5,7 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 
 
 
+
 ## 2026-12-27 | Confirm the exact outfit before generation
 
 | Shopper problem | Change | Evidence |
@@ -24,6 +25,13 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 | Shopper problem | Change | Evidence |
 |---|---|---|
 | A sleeping tab could upload the same photo a second time once the other tab’s send record expired. | Check the original queue time at reload, at the shared claim and on reconnect. At 12 hours discard the queued photo and ask for a fresh review. | Reproduced two intercepted uploads. With the fix, Chromium and WebKit recorded one upload across two tabs, cleared the queue and required reattachment. Offline queue order and recovery notices passed on both engines. |
+
+
+## 2026-12-27 | Audience filtering in photo fallback
+
+| Shopper problem | Change | Evidence |
+|---|---|---|
+| The offline audience check still expected stores to receive a picture. | Exercise child sizing with a named garment and test the image-only clarification separately. | With only children’s boots in stock, a general search returns no items. A request for a daughter can find them by words. |
 
 
 ## 2026-12-27 | Photo privacy in store searches
