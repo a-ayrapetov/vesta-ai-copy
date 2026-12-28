@@ -572,6 +572,67 @@ test("cross-tab privacy: check original chat and piece at the last step before d
   expect(start).toHaveBeenCalledTimes(1);
 });
 
+test("cross-tab privacy: an old question sends neither a cleared profile nor its replacement", async () => {
+  const store = await import("../client/store");
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  const { chat } = await import("../client/api");
+  const original = { heightCm: 172, measurements: { waist: 79 } };
+  const prior = await store.get("notes", "fit");
+  const posts: unknown[] = [];
+  vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+    posts.push(JSON.parse(String(init.body)).mine.fit);
+    return new Response(JSON.stringify({ step: "done", ask: "coat", reply: "OK", rails: [] }) + "\n");
+  });
+  const send = async () => chat({ message: "coat", mine: { closet: [], fit: original } }, () => {}, "tab-check");
+  try {
+    await store.put("notes", "fit", original);
+    await send();
+    await store.put("notes", "fit", { measurements: {} });
+    await send();
+    await store.put("notes", "fit", { heightCm: 183 });
+    await send();
+    await store.drop("notes", "fit");
+    await send();
+    expect(posts).toEqual([original, null, null, null]);
+  } finally {
+    vi.unstubAllGlobals();
+    if (prior === undefined) await store.drop("notes", "fit");
+    else await store.put("notes", "fit", prior);
+  }
+});
+
+test("cross-tab privacy: stale form cannot restore cleared numbers or publish a late recommendation", async () => {
+  const store = await import("../client/store");
+  const initial = { heightCm: 170, measurements: { waist: 80 } };
+  const cleared = { measurements: {} };
+  const previous = await store.get("notes", "fit");
+  const start = vi.fn(async () => "ok");
+  try {
+    await store.put("notes", "fit", initial);
+    await expect(store.withFit(initial, start)).resolves.toBe("ok");
+    await store.saveFit(initial, cleared);
+    await expect(store.withFit(initial, start)).rejects.toThrow("another tab");
+    await expect(store.saveFit(initial, { ...initial, audience: "masculine" })).rejects.toThrow("another tab");
+    expect(await store.get("notes", "fit")).toEqual(cleared);
+    expect(start).toHaveBeenCalledTimes(1);
+  } finally {
+    if (previous === undefined) await store.drop("notes", "fit");
+    else await store.put("notes", "fit", previous);
+  }
+});
+
+test("a suspended tab cannot revive a completed retry by writing its previous queue", async () => {
+  const store = await import("../client/store");
+  const q = { id: "retry-after-success", chatId: "latency", at: Date.now() };
+  const launch = vi.fn(async () => "sent");
+  await store.updateOutbox([], [q]);
+  await store.saveAnswer({ id: q.chatId }, q.id);
+  await store.updateOutbox([q.id], [q]);
+  expect(await store.get("notes", "outbox")).toBeUndefined();
+  await expect(store.withQuestion(q.chatId, undefined, launch, q.id)).rejects.toThrow("other tab");
+  expect(launch).not.toHaveBeenCalled();
+});
+
 test("chat: recording an answer consumes exactly its own outbox entry, even across Back", async () => {
   const store = await import("../client/store");
   const chat = { id: "blue", turns: [{ ask: "Jacket", reply: "A blue one" }] };

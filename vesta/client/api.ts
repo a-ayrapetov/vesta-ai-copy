@@ -1,7 +1,8 @@
 import { drawPhoto } from "./photoCanvas";
 import { localKey, visitorScope } from "./workspace";
 import type { ChatEvent, ChatRequest, Item, Turn } from "../shared/types";
-import { isCurrentPage, StorageError, whileUnnamed, withQuestion } from "./store";
+import type { BodyProfileInput } from "../shared/bodyProfile";
+import { isCurrentPage, StorageError, whileUnnamed, withFit, sameFit, withQuestion } from "./store";
 
 /** No connection, or one that never answers, as in a tunnel. Then the same thing can simply be sent again later. */
 export class Offline extends Error {
@@ -79,14 +80,24 @@ export async function wear(photo: string, items: Item[], allowBasics: boolean, s
   return { address: URL.createObjectURL(blob), picture: blob, note: warning, included };
 }
 
+/** An old recommendation cannot be sent, or arrive as current, after a fit edit. */
+export async function fitResults<T>(path: "picks" | "similar", fit: BodyProfileInput | null, gid?: string): Promise<T> {
+  const response = await withFit(fit, () => dispatch("POST", path, { gid, fit }));
+  const result = await response.json().catch(() => { throw new Offline(); });
+  return withFit(fit, async () => result as T);
+}
+
 /** Sends a message; `onLooking` runs as soon as Vesta knows what she is searching for. */
-export async function chat(request: Omit<ChatRequest, "chatId"> & { mine: { closet: { id: string; name: string }[] }; retryWithoutAI?: boolean },
-  onLooking: (labels: string[]) => void, chatId: string, pieceId?: string): Promise<Turn> {
-  const res = await withQuestion(chatId, pieceId, pieces => {
-    const mine = { ...request.mine, closet: request.mine.closet.filter(piece => pieces.has(piece.id)) };
+export async function chat(request: Omit<ChatRequest, "chatId"> & { mine: { fit?: BodyProfileInput | null; closet: { id: string; name: string }[] }; retryWithoutAI?: boolean },
+  onLooking: (labels: string[]) => void, chatId: string, pieceId?: string, questionId?: string): Promise<Turn> {
+  let sentFit: BodyProfileInput | null = null;
+  const res = await withQuestion(chatId, pieceId, (pieces, savedFit) => {
+    const mine = { ...request.mine, fit: sameFit(request.mine.fit ?? null, savedFit) ? savedFit : null, closet: request.mine.closet.filter(piece => pieces.has(piece.id)) };
+    sentFit = mine.fit;
     return dispatch("POST", "chat", { ...request, mine }, "application/x-ndjson", undefined, 45_000);
-  });
-  return readTurn(res, onLooking);
+  }, questionId);
+  const turn = await readTurn(res, onLooking);
+  return sentFit ? withFit(sentFit, async () => turn) : turn;
 }
 
 /** Only the typed words go to the store. Never fall back to the stylist. */

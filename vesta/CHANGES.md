@@ -8,6 +8,12 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 
 
 
+## 2026-12-27 | Stop an older tab sending or restoring cleared measurements
+
+An independent two-tab offline check found that chat, retry, similar items and My fit could send old numbers, and an old form could put them back. Compare the current private record in the same transaction as the final permission read. A chat with obsolete context sends no fit. A recovered message cannot automatically add a replacement profile. Fit and Similar check before and after their request. An obsolete editor must reload before saving. A changed record cannot be known to a request already sent.
+
+A second tab could send an interrupted text after another tab had already saved the answer. Claim each automatic retry, record completion with the saved turn and prevent stale outbox writes. Receipts carry only random identifiers and time, pruned on the next answer after the queue lifetime. Keep the photo expiry and deletion checks. Synthetic regressions in test/server.test.ts. Real hardware and release still need acceptance.
+
 ## 2026-12-27 | Keep the requested set and select the correct size before pricing
 
 Explicit tops, bags and footwear can be separate purchases. A second requested product could disappear or an excluded third product could enter the preview or total. Interpret exclusions before separating search rows. Check both alternate wording and product titles. For an outfit around a dress with one excluded accessory group, retain a permitted complementary row. Check mixed, missing and fallback plans in test/discovery.test.ts.

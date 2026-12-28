@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { offerSizes } from "../shared/offerKey";
 import type { Item } from "../shared/types";
-import { api, money, photoAt } from "./api";
+import { fitResults, money, photoAt } from "./api";
 import { Icon } from "./icons";
 import { useMine } from "./Mine";
 import { guardOfferGap, OfferPhoto, OfferSummary, Steps } from "./Offers";
@@ -67,7 +67,7 @@ export function Sheet({ item, onItem, onClose }: { item: Item; onItem: (item: It
     setSimilar("loading");
     setProblem("");
     try {
-      setSimilar(await api<Item[]>("POST", "similar", { gid: item.gid, fit: mine.fit }));
+      setSimilar(await fitResults<Item[]>("similar", mine.fit, item.gid));
     } catch (e) {
       setSimilar(null);
       setProblem((e as Error).message);

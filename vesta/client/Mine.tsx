@@ -192,7 +192,7 @@ export function MineProvider({ children }: { children: ReactNode }) {
       setPieces(old => old.filter(p => p.id !== id));
     })()),
     pieceFile: (id) => { const p = pieces.find((x) => x.id === id); return p && unpacked(p); },
-    keepFit: async (next) => { await store.put("notes", "fit", next); setFit(next); },
+    keepFit: async (next) => { await store.saveFit(fit, next); setFit(next); },
     keepAudience: async audience => setFit(await store.saveAudience(audience)),
     forget: async () => {
       await store.empty();

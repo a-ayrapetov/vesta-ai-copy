@@ -4,7 +4,7 @@ import { BODY_SHAPES, bodyProfileInputSchema, SHAPE_LABELS, type BodyProfileInpu
 import { PhotoMeasureError, type PhotoMeasurements } from "../shared/photoMeasure";
 import type { Rail as RailData } from "../shared/types";
 import { fitView } from "../worker/fit";
-import { ANDROID_APP, api, Offline } from "./api";
+import { ANDROID_APP, fitResults, Offline } from "./api";
 import { useMine } from "./Mine";
 import { Choice, SHOP_FOR } from "./Choice";
 import { PhotoButton } from "./PhotoButton";
@@ -73,9 +73,17 @@ export function Fit() {
   const result = useRef<HTMLElement>(null);
 
   useEffect(() => {
-    if (!mine.fit) return;
     setPicks(null);
-    api<RailData[]>("POST", "picks", { fit: mine.fit }).then(setPicks, (e: Error) => { setPicks([]); if (!(e instanceof Offline)) setProblem(e.message); });
+    if (!mine.fit) return;
+    let active = true;
+    fitResults<RailData[]>("picks", mine.fit).then(value => {
+      if (active) setPicks(value);
+    }, (e: Error) => {
+      if (!active) return;
+      setPicks([]);
+      if (!(e instanceof Offline)) setProblem(e.message);
+    });
+    return () => { active = false; };
   }, [mine.fit]);
 
   const save = async () => {

@@ -29,7 +29,7 @@ const keep = (id?: string) => { try { id ? sessionStorage.setItem(KEPT, id) : se
 
 /** A question on its way: being answered, waiting for a connection, or not answered. More than one can wait, also in different chats. */
 interface Question extends Sent { chatId: string; pieceId?: string; at: number; tries: number; unsent?: boolean; interruptedPhoto?: boolean; photoReviewed?: boolean }
-const OUTBOX = "outbox", TRIES = 5, STALE_MS = 12 * 3600_000;
+const OUTBOX = "outbox", TRIES = 5, STALE_MS = store.QUESTION_LIFETIME;
 const WAITING = "No connection. I'll send this by itself as soon as you're back.";
 
 export const App = () => <MineProvider><SheetHost><Vesta /></SheetHost></MineProvider>;
@@ -106,6 +106,9 @@ function Vesta() {
   now.current.chatId = chatId;
 
   useEffect(() => keep(chatId), [chatId]);
+  // Scope stays in memory. Reloaded outbox entries have no permission to
+  // attach the measurements of whoever saved a profile after the question.
+  const fitAtAsk = useRef(new WeakMap<Question["request"], typeof mine.fit>());
   const recording = useRef(new Set<string>());
   const change = (next: (old: Question[]) => Question[], persisted = false) => {
     if (store.forgotten) return;
@@ -143,8 +146,9 @@ function Vesta() {
         set(id, { state: "failed", message: "This browser can't check for deletions in other tabs. Confirm before sending this photo." });
         return true;
       }
-      if (unsent) {
-        const claimed = await store.claimQueued(id, STALE_MS, at);
+      if (unsent || tries > 0) {
+        const attempt = unsent ? id : id + ":retry:" + tries;
+        const claimed = await store.claimQueued(attempt, STALE_MS, at);
         // A suspended tab may wake long after another tab sent this photo.
         if (!store.queueCurrent(at, STALE_MS)) {
           set(id, expired(question));
@@ -156,9 +160,11 @@ function Vesta() {
         }
       }
 
+      const mine = now.current.mine;
+      const fit = fitAtAsk.current.get(request) === mine.fit ? mine.fit : null;
       const done = request.shopOnly
         ? await searchStores(request.message)
-        : await chat({ ...request, retryWithoutAI: tries > 0, mine: luggage(before, now.current.mine, request.message) }, (labels) => set(id, { labels }), chatId, pieceId);
+        : await chat({ ...request, retryWithoutAI: tries > 0, mine: luggage(before, { closet: mine.closet, fit }, request.message) }, (labels) => set(id, { labels }), chatId, pieceId, id);
       if (!await store.isCurrentPage()) return false; // deleted while the reply was arriving
       if (!now.current.questions.some((q) => q.id === id)) return true; // its chat was deleted meanwhile
       // "The first ones again": they are on the phone, the server has kept nothing
@@ -176,6 +182,11 @@ function Vesta() {
       return true;
     } catch (e) {
       if (store.forgotten) return false;
+      if (e instanceof store.AnsweredElsewhere) {
+        change(all => all.filter(q => q.id !== id), true);
+        setRemovedNote(e.message);
+        return true;
+      }
       if (e instanceof store.RemovedSource) {
         now.current.mine.dismissDeleted(chatId, e.pieceId);
         change(all => all.filter(q => e.pieceId ? q.pieceId !== e.pieceId : q.chatId !== chatId));
@@ -271,6 +282,7 @@ function Vesta() {
     // Three taps before the screen has changed once are one question
     if (sending(id)) return;
     now.current.chatId = id;
+    fitAtAsk.current.set(request, now.current.mine.fit);
     const question: Question = { id: crypto.randomUUID(), chatId: id, pieceId, request, photoReviewed, state: "asking", at: Date.now(), tries: 0 };
     const queue = !request.shopOnly && now.current.questions.some((q) => q.chatId === id && q.state === "waiting");
     setChatId(id);

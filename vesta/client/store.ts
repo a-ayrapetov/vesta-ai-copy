@@ -81,6 +81,59 @@ export const put = (shelf: Shelf, key: string, value: unknown, durability: IDBTr
   run<void>(shelf, "readwrite", (s) => s.put(value, key), (m) => void m.set(key, value), durability);
 export const drop = (shelf: Shelf, key: string) => run<void>(shelf, "readwrite", (s) => s.delete(key), (m) => void m.delete(key));
 
+// Never substitute another tab’s newer measurements into an older request.
+// The values are structured clones of the same record. A mismatch fails closed.
+export function sameFit(expected: BodyProfileInput | null, stored?: BodyProfileInput | null) {
+  return JSON.stringify(expected ?? null) === JSON.stringify(stored ?? null);
+}
+
+const OTHER_FIT = "My fit changed in another tab. Reload before saving or using measurements.";
+
+/** Compare and put in one transaction so an old form cannot restore cleared numbers. */
+export async function saveFit(expected: BodyProfileInput | null, next: BodyProfileInput) {
+  let saved = false;
+  await run("notes", "readwrite", notes => {
+    const read = notes.get("fit");
+    read.onsuccess = () => {
+      if (!sameFit(expected, read.result)) return;
+      notes.put(next, "fit");
+      saved = true;
+    };
+    return read;
+  }, notes => {
+    if (!sameFit(expected, notes.get("fit") as BodyProfileInput | undefined)) return;
+    notes.set("fit", next);
+    saved = true;
+  }, "strict");
+  if (!saved) throw new StorageError(OTHER_FIT);
+}
+
+/** Dispatch synchronously in the final read, while edits are still serialized. */
+export async function withFit<T>(expected: BodyProfileInput | null, start: () => Promise<T>): Promise<T> {
+  const db = await opened;
+  const epoch = await revision;
+  const begin = (current?: BodyProfileInput) => {
+    if (forgotten || !sameFit(expected, current)) throw new StorageError(OTHER_FIT);
+    return start();
+  };
+  if (!db) {
+    if (!await isCurrentPage()) throw new StorageError(OTHER_FIT);
+    return begin(memory.get("notes")!.get("fit") as BodyProfileInput | undefined);
+  }
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("notes", "readonly");
+    const notes = tx.objectStore("notes");
+    const marker = notes.get(RESET);
+    const fit = notes.get("fit");
+    tx.onabort = () => reject(new StorageError(OTHER_FIT));
+    fit.onsuccess = () => {
+      if (marker.result !== epoch) retire(true);
+      try { resolve(begin(fit.result)); }
+      catch (error) { reject(error); }
+    };
+  });
+}
+
 /** Ask edits just this preference. Another tab may have saved measurements since Ask opened. */
 export async function saveAudience(audience: ProfileAudience) {
   const update = (fit?: BodyProfileInput) => ({ ...fit, audience });
@@ -110,6 +163,20 @@ export class RemovedSource extends StorageError {
     super(pieceId ? "This piece was removed." : "This chat was deleted.");
   }
 }
+export class AnsweredElsewhere extends StorageError {
+  constructor() { super("Already answered. Check the other tab for the reply."); }
+}
+
+// Keep only random question IDs while a suspended copy could still be current.
+// A stale write to the outbox and a stale dispatch are separate races.
+export const QUESTION_LIFETIME = 12 * 3600_000;
+const FINISHED = "answered-questions";
+type Receipt = { id: string; at: number };
+function currentReceipts(saved: unknown): Receipt[] {
+  const now = Date.now();
+  return Array.isArray(saved) ? saved.filter(row => typeof row?.id === "string" &&
+    Number.isSafeInteger(row.at) && now - row.at < QUESTION_LIFETIME) : [];
+}
 type Entry = { id: string; chatId: string; pieceId?: string };
 type Notes = Pick<IDBObjectStore, "put" | "delete"> | Map<string, unknown>;
 
@@ -123,8 +190,9 @@ function writeQueue(notes: Notes, entries: Entry[]) {
  * that would store a photo, even when restoring an old startup snapshot. */
 export async function updateOutbox(changed: string[], next: Entry[]) {
   const ids = new Set([...changed, ...next.map(q => q.id)]);
-  const merge = (notes: Notes, current: Entry[] = [], deleted: Set<IDBValidKey>, pieces: Set<IDBValidKey>) => {
-    const kept = next.filter(q => !deleted.has(deletedKey(q.chatId)) && (!q.pieceId || pieces.has(q.pieceId)));
+  const merge = (notes: Notes, current: Entry[] = [], deleted: Set<IDBValidKey>, pieces: Set<IDBValidKey>, ledger: unknown) => {
+    const answered = new Set(currentReceipts(ledger).map(r => r.id));
+    const kept = next.filter(q => !answered.has(q.id) && !deleted.has(deletedKey(q.chatId)) && (!q.pieceId || pieces.has(q.pieceId)));
     // Map.set preserves an existing question's original queue position.
     const merged = new Map(current.map(q => [q.id, q]));
     for (const entry of kept) {
@@ -137,10 +205,11 @@ export async function updateOutbox(changed: string[], next: Entry[]) {
   await run("notes", "readwrite", notes => {
     const deleted = notes.getAllKeys(IDBKeyRange.bound("deleted-chat:", "deleted-chat:\uffff"));
     const pieces = notes.transaction.objectStore("closet").getAllKeys();
+    const ledger = notes.get(FINISHED);
     const read = notes.get("outbox");
-    read.onsuccess = () => merge(notes, read.result, new Set(deleted.result), new Set(pieces.result));
+    read.onsuccess = () => merge(notes, read.result, new Set(deleted.result), new Set(pieces.result), ledger.result);
     return read;
-  }, notes => merge(notes, notes.get("outbox") as Entry[], new Set(notes.keys()), new Set(memory.get("closet")!.keys())),
+  }, notes => merge(notes, notes.get("outbox") as Entry[], new Set(notes.keys()), new Set(memory.get("closet")!.keys()), notes.get(FINISHED)),
   "relaxed", ["notes", "closet"]);
 }
 
@@ -161,28 +230,31 @@ export async function removePiece(id: string) {
 }
 
 /** Start the fetch from the final read callback, never after a separate await. */
-export async function withQuestion<T>(chatId: string, pieceId: string | undefined, start: (pieces: Set<IDBValidKey>) => Promise<T>): Promise<T> {
+export async function withQuestion<T>(chatId: string, pieceId: string | undefined, start: (pieces: Set<IDBValidKey>, fit: BodyProfileInput | null) => Promise<T>, questionId?: string): Promise<T> {
   const db = await opened;
   const original = await revision;
-  const check = (deleted: boolean, pieces: Set<IDBValidKey>) => {
+  const check = (deleted: boolean, pieces: Set<IDBValidKey>, fit: BodyProfileInput | undefined, ledger: unknown) => {
     if (forgotten || deleted) throw new RemovedSource();
     if (pieceId && !pieces.has(pieceId)) throw new RemovedSource(pieceId);
-    return start(pieces);
+    if (questionId && currentReceipts(ledger).some(r => r.id === questionId)) throw new AnsweredElsewhere();
+    return start(pieces, fit ?? null);
   };
   if (!db) {
     if (!await isCurrentPage()) throw new RemovedSource();
-    return check(memory.get("notes")!.has(deletedKey(chatId)), new Set(memory.get("closet")!.keys()));
+    return check(memory.get("notes")!.has(deletedKey(chatId)), new Set(memory.get("closet")!.keys()), memory.get("notes")!.get("fit") as BodyProfileInput | undefined, memory.get("notes")!.get(FINISHED));
   }
   return new Promise((resolve, reject) => {
     const tx = db.transaction(["notes", "closet"], "readonly");
     const notes = tx.objectStore("notes");
     const marker = notes.get(RESET);
     const deleted = notes.get(deletedKey(chatId));
+    const ledger = notes.get(FINISHED);
+    const fit = notes.get("fit");
     const pieces = tx.objectStore("closet").getAllKeys();
     tx.onabort = () => reject(new StorageError("This phone could not check your question."));
     pieces.onsuccess = () => {
       if (marker.result !== original) retire(true);
-      try { resolve(check(Boolean(deleted.result), new Set(pieces.result))); }
+      try { resolve(check(Boolean(deleted.result), new Set(pieces.result), fit.result, ledger.result)); }
       catch (error) { reject(error); }
     };
   });
@@ -190,6 +262,14 @@ export async function withQuestion<T>(chatId: string, pieceId: string | undefine
 
 async function updateChat(id: string, chat?: { id: string }, questionId?: string) {
   let accepted = true;
+  const finish = (ledger: unknown, notes: Notes) => {
+    if (!chat || !questionId) return;
+    const records = currentReceipts(ledger);
+    if (records.some(r => r.id === questionId)) { accepted = false; return; }
+    const next = [...records, { id: questionId, at: Date.now() }];
+    if ("put" in notes) notes.put(next, FINISHED);
+    else notes.set(FINISHED, next);
+  };
   const consume = (queue: unknown, notes: Notes) => {
     if (!Array.isArray(queue)) return;
     const left = queue.filter(q => chat ? q?.id !== questionId : q?.chatId !== id);
@@ -204,10 +284,14 @@ async function updateChat(id: string, chat?: { id: string }, questionId?: string
       notes.put(true, deletedKey(id));
       return chats.delete(id);
     }
+    const ledger = notes.get(FINISHED);
     const deleted = notes.get(deletedKey(id));
     deleted.onsuccess = () => {
       if (deleted.result) accepted = false;
-      else chats.put(chat, id);
+      else {
+        finish(ledger.result, notes);
+        if (accepted) chats.put(chat, id);
+      }
     };
     return deleted;
   }, chats => {
@@ -217,7 +301,10 @@ async function updateChat(id: string, chat?: { id: string }, questionId?: string
       notes.set(deletedKey(id), true);
       chats.delete(id);
     } else if (notes.has(deletedKey(id))) accepted = false;
-    else chats.set(id, chat);
+    else {
+      finish(notes.get(FINISHED), notes);
+      if (accepted) chats.set(id, chat);
+    }
   });
   return accepted;
 }
