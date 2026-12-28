@@ -228,7 +228,13 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
     // The explicit choice wins before the check that would otherwise replan to avoid these clothes.
     // Keep photo_shows intact so an uncertain body photo still gets the same privacy checks.
     if (plan && r.photoIntent === "look") plan.copy_look = true;
-    const named = r.photoIntent && !isHate(r.message) && !NEAR_HATE.test(r.message) ? requestedSeparates(r.message) : [];
+    const pieces = !plan?.under_18 && !isHate(r.message) && !NEAR_HATE.test(r.message) ? requestedSeparates(r.message) : [];
+    const named = r.photoIntent || pieces.length > 1 || pieces.some(piece => piece.audience !== "any" ||
+      !plan?.searches.some(s => piece.matches(s.query))) ? pieces : [];
+    // A valid text plan may retain its labels and alternates. Its inferred
+    // department must still yield to the current request.
+    if (plan && !named.length) plan.audience = pieces[0]?.audience ??
+      (plan.audience === "any" ? r.audience ?? "any" : plan.audience);
     // Told not to, it still does now and then. Then it hears which ones, once
     const worn = plan && !named.length && r.photo && SHOWS_PERSON.has(plan.photo_shows) && !plan.copy_look ? repeats(plan, r.message) : [];
     if (plan && worn.length) plan = (await planned(`\n\nYou were about to search for ${worn.map((q) => JSON.stringify(q)).join(" and ")}. That is what they already have on. Search for an outfit in other colors and other pieces.`)) ?? plan;
@@ -342,12 +348,21 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking, named:
   const said = each ?? bounds.maxPriceCents;
   const base: ShopQuery = {
     requestedSize: !plan.copy_look && (plan.searches.length === 1 || plan.asks_for === "one garment") ? singleSize(r.message) ?? prior?.requestedSize : undefined,
-    audience: plan.audience !== "any" ? plan.audience : r.audience ?? "any",
+    audience: plan.audience,
     ...(plan.max_price_usd ? { maxPriceCents: Math.round(plan.max_price_usd * 100) } : {}),
     ...(plan.min_price_usd ? { minPriceCents: Math.round(plan.min_price_usd * 100) } : {}),
   };
   const searches: { label: string; looks: string; query: ShopQuery; also?: string }[] = plan.searches.map((s) => ({ label: s.label, looks: s.looks || s.query, also: s.also, query: { ...base, ...(s.max_price_usd ? { maxPriceCents: Math.round(s.max_price_usd * 100) } : {}), query: s.query, limit: 20 } }));
-  for (const { query } of searches) {
+  for (const { query, label } of searches) {
+    const piece = named.find(piece => piece.label === label);
+    if (piece) {
+      query.audience = piece.audience;
+      if (piece.requestedSize) query.requestedSize = piece.requestedSize;
+      const cap = piece.prices.maxPriceCents;
+      if (cap) query.maxPriceCents = Math.min(query.maxPriceCents ?? cap, cap);
+      const floor = piece.prices.minPriceCents;
+      if (floor) query.minPriceCents = Math.max(query.minPriceCents ?? floor, floor);
+    }
     if (said) query.maxPriceCents = Math.min(query.maxPriceCents ?? said, said);
     if (bounds.minPriceCents) {
       // When the model suggests a disjoint range, use the shopper's range in its entirety.
@@ -384,7 +399,9 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking, named:
   const collect = (results: Item[][], seen: Set<string>) => {
     const rails: Rail[] = [];
     searches.forEach((s, i) => {
-      const items = results[i].filter((item) => fits(item) && !seen.has(item.id) && seen.add(item.id));
+      const piece = named.find(p => p.label === s.label);
+      const items = results[i].filter((item) => fits(item) && (!piece || piece.accepts(item.name)) &&
+        !seen.has(item.id) && seen.add(item.id));
       items.forEach((item) => shows.set(item.id, s.looks));
       // Three searches for a party dress are one choice of party dresses, taken from each in turn
       const same = rails.find((rail) => rail.label.toLowerCase() === s.label.toLowerCase());
@@ -445,7 +462,7 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking, named:
   // Shoes under a dollar, a watch for a million: nothing at that price at all. Then the nearest there are, and that is said
   let nearest = "";
   const limits = searches.map((s) => s.query);
-  if (limits.some((q) => q.maxPriceCents || q.minPriceCents) && rails.every(lacking)) {
+  if (!named.length && limits.some((q) => q.maxPriceCents || q.minPriceCents) && rails.every(lacking)) {
     const tooLow = limits.some((q) => q.maxPriceCents);
     // The stores sort by how well it fits, not by price, so the limit is raised step by step
     const nearestTo = async (q: ShopQuery): Promise<Item[]> => {
