@@ -466,3 +466,20 @@ for (const planned of [true, false]) {
     expect(result.items.map(i => i.priceCents).sort()).toEqual(total === 74 ? [1500, 5900] : []);
   });
 }
+
+for (const planned of [false, true]) {
+  test.each([
+    { prior: ["Blue shirt $20", "Red shirt $59"], price: "20", cap: 5400 },
+    { prior: ["Red shirt $59", "Blue shirt $20"], price: "59.00", cap: 1500 },
+    { prior: ["Red shirt $59", "Blue shirt $20.01 [sizes M, L]"], price: "20.01", cap: 5399 },
+    { prior: ["Blue shirt $20", "Red shirt $20"], price: "20" },
+    { prior: ["Blue shirt $20", "Red shirt"], price: "20" },
+    { prior: ["Blue shirt $20", "Red shirt $59"], price: "19" },
+  ])("identify the retained shirt by its exact quoted price in history %# planner " + planned, async ({ prior, price, cap }) => {
+    const result = await discover("Keep the $" + price + " shirt and add boots up to $59, $74 total.",
+      "feminine", planned, false, { prior, added: 1500, title: "Black boots" });
+    expect(result.calls.map(c => c.ceiling)).toEqual(cap ? [cap] : []);
+    expect(result.items.map(i => i.name)).toEqual(cap ? ["Black boots"] : []);
+    if (!cap) expect(result.reply).toMatch(/name|which|confirm/i);
+  });
+}

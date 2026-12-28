@@ -225,12 +225,22 @@ function addingToLook(message: string, past: Past[]) {
     const title: string[] = line.split(/\s+\$/)[0].toLowerCase().match(/[a-z0-9]+/g) ?? [];
     return words.length && words.every(word => title.includes(word));
   });
-  const value = candidates.length === 1 && /\s+\$(\d+)(?:\.(\d{1,2}))?(?: \[sizes [^\]]+\])?$/.exec(candidates[0]);
-  if (!value) return { note: "Which piece are you keeping? Tell me its listed price so I can check the total." };
-  const kept = Number(value[1]) * 100 + Number((value[2] ?? "").padEnd(2, "0"));
-  if (!Number.isSafeInteger(kept) || kept <= 0) return { note: "Confirm the price of the piece you’re keeping." };
-  if (quoted && Math.round(Number(quoted[1]) * 100) !== kept)
+  const prices = candidates.map(line => {
+    const value = /\s+\$(\d+)(?:\.(\d{1,2}))?(?: \[sizes [^\]]+\])?$/.exec(line);
+    if (!value) return;
+    const cents = Number(value[1]) * 100 + Number((value[2] ?? "").padEnd(2, "0"));
+    return Number.isSafeInteger(cents) && cents > 0 ? cents : undefined;
+  });
+  // An unpriced candidate could also be the quoted piece.
+  if (!prices.length || prices.includes(undefined))
+    return { note: "Which piece are you keeping? Confirm its name and listed price so I can check the total." };
+  const quotedCents = quoted && Math.round(Number(quoted[1]) * 100);
+  const matching = quoted ? prices.filter(price => price === quotedCents) : prices;
+  if (!matching.length)
     return { note: "The listed price differs from your message. Confirm the piece and its current price." };
+  const kept = matching[0];
+  if (matching.length !== 1 || !kept)
+    return { note: "More than one piece matches. Which name or color goes with that price?" };
   if (kept >= total) return { note: "There’s no budget left for another piece at that total." };
   const cap = Math.min(total - kept, limit);
   return { extra, cap, note: "The piece you kept was listed at " + dollars(kept) + ". That leaves up to " + dollars(cap) + " for the new piece." };
