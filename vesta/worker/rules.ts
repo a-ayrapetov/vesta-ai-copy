@@ -189,8 +189,15 @@ export function productLimits(message: string) {
 export function adviceOnly(message: string) {
   // A request to stop is complete on its own. Do not match a qualified
   // exclusion such as "don't show me any more products over $50".
-  const stop = /(?:^|[.!?;]\s*)(?:please\s+)?(?:stop (?:searching|shopping|looking(?: for (?:items|products))?)|no more (?:searches|shopping|items|products)|(?:don['’]t|do not) (?:show|suggest|recommend) (?:me )?(?:any )?more (?:items|products))(?:,? please)?\s*(?=$|[.!?;])/i;
-  if (stop.test(message)) return "I won’t search for more products.";
+  for (const clause of message.split(/[.!?;]/)) {
+    const action = clause.trim().toLowerCase().replace(/\s+/g, " ")
+      .replace(/^please /, "").replace(/,? (?:please|thanks|thank you)$/, "");
+    if (/^(?:stop|cancel) (?:(?:the |my |this )?search|searching|shopping|looking(?: for (?:items|products))?)$/.test(action)
+      || /^no more (?:searches|shopping|items|products)$/.test(action)
+      || /^stop (?:showing|suggesting|recommending) (?:me )?(?:(?:any )?more )?(?:items|products)$/.test(action)
+      || /^(?:don['’]t|do not) (?:show|suggest|recommend) (?:me )?(?:any )?more (?:items|products)$/.test(action))
+      return "I won’t search for more products.";
+  }
   const optOut = /\b(?:advice only|(?:no|without) (?:shopping|store searches|product (?:suggestions|recommendations))|without (?:searching|browsing) (?:the )?(?:stores?|catalog))\b/i;
   const instruction = /\b(?:don['’]t|do not)\s+(?:shop|(?:search|browse) (?:the )?(?:stores?|catalog)|(?:show|recommend|suggest) (?:me )?(?:any )?(?:items?|products?))\b/i;
   if (optOut.test(message) || instruction.test(message)) return clothingAdvice(message);
@@ -286,7 +293,7 @@ function parsePieces(message: string, includeSingleAccessory: boolean, directSea
     excluded.push(word.toLowerCase().replace(/^grey$/, "gray"));
     return "";
   });
-  if (/\b(?:dress (?:up|me|him|her|them|like|code|shoes?)|swim (?!sets?|tops?|bottoms?))\b/i.test(message)) return [];
+  if (/\b(?:dress (?:up(?! to \$?\d)|me|him|her|them|like|code|shoes?)|swim (?!sets?|tops?|bottoms?))\b/i.test(message)) return [];
   if (/\b(?:don't|don’t|not|no|without|except|avoid|instead|wearing|own|closet|outfit|christmas|what|how|style my|my shirt|my stockings)\b/i.test(message)) return [];
   const request = message.replace(/^.*?\b(?:i (?:want|need|would like)|i['’]d like|i['’]m looking for|looking for|and (?:want|need))\s+/i, prefix =>
     categories.some(c => c.pattern.test(prefix)) ? prefix : "");
