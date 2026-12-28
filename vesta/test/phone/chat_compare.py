@@ -9,7 +9,7 @@ def probe(browser,w,h,scale):
     key=f'{engine}-{w}-{h}-{scale}'
     cheap=dict(BOOTS[0],priceCents=6450)
     high=dict(BOOTS[1],priceCents=8325)
-    # Some historical store responses carry null for an absent variant label.
+    # A missing size is serialized as null by this catalog fixture.
     rows=[high,cheap]
     page, sends, issues=open_chat(browser,w,h,rows,scale=scale)
     page.set_default_timeout(4800)
@@ -72,9 +72,29 @@ def uncertain(browser):
         finally:page.context.close()
 
 
+def repeated(browser):
+    for same in (True, False):
+        first = dict(BOOTS[0],name="Oxford shirt",listedColor="Navy",variantId="11")
+        second = dict(first) if same else dict(first, listedColor="Sky", variantId="12")
+        page, sends, issues = open_chat(browser, 384, 740, rails=[
+            dict(label="Office", items=[first]), dict(label="Brunch", items=[second])])
+        try:
+            button=page.get_by_role("button",name="Compare prices",exact=True)
+            expect(button).to_have_count(0 if same else 1)
+            if not same:
+                button.tap()
+                expect(page.locator(".price-notes button")).to_have_count(2)
+                expect(page.locator(".price-notes button").last).to_contain_text("Sky")
+            assert sends==[QUESTION] and not issues
+            print(browser.browser_type.name, 'duplicate' if same else 'colorways', 'PASS',flush=True)
+        finally:
+            page.context.close()
+
+
 with sync_playwright() as pw:
     for engine in [pw.chromium,pw.webkit]:
         with cpu(engine) as browser:
             for dims in [(320,640,100),(384,740,200),(430,900,100),(740,360,100),(1280,850,100)]:
                 probe(browser,*dims)
             uncertain(browser)
+            repeated(browser)

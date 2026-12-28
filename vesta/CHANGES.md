@@ -1,5 +1,9 @@
 # What changed in Vesta, and why
 
+## 2026-12-28 | Compare and revise in Ask
+
+Price comparisons open locally on the latest eligible result. Exact repeated offers appear once, different colors and sellers keep their own rows, and unknown or mixed prices suppress the comparison. Edit my search returns the earlier text to an empty composer. A late idea from another department keeps its own focus target. Missing labels and rapid offline taps have regression coverage. The app retains its six-answer history window for requests. Test with chat_compare.py, style_starts.py and ask_recovery.py using offline replies in Chromium and WebKit.
+
 ## 2026-12-28 | Keep Saved edits intact while an outfit is being written
 
 A slow device could accept a new name or remove a piece, then silently undo that change when the earlier write finished. Lock those controls during the write and announce progress. After confirmation, deletion no longer offers a working Cancel button. A failed write keeps the editable draft and a failed deletion requires fresh confirmation. The headless slow_looks.py test holds and aborts real local transactions in Chromium and WebKit.

@@ -75,6 +75,7 @@ async def exercise(browser, case, *, burst=False):
         await page.locator(".composer textarea").fill(words)
         button = page.locator(".composer .go")
         if burst:
+            await expect(button).to_be_enabled()
             await button.evaluate("b=>{for(let i=0;i<30;i++) b.click()}")
         else:
             await button.click()

@@ -117,7 +117,12 @@ function FollowUp({ turn, edit }: { turn: Turn; edit?: () => void }) {
   const [expanded, setExpanded] = useState(false);
   const open = useOpenItem();
   const region = useId();
-  const products = turn.rails.flatMap(row => row.items).filter(item => !item.owned);
+  // The same exact offer may be featured in several rows. Keep different sellers and variants.
+  const offers = new Map<string, Item>();
+  for (const row of turn.rails) for (const item of row.items) {
+    if (!item.owned) offers.set(offerKey(item), item);
+  }
+  const products = [...offers.values()];
   if (!products.length) return null;
   const ranked = products.filter((item): item is Item & { priceCents: number } =>
     item.currency === "USD" && item.priceCents !== undefined && Number.isSafeInteger(item.priceCents) && item.priceCents > 0
