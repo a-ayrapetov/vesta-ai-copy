@@ -296,6 +296,18 @@ main { min-width: 0; padding-bottom: var(--bottom); }
 .fit form > .button { justify-self: start; }
 .wear-look { display: grid; gap: .4rem; justify-items: start; }
 .turn > .wear-look { margin: 0 var(--gutter); }
+.wear-look:has(.pair-options) { min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.sent:has(.pair-options) { flex-wrap: wrap; }
+.pair-options { border: 0; min-width: 0; width: min(100%, 26rem); }
+.pair-options legend { margin-bottom: .3rem; font-weight: 600; }
+.pair-options label {
+  display: flex; align-items: center; gap: .65rem; cursor: pointer;
+  padding: .45rem .7rem; min-height: 44px; margin-bottom: .3rem;
+  border: 1px solid var(--line); border-radius: 14px; background: var(--white);
+}
+.pair-options label:has(:checked) { background: var(--blush); border-color: var(--wine); color: var(--wine); }
+.pair-options input { accent-color: var(--wine); flex: none; width: 1.1rem; height: 1.1rem; margin: 0; }
+.pair-options small { display: block; color: var(--quiet); font-size: .875rem; }
 .choice { border: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .choice legend, .tape > label, .shape { font-weight: 500; margin-bottom: .4rem; }
 .fit .choice legend, .tape > label, .shape { font: 1.52rem/1.16 var(--serif); letter-spacing: -.025em; }

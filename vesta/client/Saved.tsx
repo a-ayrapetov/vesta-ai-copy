@@ -47,6 +47,7 @@ export function Saved({ message, savingOffer }: { message?: string; savingOffer?
   const chosen = keys.flatMap(key => available.get(key) ?? []);
   const selected = chosen.map(offer);
   const duplicate = competingPieces(chosen);
+  const multiplePairs = duplicate && chosen.filter(item => garmentOf(item.name) === "hosiery").length > 1;
   const missingPhoto = chosen.some(item => !item.image.startsWith("https://cdn.shopify.com/") || item.name.length > 200);
   const toggle = (key: string) => {
     setNotice("");
@@ -135,7 +136,9 @@ export function Saved({ message, savingOffer }: { message?: string; savingOffer?
                 onChange={e => { setName(e.target.value); setNotice(""); setRemoving(false); }} />
               <button className="button small" disabled={busy || !looks || !name.trim()}>{active ? "Update look" : "Save look"}</button>
             </form>
-            {duplicate && <p className="quiet small-print">Choose one piece of each kind to try on this look.</p>}
+            {duplicate && <p className="quiet small-print" role="status">{multiplePairs
+              ? "Choose one pair of stockings or tights. Take out the others using the × beside each pair. They’ll stay in Saved."
+              : "Choose one piece of each kind to try on this look."}</p>}
             {missingPhoto && <p className="quiet small-print">One of these items is unavailable for try-on.</p>}
           </> : <p className="look-hint">Add up to four pieces to save or try on together.</p>}
           {active && <div className="look-delete">
@@ -148,7 +151,8 @@ export function Saved({ message, savingOffer }: { message?: string; savingOffer?
       {!!chosen.length && <button className="look-review button small" onClick={() => {
         builder.current?.focus({ preventScroll: true });
         builder.current?.scrollIntoView({ block: "start" });
-      }}>Review {chosen.length} {chosen.length === 1 ? "piece" : "pieces"} for {price(chosen)}</button>}
+      }}>{duplicate ? (multiplePairs ? "Review and choose one pair" : "Review and choose pieces") :
+        `Review ${chosen.length} ${chosen.length === 1 ? "piece" : "pieces"} for ${price(chosen)}`}</button>}
       {ready && !savingOffer && saved.length === 0 && (
         <>
           <p className="lead">Nothing here yet. Tap the tag on a piece to save it here and build a look.</p>

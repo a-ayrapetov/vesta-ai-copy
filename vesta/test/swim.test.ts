@@ -112,6 +112,7 @@ it("keep hosiery alternatives available but count one in the fitting and total",
     a.items[0].priceCents = 1399;
     const b = rail("Tights", "Diamond net stay-ups");
     b.items[0].priceCents = 1850;
+      expect(firstLook([tee, rail("Tights", "The Eden"), b])).toEqual([]);
     for (const [first, second] of [[a, b], [b, a]]) {
       const rows = [tee, first, second];
       const selection = firstLook(rows);
@@ -121,6 +122,10 @@ it("keep hosiery alternatives available but count one in the fitting and total",
       expect(competingPieces(rows.map(r => r.items[0]))).toBe(true);
       expect(firstLook([first, second])).toEqual([first.items[0]]);
       expect(rows.flatMap(r => r.items)).toHaveLength(3);
+        for (const label of ["Shoes and accessories", "Boots and stockings", "Skirts and tights", "Tops and accessories"]) {
+          expect(firstLook([tee, { ...first, label }, second])).toEqual(selection);
+          expect(firstLook([tee, first, { ...second, label }])).toEqual(selection);
+        }
     }
   } finally {
     vi.unstubAllGlobals();

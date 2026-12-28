@@ -20,7 +20,7 @@ def boot(n, name, price, seller):
 BOOTS = [boot(31, "Black ankle boots", 6800, "Bay Shoes"), boot(32, "Brown suede boots", 8300, "Elm Studio")]
 
 
-def open_chat(browser, width, height, items=BOOTS, scale=100):
+def open_chat(browser, width, height, items=BOOTS, scale=100, *, rails=None, question=QUESTION, illustration=None):
     ctx = browser.new_context(viewport=dict(width=width, height=height), is_mobile=width < 960,
                               has_touch=True, offline=True, service_workers="block", reduced_motion="reduce")
     ctx.add_init_script("Object.defineProperty(navigator,'onLine',{get:()=>true})")
@@ -33,6 +33,8 @@ def open_chat(browser, width, height, items=BOOTS, scale=100):
         req = route.request
         path = urlsplit(req.url).path
         if req.resource_type == "image":
+            if illustration:
+                return route.fulfill(content_type="image/svg+xml", body=illustration(req.url))
             color = "#332e2d" if "31" in path else "#975e39"
             return route.fulfill(content_type="image/svg+xml", body=f"""<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 160 160">
               <ellipse cx="83" cy="129" rx="62" ry="5" fill="#e5dbd1"/>
@@ -45,7 +47,7 @@ def open_chat(browser, width, height, items=BOOTS, scale=100):
             return route.abort()
         if path == "/api/chat" and req.method == "POST":
             sends.append(req.post_data_json["message"])
-            result = dict(step="done", ask=sends[-1], reply=ANSWER, rails=[dict(label="Boots", items=items)])
+            result = dict(step="done", ask=sends[-1], reply=ANSWER, rails=rails or [dict(label="Boots", items=items)])
             return route.fulfill(content_type="application/x-ndjson", body=json.dumps(result) + "\n")
         if req.method != "GET":
             issues.append("unexpected write")
@@ -65,11 +67,11 @@ def open_chat(browser, width, height, items=BOOTS, scale=100):
     if scale != 100:
         page.add_style_tag(content=f"html {{font-size:{scale}%}}")
     box = page.locator(".composer textarea")
-    box.fill(QUESTION)
+    box.fill(question)
     expect(page.locator(".composer .go")).to_be_enabled()
     page.locator(".composer .go").click()
     expect(page.locator(".turn .reply")).to_have_text(ANSWER)
-    expect(page.locator(".rail .card")).to_have_count(len(items))
+    expect(page.locator(".rail .card")).to_have_count(sum(len(r["items"]) for r in rails) if rails else len(items))
     page.evaluate("async () => {await document.fonts.ready; await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)))}")
     return page, sends, issues
 

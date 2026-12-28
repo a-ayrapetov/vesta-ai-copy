@@ -1,7 +1,7 @@
-import { lookTotal } from "../shared/offerKey";
+import { lookTotal, offerKey, offerSizes } from "../shared/offerKey";
 import { visitorScope, localKey } from "./workspace";
-import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
-import type { ChatRequest, Idea, Rail as ProductRail, Turn } from "../shared/types";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import type { ChatRequest, Idea, Item, Rail as ProductRail, Turn } from "../shared/types";
 import { swimPiece } from "../shared/swim";
 import { garmentOf } from "../worker/words";
 import { api, IN_APP, IPHONE, lang, money, shrink } from "./api";
@@ -12,6 +12,7 @@ import { Icon } from "./icons";
 import { PhotoButton } from "./PhotoButton";
 import { PersonButton, PersonPicker } from "./PersonPicker";
 import { EmptyRail, Rail, useWear } from "./Rail";
+import { offerName } from "./Offers";
 import "./PhotoDraft.css";
 import { PhotoPrivacy } from "./PhotoPrivacy";
 
@@ -119,7 +120,11 @@ export function firstLook(rails: ProductRail[]) {
       look.push(item);
       continue;
     }
-    const kind = swim ?? garmentOf(`${rail.label} ${item.name}`);
+    // A mixed heading like "Shoes and accessories" must not turn a pair of tights into shoes.
+    const sold = garmentOf(item.name);
+    const kind = swim ?? (sold === "unknown" ? garmentOf(rail.label) : sold);
+    // A heading alone cannot tell the fitting service which kind of legwear this is.
+    if (kind === "hosiery" && sold === "unknown") return [];
     if (!swim && ["top", "bottom", "dress"].includes(kind)) {
       if (selectedSuit) return [];
       ordinaryClothes = true;
@@ -135,12 +140,45 @@ export function firstLook(rails: ProductRail[]) {
 /** The first pick of each garment, on the shopper's own photo. Four rows of shoes are no look, and one pair of trousers is enough. */
 function WearLook({ turn }: { turn: Turn }) {
   const wear = useWear();
+  const group = useId();
+  // Bind the choice to this result list without holding onto a photo or a chat message.
+  const [choice, setChoice] = useState<{ rails: ProductRail[]; key: string }>();
+  const [expanded, setExpanded] = useState<ProductRail[]>();
   // An answer about a garment of theirs: that garment would be missing in the picture
   if (turn.rails.some((rail) => rail.items.some((item) => item.owned)) || (turn.seen && !turn.you && !/^(a|the) look they want/.test(turn.seen))) return null;
-  const look = firstLook(turn.rails);
-  if (look.length < 2) return null;
+  const initial = firstLook(turn.rails);
+  if (initial.length < 2) return null;
+  const slot = initial.findIndex(item => garmentOf(item.name) === "hosiery");
+  const pairs = new Map<string, Item>();
+  if (slot >= 0) {
+    for (const rail of turn.rails) for (const item of rail.items) {
+      if (garmentOf(item.name) === "hosiery") pairs.set(offerKey(item), item);
+    }
+  }
+  const selected = choice?.rails === turn.rails ? pairs.get(choice.key) : undefined;
+  const look = initial.map((item, index) => index === slot && selected ? selected : item);
+  const selectedKey = slot >= 0 ? offerKey(look[slot]) : undefined;
   const together = lookTotal(look);
-  return <div className="wear-look"><button className="button main" onClick={() => wear(look)}><Icon name="photo" />See this look on me</button><p className="quiet small-print">{together === undefined ? "Check each price at the store." : `The first of each, ${money(together)} together.`}</p></div>;
+  return <div className="wear-look">
+    {pairs.size > 1 && <fieldset className="pair-options">
+      <legend>Choose one pair</legend>
+      {Array.from(pairs, ([key, item], index) => {
+        if (index >= 2 && expanded !== turn.rails) return null;
+        const price = lookTotal([item]);
+        return <label key={key}>
+          <input type="radio" name={group} checked={selectedKey === key} onChange={() => setChoice({ rails: turn.rails, key })} />
+          <span>{offerName(item)}
+            <small>{[item.store, offerSizes(item, true), price === undefined ? "Check price" : money(price)].filter(Boolean).join(" · ")}</small>
+          </span>
+        </label>;
+      })}
+      {pairs.size > 2 && expanded !== turn.rails && <button type="button" className="link"
+        onClick={() => setExpanded(turn.rails)}>Show all {pairs.size} pairs</button>}
+    </fieldset>}
+    <button className="button main" onClick={() => wear(look)}><Icon name="photo" />See this look on me</button>
+    <p className="quiet small-print" aria-live="polite">{together === undefined ? "Check each price at the store." :
+      `${pairs.size > 1 ? look.length + " pieces" : "The first of each"}, ${money(together)} together.`}</p>
+  </div>;
 }
 
 function AppleGuide() {
