@@ -8,6 +8,10 @@ branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git lo
 
 
 
+## 2026-12-27 | Apply a price ceiling only to its own named garment
+
+A list containing stockings under $20 incorrectly limited the boot search to $20. The grouped assertion failed too because a valid plan can propose leather boots in both text and photo mode. Keep the shirt, stockings and boots routing controls. New inventory at $15 and $59 distinguishes the limits in both orders. Six focused failures before, two more with a $21 synthetic stocking, 23 selected controls green after correcting that fixture. test/discovery.test.ts retains the direct list cases in the full suite.
+
 ## 2026-12-27 | A shopping list and a styling reference need different tests
 
 A planner offering only boots lost the shirt or stockings. The earlier routing tests required that loss. Keep the boots-only plan control for shoppers who want boots to coordinate with clothes they already have. Check both requested rows for direct pairs with and without simulated photo intent, keep the limit on the correct garment and disclose an unavailable first item. Eight discovery tests failed before the correction. No customer media or live inventory involved.

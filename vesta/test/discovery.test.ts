@@ -28,7 +28,7 @@ const variant = (id: number, label: string, amount: number, available = true) =>
 });
 
 async function discover(message: string, audience: "masculine" | "feminine", planned: boolean, photo = false,
-    options: { title?: string; plan?: object; prior?: string[]; added?: number; stock?: string[]; offers?: ReturnType<typeof variant>[] } = {}) {
+    options: { title?: string; plan?: object; prior?: string[]; added?: number; perQuery?: Record<string, number>; stock?: string[]; offers?: ReturnType<typeof variant>[] } = {}) {
   const calls: { query: string; audience: string; ceiling?: number }[] = [];
   planner.result = planned ? {
     audience, photo_shows: photo ? "shopper" : "none", asks_for: "outfit",
@@ -41,9 +41,10 @@ async function discover(message: string, audience: "masculine" | "feminine", pla
     calls.push({ query, audience: dept, ceiling: filters.price?.max });
     const available = options.stock ? options.stock.includes(query)
       : /dress|bikini|swimsuit|shirt|tights|stockings|jeans|boots|clothing|jacket|coat/.test(query);
+    const amount = options.perQuery?.[query] ?? options.added;
     const products = !available ? [] : [{
       id: query.replace(/\W/g, ""), title: options.title ?? query,
-      variants: options.offers ?? (options.added ? [variant(8, "M", options.added)] : [variant(1, "L", 2100), variant(2, "M", 10500), variant(3, "M", 4500), variant(4, "M", 1400, false),
+      variants: options.offers ?? (amount ? [variant(8, "M", amount)] : [variant(1, "L", 2100), variant(2, "M", 10500), variant(3, "M", 4500), variant(4, "M", 1400, false),
         variant(5, "XL", 5900)]),
     }];
     return Response.json({ result: { structuredContent: { products } } });
@@ -367,9 +368,9 @@ test("an excluded garment must survive neither fallback wording nor a mixed prod
 
 
 for (const intent of [true, false]) for (const available of [true, false]) {
-  const shoes = intent ? "leather boots" : "boots";
+  const shoes = "leather boots";
   test.each(["Find a shirt for her and boots", "Stockings under $20 and boots"])(
-    "direct list %s keeps the second piece with photo " + intent + " and inventory " + available, async message => {
+    "direct list case %# keeps both item searches with photo " + intent + " and inventory " + available, async message => {
       const first = message.startsWith("Find") ? "shirt" : "stockings";
       const result = await discover(message, "masculine", true, intent, {
         plan: { asks_for: "one garment", searches: [{label: "Boots", query: "leather boots", looks: "boots"}] },
@@ -381,3 +382,15 @@ for (const intent of [true, false]) for (const available of [true, false]) {
       if (!available) expect(result.reply.toLowerCase()).toContain(first);
     });
 }
+
+test.each(["Stockings under $20 and boots", "Boots and stockings under $20"])(
+  "per-piece bound limits just the named stockings: case %#", async message => {
+    const result = await discover(message, "masculine", true, false, {
+      plan: { asks_for: "one garment", searches: [{label: "Boots", query: "leather boots"}] },
+      stock: ["stockings", "leather boots"], perQuery: { stockings: 1500, "leather boots": 5900 },
+    });
+    expect(result.calls.find(row => row.query === "stockings")?.ceiling).toBe(2000);
+    expect(result.calls.find(row => row.query === "leather boots")?.ceiling).toBeUndefined();
+    expect(result.items.map(i => i.name).sort()).toEqual(["leather boots", "stockings"]);
+    expect(result.items.map(i => i.priceCents).sort()).toEqual([1500, 5900]);
+  });

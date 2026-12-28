@@ -400,9 +400,13 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking, named:
   }
 
   // "höchstens 80 Euro": a $120 loafer got through when the planner forgot it
-  let bounds = priceBounds(r.message);
+  // A limit inside one row cannot become the ceiling of every other
+  // row. Explicit outfit totals and per-item instructions still take priority.
+  const localPrices = named.length > 1 && named.some(piece =>
+    piece.prices.minPriceCents !== undefined || piece.prices.maxPriceCents !== undefined);
+  let bounds: ReturnType<typeof priceBounds> = localPrices ? {} : priceBounds(r.message);
   const prior = !r.photo && !plan.total_usd ? previousItemRequest(r.message, r.past.map(turn => turn.ask).reverse()) : undefined;
-  if (prior?.limit && !bounds.minPriceCents && !bounds.maxPriceCents) bounds = priceBounds(prior.limit);
+  if (!localPrices && prior?.limit && !bounds.minPriceCents && !bounds.maxPriceCents) bounds = priceBounds(prior.limit);
   const said = each ?? bounds.maxPriceCents;
   const base: ShopQuery = {
     requestedSize: !plan.copy_look && (plan.searches.length === 1 || plan.asks_for === "one garment") ? singleSize(r.message) ?? prior?.requestedSize : undefined,
