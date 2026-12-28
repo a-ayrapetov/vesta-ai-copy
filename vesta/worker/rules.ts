@@ -10,7 +10,7 @@ import { FOR_KIDS, KIDS, singleSize, priceBounds, SIZE, withoutPrices } from "..
 import { deriveFitTags, detectFitMention, hasFitSignal, mergeFit, scoreFit } from "./fit";
 import { clothingAdvice } from "./advice";
 import { readNamedProduct } from "./namedProducts";
-import { searchShops, ShopError } from "./shop";
+import { searchShops, ShopError, type OfferColors } from "./shop";
 import type { Past, Request } from "./stylist";
 import { detectAnchorCategory, detectAudience, extractColorTerms, type Audience, type Garment } from "./words";
 
@@ -253,7 +253,8 @@ export function requestedSeparates(message: string) {
       return soft || !colors.length || colors.some(c => listed.includes(c));
     };
     const strict = excluded.length > 0 || (!soft && colors.length > 0) || /\bunisex\b/i.test(part);
-    pieces.push({ label: category, query, audience, requestedSize: singleSize(part), prices: itemPrices(part), only: only || target !== slot, strict, colors,
+    const offerColors = strict ? { required: soft ? [] : colors, excluded } : undefined;
+    pieces.push({ label: category, query, audience, offerColors, requestedSize: singleSize(part), prices: itemPrices(part), only: only || target !== slot, strict, colors,
       accepts, sameKind: (title: string): boolean => pattern.test(title) || (pattern === jacket && /\bbombers?\b/i.test(title)),
       matches: (q: string, label: string = ""): boolean =>
       !forbidden.some(p => p.test(q + " " + label)) && pattern.test(q) && detectAnchorCategory(q.replace(pattern, "")) === "unknown" && words.every(word => fold(q + " " + label).includes(word)) &&
@@ -457,11 +458,11 @@ function choose(found: Item[], s: Search, count: number): Item[] {
 
 /** One rail per garment, searched side by side. */
 type SearchPiece = { label: string; query: string; audience?: Audience; accepts?: (title: string) => boolean; colors?: string[];
-  requestedSize?: string; prices?: ReturnType<typeof priceBounds> };
+  requestedSize?: string; offerColors?: OfferColors; prices?: ReturnType<typeof priceBounds> };
 
 async function searchLook(pieces: SearchPiece[], s: Search): Promise<Rail[]> {
-  const results = await Promise.allSettled(pieces.map(({ query, audience = s.audience, requestedSize, prices }) =>
-    searchShops({ query, audience, requestedSize, ...s.prices, ...prices,
+  const results = await Promise.allSettled(pieces.map(({ query, audience = s.audience, requestedSize, offerColors, prices }) =>
+    searchShops({ query, audience, requestedSize, offerColors, ...s.prices, ...prices,
       ...(prices?.maxPriceCents && s.prices.maxPriceCents
         ? { maxPriceCents: Math.min(prices.maxPriceCents, s.prices.maxPriceCents) } : {}) })));
   if (results.every((r) => r.status === "rejected")) throw new ShopError("no search answered");

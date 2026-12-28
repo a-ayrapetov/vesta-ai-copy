@@ -439,6 +439,8 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking, named:
   const searches: { label: string; looks: string; query: ShopQuery; also?: string }[] = plan.searches.map((s) => ({ label: s.label, looks: s.looks || s.query, also: s.also, query: { ...base, ...(s.max_price_usd ? { maxPriceCents: Math.round(s.max_price_usd * 100) } : {}), query: s.query, limit: 20 } }));
   for (const { query, label } of searches) {
     const piece = named.find(piece => piece.label === label);
+    const constraint = piece ?? (strict?.sameKind(query.query ?? "") ? strict : undefined);
+    if (constraint?.offerColors) query.offerColors = constraint.offerColors;
     if (piece) {
       query.audience = piece.audience;
       if (piece.requestedSize) query.requestedSize = piece.requestedSize;

@@ -212,3 +212,39 @@ it("clearing an older unverified save explicitly keeps the same-size replacement
     expect(await store.get("saved", known.id)).toEqual(exact);
   } finally { await store.drop("saved", known.id); }
 });
+
+const colorMatch = { required: ["blue"], excluded: ["red"] };
+const multicolorJeans = {
+  id: "gid://shopify/Product/51", title: "Blue jeans",
+  options: [{ name: "Size", values: [{ label: "M" }, { label: "L" }] }],
+  media: [{ url: "https://fixture.invalid/generic-red.jpg" }],
+  variants: ["Red", "Blue"].map((label, i) => ({
+    id: "gid://shopify/ProductVariant/" + i,
+    url: "https://fixture.invalid/item?variant=" + i, media: [{ url: "https://fixture.invalid/image/" + i }],
+    price: { amount: i ? 5000 : 1900, currency: "USD" }, seller: { id: "gid://shopify/Seller/" + i, name: "Store " + i },
+    options: [{ name: "Color", label }, { name: "Size", label: "M" }],
+  })),
+};
+const [redJeans, blueJeans] = multicolorJeans.variants;
+const blueMedium = { requestedSize: "m", maxPriceCents: 5000, offerColors: colorMatch };
+it("matches color and size on a single priced offer and preserves that seller through Save and fitting", () => {
+  const item = toItem(multicolorJeans, "USD", blueMedium)!;
+  expect(item).toMatchObject({ sizes: ["M"], listedSize: "M", sellerId: blueJeans.seller.id,
+    variantId: blueJeans.id, priceCents: 5000, images: [blueJeans.media[0].url] });
+  for (const action of ["try", "save"] as const) {
+    const raw = JSON.stringify({ at: 5, action, item });
+    expect(shopChoice(raw, 5, action)).toEqual(item);
+  }
+  const store = toItem(multicolorJeans, "USD", { ...blueMedium, sizeOffers: true });
+  expect(store?.sizeOffers).toEqual([{ size: "M", variantId: blueJeans.id, sellerId: blueJeans.seller.id, url: blueJeans.url,
+    image: blueJeans.media[0].url, store: blueJeans.seller.name, priceCents: 5000 }]);
+  expect(toItem(multicolorJeans, "USD", { ...blueMedium, requestedSize: "l" })).toBeNull();
+});
+it("a missing color or an unrelated gallery cannot substantiate the requested option", () => {
+  for (const uncertain of [{ ...blueJeans, media: [] }, { ...blueJeans, options: [{ name: "Size", label: "M" }] }]) {
+    expect(toItem({ ...multicolorJeans, variants: [redJeans, uncertain] }, "USD", blueMedium)).toBeNull();
+  }
+});
+it("an excluded color is filtered even without a positive color", () => {
+  expect(toItem(multicolorJeans, "USD", { ...blueMedium, offerColors: { required: [], excluded: ["red"] } })?.url).toBe(blueJeans.url);
+});

@@ -1,5 +1,9 @@
 # What changed in Vesta, and why
 
+## 2026-12-28 | Match the actual seller’s color and size
+
+Two sellers can offer the same listed size in different colors. Vesta checks the requested and excluded colors on each variant before comparing prices. It keeps the winning seller, image, link and listed size together. A product gallery shared across colors cannot replace the requested variant’s missing image.
+
 ## 2026-12-28 | Respect the shopper’s list and price limits
 
 Vesta separates items already owned from new purchases before splitting a list. Advice-only requests skip store searches. Vesta uses the stated garment and question to give offline guidance on care, measuring, sizing and styling. A restriction on expensive products or an excluded color still allows matching products. When keeping a piece from the last answer, the quoted price can distinguish two similar listings. An unclear match asks for a name or color before calculating the remaining budget.

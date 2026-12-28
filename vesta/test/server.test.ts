@@ -1412,6 +1412,31 @@ test("password form submits privately and redirects to a clean address", async (
   }
 });
 
+test.each([publicSearch, "/api/search"])("select color before comparing offers on %s", async path => {
+  const variants = ["Red", "Blue"].map((label, i) => ({
+    id: "gid://shopify/ProductVariant/" + i,
+    url: "https://shop.example/item?variant=" + i,
+    options: [{ name: "Size", label: "M" }, { name: "Color", label }],
+    price: { currency: "USD", amount: i ? 5000 : 1900 },
+    seller: { name: "Store " + i, id: "gid://shopify/Seller/" + i },
+    media: [{ url: "https://cdn.shopify.com/offer" + i + ".jpg" }],
+  }));
+  const listing = { id: "gid://shopify/Product/99", title: "Blue jeans", variants };
+  const { browser, aiCalls } = await server({ env: { LIMITER: allowSearch },
+    store: () => ({ result: { structuredContent: { products: [listing] } } }) });
+  const direct = path === "/api/search";
+  const response = await (await browser(direct)).send("POST", path,
+    { message: "Blue jeans size M up to $50" }, direct ? { accept: "application/x-ndjson" } : {});
+  expect(response.status).toBe(200);
+  const items = direct ? allItems(response.data) : response.data.items;
+  const exact = { priceCents: 5000, url: variants[1].url, store: "Store 1", image: variants[1].media[0].url,
+    variantId: variants[1].id, sellerId: variants[1].seller.id };
+  expect(items).toMatchObject([{ ...exact, sizes: ["M"] }]);
+  if (direct) expect(items[0].listedSize).toBe("M");
+  else expect(items[0].sizeOffers).toEqual([{ ...exact, size: "M" }]);
+  expect(aiCalls).toHaveLength(0);
+});
+
 test("store-only search serves live listings without AI or server history, even when the budget is spent", async () => {
   const { browser, storeCalls, aiCalls, env } = await server({ ai: good() });
   const b = await browser();

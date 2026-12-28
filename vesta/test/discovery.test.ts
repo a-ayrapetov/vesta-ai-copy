@@ -507,3 +507,44 @@ for (const planned of [false, true]) {
     expect(result.items).toHaveLength(0);
   });
 }
+
+const denimOffer = (id: number, color: string, amount: number, size = "M", available = true) => ({
+  ...variant(id, size, amount, available),
+  id: "gid://shopify/ProductVariant/" + id,
+  seller: { id: "gid://shopify/Seller/" + id, name: "Seller " + id },
+  options: [{ name: "Size", label: size }, { name: "Colour", label: color }],
+});
+const cheapRed = denimOffer(111, "Red", 1900);
+const blue = denimOffer(222, "Blue", 5000);
+for (const planned of [false, true]) {
+  const plan = { searches: [{ label: "Jeans", query: "red jeans" }] };
+  for (const reverse of [false, true]) {
+    test.each([
+      { label: "exact", other: blue, selected: true },
+      { label: "sold out", other: denimOffer(222, "Blue", 4700, "M", false), selected: false },
+      { label: "wrong size", other: denimOffer(222, "Blue", 4700, "L"), selected: false },
+      { label: "over budget", other: denimOffer(222, "Blue", 5001), selected: false },
+      { label: "mixed with excluded red", other: denimOffer(222, "Red / Blue", 4700), selected: false },
+    ])("select the actual color before price: $label, planner " + planned + ", reversed " + reverse, async ({ other, selected }) => {
+      const offers = reverse ? [other, cheapRed] : [cheapRed, other];
+      const result = await discover("Find blue jeans size M up to $50. Don't show me products in red.",
+        "feminine", planned, false, { plan, title: "Blue jeans", offers });
+      if (selected) {
+        expect(result.items).toMatchObject([{ priceCents: 5000, url: blue.url, store: blue.seller.name,
+          image: blue.media[0].url, images: [blue.media[0].url], variantId: blue.id, sellerId: blue.seller.id }]);
+      } else expect(result.items).toEqual([]);
+    });
+    test("a planner color cannot override a request without a color, planner " + planned + ", reversed " + reverse, async () => {
+      const offers = reverse ? [blue, cheapRed] : [cheapRed, blue];
+      const result = await discover("Find jeans size M up to $50.", "feminine", planned, false, { plan, title: "Jeans", offers });
+      expect(result.items).toMatchObject([{ priceCents: 1900, url: cheapRed.url, store: cheapRed.seller.name, image: cheapRed.media[0].url }]);
+    });
+  }
+}
+
+test.each([true, false])("an exact option can supply color for a neutral listing title, planner %s", async planned => {
+  const result = await discover("Find blue jeans size M up to $50.", "feminine", planned, false, {
+    title: "Classic jeans", offers: [cheapRed, blue], plan: { searches: [{ label: "Jeans", query: "blue jeans" }] },
+  });
+  expect(result.items.map(item => item.url)).toEqual([blue.url]);
+});

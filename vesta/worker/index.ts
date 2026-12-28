@@ -10,7 +10,7 @@ import * as data from "./data";
 import { HttpError, type Env } from "./env";
 import { getIdeas, refreshIdeas } from "./ideas";
 import { mcp } from "./mcp";
-import { railsForFit } from "./rules";
+import { productLimits, railsForFit, requestedSeparates } from "./rules";
 import { searchShops, ShopError, type ShopQuery } from "./shop";
 import { answer, withFitNote, type Past } from "./stylist";
 import { fromStore } from "./eyes";
@@ -220,7 +220,10 @@ async function storefront(request: Request, env: Env, url: URL): Promise<Respons
 
 async function catalog(message: string, sizing: Pick<ShopQuery, "sizeOffers" | "requestedSize"> = {}) {
   if (isHate(message) || NEAR_HATE.test(message)) throw new HttpError(400, "Try a different description.");
-  const matches = await searchShops({ query: message, limit: 10, ...priceBounds(message), ...sizing });
+  const query = productLimits(message);
+  const pieces = requestedSeparates(query);
+  const offerColors = pieces.length === 1 ? pieces[0].offerColors : undefined;
+  const matches = await searchShops({ query, limit: 10, offerColors, ...priceBounds(query), ...sizing });
   return FOR_KIDS.test(message) ? matches : matches.filter(item => !KIDS.test(item.name));
 }
 
@@ -335,7 +338,8 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, 
       const matches = await catalog(message, requestedSize ? { sizeOffers: true, requestedSize } : {});
       // A direct result can go straight into Saved. Keep only the size linked to this offer.
       const items = !requestedSize ? matches : matches.map(({ sizeOffers, ...item }) => ({
-        ...item, sizes: item.sizes.filter(size => size.toLowerCase() === requestedSize),
+        ...item, listedSize: item.featuredSize ?? undefined,
+        sizes: item.sizes.filter(size => size.toLowerCase() === requestedSize),
       }));
       const turn = {
         step: "done", chatId: "", by: "store", ask: message,
