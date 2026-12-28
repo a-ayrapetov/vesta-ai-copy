@@ -134,7 +134,7 @@
 .page:has(.saved-pieces :focus-visible) .look-review.button,
 .offline:has(~ .page .look-builder) { position: static; }
 html:has(.look-builder) { scroll-padding-bottom: calc(var(--tabs) + env(safe-area-inset-bottom) + .6rem); }
-@media (max-height: 34rem) {
+@media (max-height: 34rem), (max-width: 30rem) and (max-height: 41rem) {
   .saved-page { padding-top: 10px; }
   .saved-heading { margin-bottom: 10px; }
   .saved-heading h1 { font-size: 2.3rem; }
