@@ -8,6 +8,7 @@ import type { Item, Rail } from "../shared/types";
 import type { FitContext, ProfileAudience } from "../shared/bodyProfile";
 import { FOR_KIDS, KIDS, singleSize, priceBounds, SIZE, withoutPrices } from "../shared/asked";
 import { deriveFitTags, detectFitMention, hasFitSignal, mergeFit, scoreFit } from "./fit";
+import { clothingAdvice } from "./advice";
 import { readNamedProduct } from "./namedProducts";
 import { searchShops, ShopError } from "./shop";
 import type { Past, Request } from "./stylist";
@@ -124,20 +125,7 @@ export function productLimits(message: string) {
 export function adviceOnly(message: string) {
   const optOut = /\b(?:advice only|(?:no|without) (?:shopping|store searches|product (?:suggestions|recommendations))|without (?:searching|browsing) (?:the )?(?:stores?|catalog))\b/i;
   const instruction = /\b(?:don['’]t|do not)\s+(?:shop|(?:search|browse) (?:the )?(?:stores?|catalog)|(?:show|recommend|suggest) (?:me )?(?:any )?(?:items?|products?))\b/i;
-  if (!optOut.test(message) && !instruction.test(message)) return;
-  if (/\b(?:measure|measuring|measurement)\b/i.test(message) && /\bwaist\b/i.test(message))
-    return "Wrap a soft tape around your natural waist, keeping it level and comfortably snug. Breathe normally and compare the measurement with the brand’s size chart.";
-  if (jeans.test(message) && /\bfit\b/i.test(message))
-    return "Sit, bend and walk in the jeans. Check that the waistband stays in place without digging in and that the seams don’t pull across the hips or thighs.";
-  if (/\b(?:sizes?|sizing|height|measurements?|fit)\b/i.test(message))
-    return "Height alone can't guarantee a size. Compare your measurements with the brand’s size chart. Cut and stretch affect fit.";
-  if (/\bcuff\b/i.test(message) && jeans.test(message))
-    return "Start with one narrow fold just above the boot. If the hem still bunches, try a second fold and check that it stays comfortable when you sit.";
-  if (/\b(?:wash|launder)\b/i.test(message) && jeans.test(message))
-    return "Check the jeans’ care label first. Turn them inside out and wash with similar colors using the temperature on the label.";
-  if (boots.test(message))
-    return "Let the hem meet the top of the boots. For a cleaner line, try a small cuff and repeat the boot color in one other piece you own.";
-  return "I can help with sizing, care or styling using the pieces you have. Which garment should I focus on?";
+  if (optOut.test(message) || instruction.test(message)) return clothingAdvice(message);
 }
 
 // Separate statements about the existing outfit before splitting on "and".

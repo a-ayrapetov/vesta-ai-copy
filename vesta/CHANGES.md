@@ -2,7 +2,7 @@
 
 ## 2026-12-28 | Respect the shopper’s list and price limits
 
-Vesta separates items already owned from new purchases before splitting a list. Advice-only requests skip store searches. A restriction on expensive products or an excluded color still allows matching products. When keeping a piece from the last answer, the quoted price can distinguish two similar listings. An unclear match asks for a name or color before calculating the remaining budget.
+Vesta separates items already owned from new purchases before splitting a list. Advice-only requests skip store searches. Vesta uses the stated garment and question to give offline guidance on care, measuring, sizing and styling. A restriction on expensive products or an excluded color still allows matching products. When keeping a piece from the last answer, the quoted price can distinguish two similar listings. An unclear match asks for a name or color before calculating the remaining budget.
 
 ## 2026-12-27 | Stop a blocked model response before reading its answer
 
