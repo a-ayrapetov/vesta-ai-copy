@@ -46,7 +46,7 @@ function topicWords(text: string): string[] {
   return words.filter((w, i) => !FILLER.has(w) && w.length > 1 && words.indexOf(w) === i);
 }
 
-const shirt = /\b(?:t[ -]?)?shirts?\b|\b(?:tees?|blouses?)\b/i;
+const shirt = /\b(?:dress |t[ -]?)?shirts?\b|\b(?:tees?|blouses?)\b/i;
 const hosiery = /\b(?:stockings|hosiery|tights|pantyhose)\b/i;
 const fold = (text: string) => text.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
@@ -59,8 +59,9 @@ function department(text: string): Audience {
   return women ? "feminine" : "masculine";
 }
 
-const dress = /\b(?:dress(?:es)?|gowns?)\b/i;
+const dress = /\b(?:dress(?:es)?(?![ -]shirts?\b)|gowns?)\b/i;
 const jacket = /\bjackets?\b/i;
+const coat = /\bcoats?\b/i;
 const clothing = /\b(?:clothes|clothing|apparel)\b/i;
 const jeans = /\bjeans\b/i;
 const swim = /\b(?:bikinis?|swimsuits?|bathing suits?|swim)(?:\s+(?:sets?|tops?|bottoms?))?\b/i;
@@ -70,18 +71,20 @@ const swimPair = /\btops? (?:and|&) (?:matching )?bottoms? sets?\b/i;
 const categories = [
   { pattern: shirt, label: "Shirts" }, { pattern: hosiery, label: "Hosiery" },
   { pattern: dress, label: "Dresses" }, { pattern: jacket, label: "Jackets" },
-  { pattern: swim, label: "Swimwear" },
+  { pattern: coat, label: "Coats" }, { pattern: swim, label: "Swimwear" },
   { pattern: jeans, label: "Jeans" }, { pattern: clothing, label: "Clothing" },
 ];
 
 // A store can suggest a cover-up, a separate or a dress shirt for a whole garment.
 // Exclude contradictory titles before ranking, including when vision is offline.
 function matchesPiece(pattern: RegExp, query: string, title: string) {
+  if (pattern === jacket || pattern === coat) return pattern.test(title);
+  if (pattern === shirt && /\bdress shirts?\b/i.test(query)) return /\bdress[ -]shirts?\b/i.test(title);
   if (pattern === dress) return dress.test(title) && !/\bdress (?:shirts?|shoes?|pants|socks?)\b/i.test(title);
   if (pattern !== swim) return true;
   if (!swim.test(title) || /\b(?:cover[ -]?ups?|sold separately|board shorts?|trunks?|bikini briefs?)\b/i.test(title)) return false;
   const top = /\btops?\b/i.test(title), bottom = /\bbottoms?\b/i.test(title);
-  if (swimTop.test(query) && !swimPair.test(query)) return top && !bottom && !/\bsets?\b/i.test(title);
+  if (swimTop.test(query)) return top && !bottom && !/\bsets?\b/i.test(title);
   if (swimBottom.test(query)) return bottom && !top && !/\bsets?\b/i.test(title);
   if (top !== bottom || /\b(?:tops?|bottoms?) only\b/i.test(title)) return false;
   if (/\bbikinis?\b/i.test(query) && !/\bbikinis?\b/i.test(title)) return false;
@@ -93,9 +96,17 @@ function matchesPiece(pattern: RegExp, query: string, title: string) {
  * styling, negations and lists containing other garments to the normal planner. */
 export function requestedSeparates(message: string) {
   if (!categories.some(c => c.pattern.test(message))) return [];
+  // Isolate the explicit color exception before splitting on the comma.
+  // Keep every other negation with the planner.
+  const excluded: string[] = [];
+  message = message.replace(/(?:,\s*|\s+)(?:no|not|except|avoid|without)\s+([a-z]+)(?=[.?!]?$)/i, (phrase, word: string) => {
+    if (!extractColorTerms(word).length) return phrase;
+    excluded.push(word.toLowerCase().replace(/^grey$/, "gray"));
+    return "";
+  });
   if (/\b(?:dress (?:up|me|him|her|them|like|code|shoes?)|swim (?!sets?|tops?|bottoms?))\b/i.test(message)) return [];
   if (/\b(?:don't|don’t|not|no|without|except|avoid|instead|wearing|own|closet|outfit|christmas|what|how|style my|my shirt|my stockings)\b/i.test(message)) return [];
-  const request = message.replace(/^.*?\b(?:i (?:want|need|would like)|i['’]d like|i['’]m looking for)\s+/i, prefix =>
+  const request = message.replace(/^.*?\b(?:i (?:want|need|would like)|i['’]d like|i['’]m looking for|looking for|and (?:want|need))\s+/i, prefix =>
     categories.some(c => c.pattern.test(prefix)) ? prefix : "");
   const parts = request.replace(swimPair, "set").split(/\s*(?:,|&|\+|\band\b)\s*/i).filter(Boolean);
   if (!parts.length || parts.length > 2) return [];
@@ -113,7 +124,10 @@ export function requestedSeparates(message: string) {
     if (kinds.length !== 1) return [];
     const { pattern, label } = kinds[0];
     const audience = department(part);
-    if ((pattern === jacket || pattern === clothing) && audience === "any") return [];
+    const colors = extractColorTerms(part.replace(/\bgrey\b/gi, "gray")).filter(c => c !== "denim");
+    const soft = /\b(?:prefer|preferably|ideally|preferred|optional|if possible|open to)\b/i.test(part);
+    if (pattern === clothing && audience === "any") return [];
+    if ((pattern === jacket || pattern === coat) && audience === "any" && !colors.length && !excluded.length && !/\bunisex\b/i.test(part)) return [];
     const match = pattern.exec(part)!;
     const suffix = part.slice(match.index + match[0].length).trim();
     // Never cut a list short at a price, brand, second sentence or recipient.
@@ -121,12 +135,20 @@ export function requestedSeparates(message: string) {
     if (detectAnchorCategory(part.slice(0, match.index)) !== "unknown" ||
         (!/^(?:that (?:match|go with)|to (?:match|go with)|with (?:my|this|her|his))/i.test(suffix) && detectAnchorCategory(suffix) !== "unknown")) return [];
     const prefix = part.slice(0, match.index).split(/\b(?:order|buy|shop|find|show|want|need|get|give|looking for)\b/i).pop()!;
-    const words = topicWords(fold(prefix)).filter(word => word !== "size" && word !== "matching").slice(-5);
+    const words = topicWords(fold(prefix)).filter(word => !["size", "matching", "prefer", "preferably", "ideally"].includes(word)).slice(-5);
     const noun = pattern === clothing ? (audience === "feminine" ? "women's clothing" : "men's clothing") : match[0].toLowerCase();
     const query = [...words, noun].join(" ").slice(0, 90);
     const category = swimTop.test(part) ? "Swim tops" : swimBottom.test(part) ? "Swim bottoms" : label;
-    pieces.push({ label: category, query, audience, requestedSize: singleSize(part), prices: itemPrices(part),
-      accepts: (title: string) => matchesPiece(pattern, query, title), matches: (q: string) =>
+    const accepts = (title: string) => {
+      if (!matchesPiece(pattern, query, title)) return false;
+      if (!colors.length && !excluded.length) return true;
+      const listed = extractColorTerms(title.replace(/\bgrey\b/gi, "gray"));
+      if (excluded.some(c => listed.includes(c))) return false;
+      return soft || !colors.length || colors.some(c => listed.includes(c));
+    };
+    const strict = excluded.length > 0 || (!soft && colors.length > 0) || /\bunisex\b/i.test(part);
+    pieces.push({ label: category, query, audience, requestedSize: singleSize(part), prices: itemPrices(part), strict, colors,
+      accepts, matches: (q: string) =>
       pattern.test(q) && detectAnchorCategory(q.replace(pattern, "")) === "unknown" && words.every(word => fold(q).includes(word)) &&
       (department(q) === "any" || department(q) === audience) && (pattern !== swim || q.toLowerCase() === query) });
   }
@@ -300,7 +322,7 @@ function choose(found: Item[], s: Search, count: number): Item[] {
 }
 
 /** One rail per garment, searched side by side. */
-type SearchPiece = { label: string; query: string; audience?: Audience; accepts?: (title: string) => boolean;
+type SearchPiece = { label: string; query: string; audience?: Audience; accepts?: (title: string) => boolean; colors?: string[];
   requestedSize?: string; prices?: ReturnType<typeof priceBounds> };
 
 async function searchLook(pieces: SearchPiece[], s: Search): Promise<Rail[]> {
@@ -309,7 +331,7 @@ async function searchLook(pieces: SearchPiece[], s: Search): Promise<Rail[]> {
   if (results.every((r) => r.status === "rejected")) throw new ShopError("no search answered");
   return results
     .map((r, i) => ({ label: pieces[i].label, items: r.status === "fulfilled"
-      ? choose(r.value.filter(item => pieces[i].accepts?.(item.name) ?? true), s, 5) : [] }))
+      ? choose(r.value.filter(item => pieces[i].accepts?.(item.name) ?? true), { ...s, colors: pieces[i].colors ?? s.colors }, 5) : [] }))
     .filter((rail) => rail.items.length > 0);
 }
 

@@ -230,6 +230,7 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
     if (plan && r.photoIntent === "look") plan.copy_look = true;
     const pieces = !plan?.under_18 && !isHate(r.message) && !NEAR_HATE.test(r.message) ? requestedSeparates(r.message) : [];
     const named = r.photoIntent || pieces.length > 1 || pieces.some(piece => piece.audience !== "any" ||
+      (piece.strict && (plan?.searches.length === 1 || plan?.searches.every(s => piece.matches(s.query)))) ||
       !plan?.searches.some(s => piece.matches(s.query))) ? pieces : [];
     // A valid text plan may retain its labels and alternates. Its inferred
     // department must still yield to the current request.

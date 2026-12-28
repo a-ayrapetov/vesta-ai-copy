@@ -39,9 +39,10 @@ async function discover(message: string, audience: "masculine" | "feminine", pla
     const { query, filters } = JSON.parse(String(init.body)).params.arguments.catalog;
     const dept = filters.attributes?.[0].values[0] ?? "any";
     calls.push({ query, audience: dept, ceiling: filters.price?.max });
-    const products = !/dress|bikini|swimsuit|shirt|tights|stockings|jeans|clothing|jacket/.test(query) ? [] : [{
+    const products = !/dress|bikini|swimsuit|shirt|tights|stockings|jeans|clothing|jacket|coat/.test(query) ? [] : [{
       id: String(query.length) + query[0].charCodeAt(0), title: options.title ?? query,
-      variants: [variant(1, "L", 2100), variant(2, "M", 10500), variant(3, "M", 4500), variant(4, "M", 1400, false)],
+      variants: [variant(1, "L", 2100), variant(2, "M", 10500), variant(3, "M", 4500), variant(4, "M", 1400, false),
+        variant(5, "XL", 5900)],
     }];
     return Response.json({ result: { structuredContent: { products } } });
   });
@@ -53,6 +54,40 @@ async function discover(message: string, audience: "masculine" | "feminine", pla
 }
 
 for (const planned of [false, true]) {
+  test.each([
+    ["I am a man looking for a women’s red dress shirt", "red dress shirt", "Female"],
+    ["I am a man and want a women’s black coat", "black coat", "Female"],
+    ["I am a woman and want a men’s navy coat", "navy coat", "Male"],
+    ["Unisex black jacket", "unisex black jacket", "any"],
+  ])("department and compound: %s, planner " + planned, async (message, query, audience) => {
+    const result = await discover(message, "masculine", planned);
+    expect(result.calls).toEqual([{ query, audience }]);
+    expect(result.items.map(item => item.name)).toEqual([query]);
+  });
+  test.each([
+    ["Black jacket size XL under $70", "Yellow jacket"],
+    ["Women’s red dress", "Blue dress"],
+    ["Men’s black jacket", "Black jeans"],
+    ["Black jacket", "Jacket"],
+    ["Black jacket", "Blackberry yellow jacket"],
+    ["Black jacket, no yellow", "Black and yellow jacket"],
+    ["Women's red dress shirt", "Red dress"],
+    ["Women's red dress shirt", "Red T-shirt"],
+    ["Black jacket, not yellow", "Black yellow jacket"],
+    ["Black jacket, not blue", "Blue jacket"],
+  ])("strict request %s excludes %s, planner " + planned, async (message, title) => {
+    const result = await discover(message, "masculine", planned, false, { title });
+    expect(result.items).toHaveLength(0);
+  });
+  test.each([
+    ["Black jacket size XL under $70", "Black jacket", 5900],
+    ["Prefer black jacket", "Yellow jacket", 2100],
+    ["Black jacket, no yellow", "Black jacket", 2100],
+    ["Grey jacket", "Gray jacket", 2100],
+  ] as const)("keep valid choice %s (%s), planner " + planned, async (message, title, priceCents) => {
+    const result = await discover(message, "masculine", planned, false, { title });
+    expect(result.items).toMatchObject([{ name: title, priceCents }]);
+  });
   test.each([
     ["This is me. I want to try on a bikini", "masculine", "bikini", "any"],
     ["This is me. I want to try on stockings", "masculine", "stockings", "any"],
@@ -115,6 +150,13 @@ for (const planned of [false, true]) {
     expect(result.calls).toEqual([{ query: "red shirt", audience: "any", ceiling: 5000 },
       { query: "black tights", audience: "any", ceiling: 2500 }]);
     expect(result.items.map(i => i.priceCents)).toEqual([4500, 2100]);
+  });
+
+  test("multiple search phrases preserve the required color, planner " + planned, async () => {
+    const result = await discover("black jacket size XL under $70", "masculine", planned, false, {
+      title: "Yellow jacket", plan: { searches: [{ label: "Jackets", query: "black jacket" }, { label: "Jackets", query: "black leather jacket" }] },
+    });
+    expect(result.items).toEqual([]);
   });
 
   test("a single named shirt does not inherit a department in text, planner " + planned, async () => {
