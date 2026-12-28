@@ -101,22 +101,28 @@ export function Ask({ turns, questions, opening, busy, onAsk, onAgain }: AskProp
 
 export function firstLook(rails: ProductRail[]) {
   const kinds = new Set<string>();
-  return rails.flatMap((rail) => {
+  const look = [];
+  for (const rail of rails) {
     const item = rail.items[0];
-    if (!item) return [];
+    if (!item) continue;
     const swim = swimPiece(item.name);
+    // Do not present just the accessories as the whole look when the suit is unclear.
     if (swim === "uncertain") return [];
     // One complete suit fills both slots. Separates keep their own positions in rail order.
     if (swim === "set") {
-      if (kinds.has("top") || kinds.has("bottom")) return [];
+      if (kinds.has("top") || kinds.has("bottom")) continue;
       kinds.add("top");
       kinds.add("bottom");
-      return [item];
+      look.push(item);
+      continue;
     }
     const kind = swim ?? garmentOf(`${rail.label} ${item.name}`);
     const key = kind === "unknown" || kind === "accessory" ? rail.label : kind;
-    return kinds.has(key) ? [] : (kinds.add(key), [item]);
-  }).slice(0, 4);
+    if (kinds.has(key)) continue;
+    kinds.add(key);
+    look.push(item);
+  }
+  return look.slice(0, 4);
 }
 
 /** The first pick of each garment, on the shopper's own photo. Four rows of shoes are no look, and one pair of trousers is enough. */

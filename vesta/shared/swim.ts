@@ -7,19 +7,22 @@ export function swimPiece(name: string): "set" | "top" | "bottom" | "uncertain" 
 
   // The item for sale may mention a different listing in its styling advice.
   const [item] = title.split(/\b(?:pairs? with|match(?:es)? (?:our|the|your)|matching (?:tops?|bottoms?) sold separately|sold separately from|style with|wear with|shown with|model wears)\b/);
+  // Exclusions describe missing products. Never use the excluded noun as the purchased half.
+  if (/\b(?:not included|excluded|excludes?|without|sold individually|sold singly|optional)\b/.test(item)) return "uncertain";
+  if (/\b(?:cover ?ups?|skirts?|sarongs?|wraps?|dresses?|tunics?)\b/.test(item)) return "uncertain";
   const upper = /\btops?\b/;
   const lower = /\b(?:bottoms?|trunks?|shorts?)\b/;
   const top = upper.test(item), bottom = lower.test(item);
   const separate = /\b(?:sold|purchased|available|ordered) separately\b|\bseparates\b/.test(title);
   const single = /\b(tops?|bottoms?) only\b/.exec(item);
-  if (single) return upper.test(single[1]) ? "top" : "bottom";
+  if (single && !(top && bottom)) return upper.test(single[1]) ? "top" : "bottom";
   if (top && bottom) {
-    if (separate || /\b(?:only|or|not included)\b/.test(item)) return "uncertain";
+    if (separate || /\b(?:only|or)\b/.test(item)) return "uncertain";
     return /\b(?:sets?|(?:two|2) piece|(?:sold|purchased|bought) together|(?:tops?|bottoms?) included|both included)\b|\+/.test(item) ? "set" : "uncertain";
   }
   if (top) return "top";
   if (bottom) return "bottom";
-  if (separate || /\bnot included\b/.test(title)) return "uncertain";
+  if (separate) return "uncertain";
   if (/\b(?:(?:one|1|two|2) piece|(?:bikini|tankini|swim|swimsuit|bathing suit) sets?)\b/.test(item)) return "set";
   return /\b(?:swimsuit|bathing suit)\b/.test(item) ? "set" : "uncertain";
 }

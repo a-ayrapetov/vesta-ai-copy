@@ -25,6 +25,10 @@ it("the fitting shortcut keeps separates but treats two complete swimsuits as al
       expect(ids(...pair, shoes)).toEqual([...pair, shoes].map(r => r.items[0].id));
       expect(ids(...pair, set)).toEqual(pair.map(r => r.items[0].id));
     }
+    const unclear = rail("Swimwear", "Bikini top and bottoms sold separately");
+    const hat = rail("Hats", "Straw hat");
+    expect(ids(unclear, shoes, hat)).toEqual([]);
+    expect(ids(shoes, hat, unclear)).toEqual([]);
     expect(ids(set, other, shoes)).toEqual([set.items[0].id, shoes.items[0].id]);
     expect(ids(set, top, bottom)).toEqual([set.items[0].id]);
     expect(ids(rail("Dresses", "White dress shirt"), rail("Pants", "Dress pants"))).toHaveLength(2);
@@ -55,6 +59,14 @@ it.each([
   ["Blue bikini top sold separately", "top"],
   ["Black swim bottoms with matching top sold separately", "bottom"],
   ["Swim shorts sold separately from top", "bottom"],
+  ["Bikini set (bottom not included)", "uncertain"],
+  ["Bikini set (top not included)", "uncertain"],
+  ["Bikini set without the top", "uncertain"],
+  ["Bikini set excludes bottoms", "uncertain"],
+  ["Bikini top + bottom sold individually", "uncertain"],
+  ["Bikini top and bottom sold separately", "uncertain"],
+  ["Swimsuit skirt only", "uncertain"],
+  ["Swimsuit cover-up", "uncertain"],
   ["Swimwear", "uncertain"], ["Swimwear | Ruby halter", "uncertain"],
   ["Women's Sporty Bikini Set | Black Crop Top & High-Waist Bottoms with White Contrast Piping", "set"],
   ["Cotton shirt", undefined], ["Formal two-piece suit", undefined],
