@@ -100,6 +100,26 @@ it.each([
   expect(garmentOf(title)).toBe(kind);
 });
 
+it("thigh highs compete with stay-ups in Saved without blocking real boots or socks", async () => {
+  vi.stubGlobal("navigator", { userAgent: "test" });
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  try {
+    const { competingPieces } = await import("../client/Saved");
+    const other = { name: "Diamond net stay-ups" };
+    for (const name of ["Sheer thigh highs", "Black thigh-highs", "Fishnet thigh highs", "Lace-top thigh highs"]) {
+      expect(garmentOf(name)).toBe("hosiery");
+      expect(competingPieces([{ name }, other])).toBe(true);
+      expect(competingPieces([other, { name }])).toBe(true);
+    }
+    for (const name of ["Thigh-high leather boots", "Thigh high socks", "Thigh highs socks", "Black high-top shoes", "Lace thigh-high stockings print tee"]) {
+      expect(garmentOf(name)).not.toBe("hosiery");
+      expect(competingPieces([{ name }, other])).toBe(false);
+    }
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it("keep hosiery alternatives available but count one in the fitting and total", async () => {
   vi.stubGlobal("navigator", { userAgent: "test" });
   vi.stubGlobal("matchMedia", () => ({ matches: false }));

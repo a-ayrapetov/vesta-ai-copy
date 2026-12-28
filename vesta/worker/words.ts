@@ -167,7 +167,8 @@ export const soldName = (title: string) => title.split(/\b(?:(?:shown|styled|pic
 // a fishnet shirt or shoe describes a material and must keep its own slot.
 export function hosieryName(title: string) {
   const name = soldName(title);
-  if (!/\b(?:stockings|pantyhose|hosiery|tights|fishnets|stay[ -]?ups|hold[ -]?ups)\b/i.test(name) || SHOES.test(name)) return false;
+  if (!/\b(?:stockings|pantyhose|hosiery|tights|fishnets|stay[ -]?ups|hold[ -]?ups|thigh[ -]?highs)\b/i.test(name)) return false;
+  if (SHOES.test(name) || /\bsocks?\b/i.test(name)) return false;
   const item = name.replace(/\b(?:control|lace|comfort|smooth|silicone|elastic|ribbed|wide|soft|grip)[ -]tops?\b|\btop[ -]bands?\b/gi, "");
   return detectAnchorCategory(item) === "unknown";
 }
