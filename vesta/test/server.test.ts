@@ -677,6 +677,9 @@ test("closet: naming is a separate photo choice with no background send", async 
   const { privacy } = await import("../worker/privacy");
   const notice = await privacy(new Request("https://vesta.test/privacy")).text();
   expect(notice).toContain("12 hours");
+  expect(notice).toContain("may stay here longer");
+  expect(notice).toContain("delete the chat");
+  expect(notice).not.toContain("confirmed photo for up to 12 hours");
   expect(notice).toContain("reconnect");
   expect(notice).toContain("review");
 });
@@ -2002,7 +2005,15 @@ test("a look of four pieces fits in the four pictures the model takes", async ()
 test("no shoes are drawn on a photo that ends above the feet", async () => {
   const { browser, aiCalls } = await server({ ai: dresser({ feet: 0 }) });
   const garments = ["Navy cardigan", "Brown suede sneakers"].map(garment);
-  expect((await (await browser()).send("POST", "/api/tryon", wear({ garments }))).status).toBe(200);
+  const shopper = await browser();
+  const blocked = await shopper.send("POST", "/api/tryon", wear({ garments }));
+  expect(blocked.status).toBe(422);
+  expect(blocked.data.message).toMatch(/Piece 2 unavailable.*feet/i);
+  expect(blocked.headers.get("x-vesta-review")).toBe("selection");
+  expect(aiCalls.some(isTryOn)).toBe(false);
+  const confirmed = await shopper.send("POST", "/api/tryon", wear({ garments: garments.slice(0, 1) }));
+  expect(confirmed.status).toBe(200);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(1);
   const prompt = (await sentForm(aiCalls.find(isTryOn)!)).get("prompt");
   expect(prompt).toContain("Navy cardigan");
   expect(prompt).not.toContain("sneakers");

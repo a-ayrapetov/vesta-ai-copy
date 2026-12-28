@@ -4,6 +4,13 @@ Anisa's original is untouched: `AnisaAl/vesta-ai-copy`, and the `main` branch he
 branch `vesta-cloud`, folder `vesta/`. Each line has a commit behind it: `git log -- vesta`.
 
 
+## 2026-12-27 | Queue and framing
+
+| Shopper problem | Change | Evidence |
+|---|---|---|
+| The privacy page confused automatic send expiry with deletion. | Explain the send window, delayed local retention and deleting the chat before reconnecting. | Research observed retained offline data at hour 13 with no send. Privacy copy regression. |
+| A cropped photo could start a fitting without the selected shoes. | Exercise blocking the pair followed by a new cardigan-only request. | Old expectation failed at 464d3fc. Check no initial draw, then a single draw with the original garment prompt and no shoes. |
+
 ## 2026-12-27 | Mixed exclusions and recovery
 
 | Shopper problem | Change | Evidence |
