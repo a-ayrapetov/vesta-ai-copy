@@ -1,3 +1,4 @@
+import { MAX_CLOSET } from "../shared/closetLimit";
 import { localKey, visitorScope } from "./workspace";
 import { legacyOffer, offerKey, type Offer } from "../shared/offerKey";
 import type { BodyProfileInput, ProfileAudience } from "../shared/bodyProfile";
@@ -372,6 +373,22 @@ export async function whileUnnamed<T>(id: string, immediate: boolean, start: () 
       resolve(!forgotten && piece.result?.name === UNNAMED ? start() : undefined);
     };
   });
+}
+
+/** A batch and another tab can both see the same last spot. Reserve it with the write. */
+export async function addClosetPiece(piece: { id: string; name: string; photo: { bytes: ArrayBuffer; type: string }; at: number }) {
+  const count = await run<number>("closet", "readwrite", shelf => {
+    const size = shelf.count();
+    size.onsuccess = () => {
+      if (size.result < MAX_CLOSET) shelf.add(piece, piece.id);
+    };
+    return size;
+  }, memory => {
+    const size = memory.size;
+    if (size < MAX_CLOSET) memory.set(piece.id, piece);
+    return size;
+  });
+  if (count >= MAX_CLOSET) throw new StorageError(`Your closet holds ${MAX_CLOSET} pieces. Remove one to add another.`);
 }
 
 /** Apply a suggestion only to its original placeholder. Check and write in the same

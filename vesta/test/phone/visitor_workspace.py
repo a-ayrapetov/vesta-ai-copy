@@ -71,7 +71,7 @@ def exercise(browser, width):
             expect(page.locator("#piece-store")).to_have_attribute("href", ITEM["url"])
             page.locator("#piece-try" if fitting else "#piece-save").tap()
         else:
-            page.get_by_role("button", name="Try it on" if fitting else "Save to outfit", exact=True).tap()
+            page.get_by_role("button", name="Try it on" if fitting else "Save to Saved", exact=True).tap()
         expect(page).to_have_url(ORIGIN + ("/" if fitting else "/saved"))
 
     def cancel_photo():
@@ -117,7 +117,7 @@ def exercise(browser, width):
     try:
         page.goto(ORIGIN + "/shop")
         page.locator('[data-query^="Black boots"]').tap()
-        save = page.get_by_role("button", name="Save to outfit", exact=True)
+        save = page.get_by_role("button", name="Save to Saved", exact=True)
         save.tap()
         expect(page.get_by_text("Allow cookies", exact=False)).to_be_visible()
         expect(save).to_be_enabled()

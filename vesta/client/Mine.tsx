@@ -1,3 +1,4 @@
+import { MAX_CLOSET } from "../shared/closetLimit";
 import { visitorScope } from "./workspace";
 import { offerKey } from "../shared/offerKey";
 import { createContext, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -32,7 +33,7 @@ interface Mine {
 const Context = createContext<Mine>(null!);
 export const useMine = () => useContext(Context);
 
-const MAX_CHATS = 100, MAX_CLOSET = 200;
+const MAX_CHATS = 100;
 const newest = <T extends { updatedAt?: number; at?: number }>(list: T[]) => [...list].sort((a, b) => (b.updatedAt ?? b.at ?? 0) - (a.updatedAt ?? a.at ?? 0));
 
 /** No automatic retry. A later visit could belong to a different member. */
@@ -174,7 +175,7 @@ export function MineProvider({ children }: { children: ReactNode }) {
     addPiece: async (photo, name) => {
       if (pieces.length >= MAX_CLOSET) throw new Error(`Your closet holds ${MAX_CLOSET} pieces. Remove one to add another.`);
       const piece: Piece = { id: `own-${crypto.randomUUID()}`, name, photo: await packed(photo), at: Date.now() };
-      await store.put("closet", piece.id, piece);
+      await store.addClosetPiece(piece);
       void navigator.storage?.persist?.().catch(() => {});
       setPieces((old) => [piece, ...old]);
       return piece.id;
@@ -228,6 +229,6 @@ export function luggage(turns: Turn[], mine: Pick<Mine, "fit" | "closet">, messa
     past: turns.slice(-6).map((t) => ({ ask: t.ask.slice(0, 2000), reply: t.reply.slice(0, 1500), ...(t.seen ? { seen: t.seen.slice(0, 800) } : {}), shown: t.rails.flatMap((r) => r.items.map(price)).slice(0, 60) })),
     used: Array.from(new Set(turns.flatMap((t) => t.rails.flatMap((r) => r.items.filter((i) => !i.owned).map((i) => i.id))))).slice(-1000),
     fit: mine.fit,
-    closet: mine.closet.map((p) => ({ id: p.id, name: p.name })),
+    closet: mine.closet.slice(0, MAX_CLOSET).map((p) => ({ id: p.id, name: p.name })),
   };
 }

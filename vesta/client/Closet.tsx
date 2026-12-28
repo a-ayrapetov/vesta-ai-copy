@@ -55,12 +55,13 @@ function PieceControls({ piece, busy, ask }: { piece: Item; busy: boolean; ask: 
       onChange={e => { setIssue(""); setSaved(false); setDraft(e.target.value); }}
       onBlur={() => void commit()}
       onKeyDown={e => { if (e.key === "Enter" && !e.nativeEvent.isComposing) e.currentTarget.blur(); }} />
+    {/* Keep the tap target stationary when renaming hides the suggestion. */}
+    <button className="button small" disabled={busy || removing} onClick={() => void ask(piece)}>What goes with it?</button>
     {piece.name === UNNAMED && <>
       <button className="button small" disabled={!online || naming || saving || removing}
         onClick={() => void suggest()}>{naming ? "Naming…" : "Suggest name with AI"}</button>
       {issue && <small role="alert">{issue}</small>}
     </>}
-    <button className="button small" disabled={busy || removing} onClick={() => void ask(piece)}>What goes with it?</button>
     <button className="link" disabled={removing} onClick={() => {
       setRemoving(true);
       void mine.dropPiece(piece.id).finally(() => setRemoving(false));

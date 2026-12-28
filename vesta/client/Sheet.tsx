@@ -5,7 +5,7 @@ import { fitResults, money, photoAt } from "./api";
 import { Icon } from "./icons";
 import { useMine } from "./Mine";
 import { guardOfferGap, OfferColor, offerName, OfferPhoto, OfferSummary, Steps } from "./Offers";
-import { TryOn } from "./TryOn";
+import { sellerFor, TryOn } from "./TryOn";
 
 // React also delivers close events from the Android photo chooser to the containing dialog.
 /** A whole look on the shopper's photo, one piece per garment. */
@@ -63,7 +63,20 @@ export function Sheet({ item, onItem, onClose }: { item: Item; onItem: (item: It
     sheet.querySelector<HTMLButtonElement>(".sheet-close")?.focus({ preventScroll: true });
   }, [item.id, trying]);
 
+  const origin = useRef<Element | null>(null);
+  const results = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (!Array.isArray(similar) || trying) return;
+    const heading = results.current;
+    if (!heading || !dialog.current?.open) return;
+    // A tap in mobile WebKit leaves focus on the previous control.
+    if (document.activeElement !== origin.current && document.activeElement !== document.body) return;
+    heading.focus({ preventScroll: true });
+    heading.scrollIntoView({ block: "center" });
+  }, [similar, trying]);
+
   const findSimilar = async () => {
+    origin.current = document.activeElement;
     setSimilar("loading");
     setProblem("");
     try {
@@ -93,7 +106,7 @@ export function Sheet({ item, onItem, onClose }: { item: Item; onItem: (item: It
               {item.sizes.length > 0 && <p className="sheet-sizes"><strong>{offerSizes(item, true)}</strong>{item.sizes.length !== 1 || item.listedSize === item.sizes[0] ? " · Check stock in store." : ""}</p>}
               {item.fitNote && <p className="fit-note">{item.fitNote}</p>}
               <div className="actions" onTouchEnd={guardOfferGap}>
-                {item.url ? <a tabIndex={0} className="button main" href={item.url} target="_blank" rel="noopener noreferrer">
+                {sellerFor(item) ? <a tabIndex={0} className="button main" href={item.url} target="_blank" rel="noopener noreferrer">
                   {item.store ? `View at ${item.store}` : "View in store"}<span aria-hidden="true">↗</span>
                 </a> : <p className="quiet">Store link unavailable.</p>}
                 <button className="button fitting-action" onClick={() => setTrying(true)}><Icon name="photo" />Try it on</button>
@@ -105,8 +118,8 @@ export function Sheet({ item, onItem, onClose }: { item: Item; onItem: (item: It
               {item.about && <p className="about">{item.about}{item.about.length >= 400 ? "..." : ""}</p>}
             </div>
             {Array.isArray(similar) && (
-              <section className="similar" onTouchEnd={guardOfferGap}>
-                <h3>{similar.length ? "More like this" : "Nothing close enough turned up"}</h3>
+              <section aria-live="polite" className="similar" onTouchEnd={guardOfferGap}>
+                <h3 ref={results} tabIndex={-1}>{similar.length ? "More like this" : "Nothing close enough turned up"}</h3>
                 <ul>
                   {similar.map((s) => (
                     <li key={s.id}>

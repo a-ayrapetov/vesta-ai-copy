@@ -117,13 +117,22 @@ main { min-width: 0; padding-bottom: var(--bottom); }
 .welcome, .turn, .result, .idea { grid-template-columns: minmax(0, 1fr); }
 .welcome { display: grid; gap: 2.2rem; padding-bottom: 2rem; }
 .welcome-top { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; padding: 4px var(--gutter) 0; }
-.stylist-intro { display: grid; position: relative; min-height: min(60vw, 310px); background: #f0e4d8; border-radius: var(--portrait-radius); }
+.stylist-intro { display: grid; position: relative; min-height: min(60vw, 310px); background: linear-gradient(120deg, #f7eae5, #e9d8c8 64%); border-radius: var(--portrait-radius); }
 .stylist-intro > div { position: relative; z-index: 1; width: 57%; align-self: center; padding: 16px 0 16px clamp(16px, 4.5vw, 24px); }
 .stylist-intro img { position: absolute; right: 0; top: 0; width: 57%; height: 100%; min-height: 0; object-fit: cover; object-position: 50% 12%; border-radius: 0 var(--portrait-radius) var(--portrait-radius) 0; mask-image: linear-gradient(to right, transparent 7%, #0003 26%, #000 49%); }
 .eyebrow { display: flex; align-items: center; gap: .7em; font-size: .69rem; font-weight: 600; color: var(--wine); text-transform: uppercase; letter-spacing: .16em; }
 .eyebrow::before { content: ""; width: 2.3em; height: 1px; background: currentColor; }
 .stylist-intro h1 { font-size: clamp(2.45rem, 13.5vw, 5rem); line-height: .92; margin-block: .2em .24em; }
-.stylist-intro em { display: block; }
+.stylist-intro em { display: block; color: var(--wine); }
+.style-start { padding-block: .35rem; min-width: 0; }
+.style-start h2 { font-size: 1.65rem; margin-bottom: .55rem; }
+.style-start > div { display: flex; flex-wrap: wrap; gap: 7px; }
+.style-start button {
+  min-height: 44px; border: 1px solid #c8aaa3; border-radius: 999px;
+  padding: .45rem .72rem; font-size: .9rem; background: #fffaf6; color: var(--wine);
+}
+.style-start button:hover, .style-start button:focus-visible { background: var(--blush); border-color: var(--wine); }
+.style-start button:active { color: white; background: var(--wine); }
 .stylist-intro .lead { font-size: clamp(.875rem, 3.8vw, 1.1rem); line-height: 1.36; color: #493632; text-wrap: balance; }
 .stylist-photos { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 .stylist-photos .button { min-height: 48px; }
@@ -144,7 +153,7 @@ main { min-width: 0; padding-bottom: var(--bottom); }
 @media (min-width: 38rem) {
   .welcome-top { grid-template-columns: minmax(0, 1fr) 43%; column-gap: var(--gutter); padding-top: clamp(16px, 3vw, 54px); }
   .stylist-intro { display: contents; }
-  .stylist-intro img { grid-area: 1 / 2 / span 8; position: static; width: 100%; border-radius: var(--portrait-radius); mask-image: none; }
+  .stylist-intro img { grid-area: 1 / 2 / span 9; position: static; width: 100%; border-radius: var(--portrait-radius); mask-image: none; }
   .stylist-intro > div { width: 100%; padding: 8px 0; }
   .stylist-intro h1 { font-size: clamp(3.6rem, 7.7vw, 7.75rem); }
   .stylist-intro .lead { line-height: 1.45; color: var(--quiet); }

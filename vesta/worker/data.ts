@@ -1,10 +1,11 @@
+import { MAX_CLOSET } from "../shared/closetLimit";
 /** Everything stored about a visitor. Every query names the owner: that is the wall between people. */
 import type { BodyProfileInput } from "../shared/bodyProfile";
 import type { ChatSummary, Item, Turn } from "../shared/types";
 
 const MAX_CHATS = 50;
 const MAX_TURNS = 40;
-export const MAX_CLOSET = 200;
+export { MAX_CLOSET };
 export const MAX_SAVED = 300;
 
 // ---------- fit ----------

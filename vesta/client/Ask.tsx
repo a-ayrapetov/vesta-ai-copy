@@ -34,6 +34,8 @@ const holdTyped = (text: string) => { try { text ? sessionStorage.setItem(TYPED,
 interface AskProps { turns: ShownTurn[]; questions: Sent[]; opening: boolean; busy: boolean; onAsk: (r: QuestionRequest) => void; onAgain: (id: string) => void }
 export function Ask({ turns, questions, opening, busy, onAsk, onAgain }: AskProps) {
   const latest = useRef<HTMLElement>(null);
+  const [text, showText] = useState(typedBefore);
+  const setText = (next: string) => { showText(next); holdTyped(next); };
   const started = turns.length > 0 || questions.length > 0 || opening;
   const [photo, showPhoto] = useState(held);
   const setPhoto = (next?: Attachment) => showPhoto((held = next));
@@ -66,7 +68,11 @@ export function Ask({ turns, questions, opening, busy, onAsk, onAgain }: AskProp
 
   return (
     <div className="ask">
-      {!started && <Welcome busy={busy} onAsk={onAsk} onPhoto={attach} />}
+      {!started && <Welcome busy={busy} onAsk={onAsk} onPhoto={attach}
+        onStart={text || photo || busy || attaching ? undefined : message => {
+          setText(message);
+          box.current?.focus();
+        }} />}
       {opening && <article className="turn"><p className="reply" role="status">Opening your chat.</p><EmptyRail /></article>}
       {turns.map((turn, i) => (
         <article className="turn" key={i} ref={questions.length === 0 && i === turns.length - 1 ? latest : undefined}>
@@ -95,7 +101,7 @@ export function Ask({ turns, questions, opening, busy, onAsk, onAgain }: AskProp
           )}
         </article>
       ))}
-      <Composer busy={busy || attaching} first={!started} onAsk={onAsk} box={box} photo={photo} problem={problem} onPhoto={attach} onDrop={() => attach()} />
+      <Composer text={text} setText={setText} busy={busy || attaching} first={!started} onAsk={onAsk} box={box} photo={photo} problem={problem} onPhoto={attach} onDrop={() => attach()} />
     </div>
   );
 }
@@ -201,25 +207,58 @@ function AppleGuide() {
   );
 }
 
-function Welcome({ busy, onAsk, onPhoto }: { busy: boolean; onAsk: (r: ChatRequest) => void; onPhoto: Attach }) {
+const starters = [
+  ["After dark", "Show me black boots for a night out under $120"],
+  ["Off duty", "Find a relaxed leather jacket under $150"],
+  ["Live music", "Find black jeans for a concert under $80"],
+];
+
+function Welcome({ busy, onAsk, onPhoto, onStart }: {
+  busy: boolean; onAsk: (r: ChatRequest) => void; onPhoto: Attach; onStart?: (message: string) => void;
+}) {
   const [ideas, setIdeas] = useState<Idea[] | null>(null);
   const { ready, fit, keepAudience } = useMine();
-  const who = fit?.audience === "masculine" ? "masculine" : "feminine";
+  const who = fit?.audience ?? "feminine";
   // The looks from last time at once, today's when they arrive
   useEffect(() => {
     if (!ready) return;
-    let fresh = false;
-    void store.get<Idea[]>("notes", `ideas:${who}`).then((old) => old && !fresh && setIdeas(old), () => {});
-    api<Idea[]>("GET", `ideas?for=${who}`).then((now) => { fresh = true; setIdeas(now); void store.put("notes", `ideas:${who}`, now).catch(() => {}); }, () => setIdeas((old) => old ?? []));
+    let active = true;
+    const groups = who === "any" ? ["feminine", "masculine"] : [who];
+    const rows = new Map<string, Idea[]>();
+    setIdeas(null);
+    const update = (group: string, list: Idea[]) => {
+      if (!active) return;
+      rows.set(group, list);
+      const lists = groups.map(key => rows.get(key) ?? []);
+      const count = Math.max(...lists.map(list => list.length));
+      // Interleave both departments, including the longer list’s remaining looks.
+      const ideas: Idea[] = [];
+      for (let i = 0; i < count; i++) {
+        for (const list of lists) if (list[i]) ideas.push(list[i]);
+      }
+      setIdeas(ideas);
+    };
+    for (const group of groups) {
+      const key = `ideas:${group}`;
+      void store.get<Idea[]>("notes", key).then(old => {
+        if (old && !rows.has(group)) update(group, old);
+      }, () => {});
+      api<Idea[]>("GET", `ideas?for=${group}`).then(now => {
+        if (!active) return;
+        update(group, now);
+        void store.put("notes", key, now).catch(() => {});
+      }, () => { if (!rows.has(group)) update(group, []); });
+    }
+    return () => { active = false; };
   }, [ready, who]);
   return (
     <div className="welcome">
       <div className="welcome-top">
         <div className="stylist-intro">
           <div>
-            <p className="eyebrow">AI stylist</p>
+            <p className="eyebrow">Your AI stylist</p>
             <h1>Find <em>my look</em></h1>
-            <p className="lead">Show me a photo of yourself or an outfit you love. You can also describe a look.</p>
+            <p className="lead">Show me an outfit you love or tell me where you’re headed.</p>
           </div>
           <img src="/shop/campaign.webp" alt="" width="1254" height="1254" />
         </div>
@@ -227,6 +266,11 @@ function Welcome({ busy, onAsk, onPhoto }: { busy: boolean; onAsk: (r: ChatReque
           <PhotoButton className="button main" onFiles={([file]) => onPhoto(file)}><Icon name="camera" />Choose a photo</PhotoButton>
           <PersonButton mode="ask" onStart={() => onPhoto()} onPick={onPhoto} />
         </div>
+        {onStart && <div className="style-start">
+          <h2>What’s the mood?</h2>
+          <div>{starters.map(([title, message]) =>
+            <button key={title} type="button" onClick={() => onStart(message)}>{title}</button>)}</div>
+        </div>}
         {/* Asked here, not only in My fit: a man who never opened that page was shown women's coats */}
         <Choice legend="I shop for" value={fit?.audience} options={SHOP_FOR} onChange={(audience) => void keepAudience(audience).catch(() => {})} />
         <p className="quiet small-print">Review your photo before sending it to Vesta’s AI. <PhotoPrivacy /></p>
@@ -234,8 +278,8 @@ function Welcome({ busy, onAsk, onPhoto }: { busy: boolean; onAsk: (r: ChatReque
         <AppleGuide />
       </div>
       {ideas === null && <EmptyRail />}
-      {ideas?.map((idea) => (
-        <div className="idea" key={idea.title}>
+      {ideas?.map((idea, index) => (
+        <div className="idea" key={JSON.stringify([who, idea.title, index])}>
           <Rail label={idea.title} items={idea.items} level={2} />
           <button className="button small" disabled={busy} onClick={() => onAsk({ message: idea.ask })}>Style this for me</button>
         </div>
@@ -245,17 +289,16 @@ function Welcome({ busy, onAsk, onPhoto }: { busy: boolean; onAsk: (r: ChatReque
 }
 
 interface ComposerProps {
+  text: string; setText: (next: string) => void;
   busy: boolean; first: boolean; onAsk: (r: QuestionRequest) => void; box: RefObject<HTMLTextAreaElement>;
   photo?: Attachment; problem: string; onPhoto: Attach; onDrop: () => void;
 }
-function Composer({ busy, first, onAsk, box, photo, problem, onPhoto, onDrop }: ComposerProps) {
-  const [text, showText] = useState(typedBefore);
+function Composer({ text, setText, busy, first, onAsk, box, photo, problem, onPhoto, onDrop }: ComposerProps) {
   const [group, setGroup] = useState<File>();
   const [review, setReview] = useState<Attachment>();
   const look = photo?.photoIntent === "look";
   const heading = useRef<HTMLHeadingElement>(null);
   const action = photo?.original ? "Review photo" : photo ? "Send to stylist" : "Send";
-  const setText = (next: string) => { showText(next); holdTyped(next); };
   const restorePicker = useRef(false);
   const cancel = () => {
     restorePicker.current = true;

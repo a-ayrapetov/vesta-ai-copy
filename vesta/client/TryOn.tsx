@@ -12,7 +12,7 @@ import * as store from "./store";
 let me: string | undefined;
 export const rememberMe = (photo: string) => { me = photo; };
 
-function sellerFor(item: Item) {
+export function sellerFor(item: Item) {
   if (item.owned || !item.url) return;
   try {
     const url = new URL(item.url);
@@ -321,9 +321,9 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
       {saved && saved !== photo && <button type="button" className="link" disabled={writing || reading} onClick={() => void keepPhoto()}>Remove saved photo</button>}
       {storageIssue && <p role="alert" className="problem">{storageIssue}</p>}
       {items.length === 1 && photo && !problem && <OfferColor item={items[0]} />}
-      {items.length === 1 && <a tabIndex={0} className="seller-link" href={items[0].url} target="_blank" rel="noopener noreferrer">
-        View at {items[0].store || "the store"} ↗
-      </a>}
+      {items.length === 1 && !items[0].owned && (sellerFor(items[0]) ? <a tabIndex={0} className="seller-link" href={items[0].url} target="_blank" rel="noopener noreferrer">
+        View at {sellerFor(items[0])} ↗
+      </a> : <p className="quiet">Store link unavailable.</p>)}
       <p className="quiet small-print">Vesta uses your photo to make the preview. The store doesn’t receive it.</p>
     </div>
   );

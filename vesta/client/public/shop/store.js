@@ -142,9 +142,9 @@ function card(item, sizeLabel) {
   const store = document.createElement("small");
   store.append(label("span", "Shop at " + seller + "\u00a0↗"));
   link.append(details, label("h3", item.name), store);
-  const save = label("button", "Save to outfit"), issue = label("p", "");
+  const save = label("button", "Save to Saved"), issue = label("p", "");
   save.className = "save";
-  save.setAttribute("aria-label", "Save to outfit");
+  save.setAttribute("aria-label", "Save to Saved");
   save.setAttribute("aria-description", [item.name, details.textContent, item.store].filter(Boolean).join(", "));
   issue.hidden = true;
   issue.setAttribute("role", "alert");
@@ -560,7 +560,7 @@ async function enter(button, item, issue, intent = "save", details = "") {
     selected = item;
     action = intent;
     const fitting = intent === "try";
-    byId("access-title").textContent = fitting ? "Your fitting room" : item ? "Save to outfit" : "My stylist";
+    byId("access-title").textContent = fitting ? "Your fitting room" : item ? "Save to Saved" : "My stylist";
     note.textContent = fitting ? "Sign in to try on " + item.name + " · " + details + ". You’ll review your photo before sending it."
       : item ? "Sign in to save " + item.name + " · " + details + " on this device and build an outfit." : ordinary;
     signIn.querySelector(".primary").textContent = fitting ? "Open fitting room" : item ? "Sign in and save" : "Open stylist";
