@@ -1104,6 +1104,24 @@ test("storefront: a missing app icon or phone manifest cannot leak the private p
   }
 });
 
+test("jacket correction: use the shopper's previous request and a real seller size in guest chat", async () => {
+  const products = ["Women's black leather jacket", "Men's cotton jacket", "Men's leather biker jacket"].map((title, i) => ({
+    id: "gid://shopify/Product/" + (120 + i), title, variants: [{
+      url: "https://shop.example/jacket-" + i, options: [{ name: "Size", label: "34 in" }],
+      price: { amount: 19900, currency: "USD" }, seller: { name: "Outerwear" },
+      media: [{ url: "https://cdn.shopify.com/outer.jpg" }],
+    }],
+  }));
+  const { browser, storeCalls } = await server({ store: () => ({ result: { structuredContent: { products } } }) });
+  const guest = await browser();
+  const past = [{ ask: "sick leather jacket", reply: "Here are three.", shown: ["Nadia Biker Jacket $199.99", "Women's Black Leather Jacket $289"] }];
+  const { data } = await guest.say("for a man, size 34", { mine: { past, used: ["shop-122"], closet: [], fit: null }, retryWithoutAI: true });
+  expect(storeCalls[0]).toMatchObject({ query: expect.stringMatching(/leather jacket.*34/i),
+    filters: { attributes: [{ name: "Target gender", values: ["Male", "Unisex"] }] } });
+  expect(data.rails).toHaveLength(1);
+  expect(data.rails[0].items).toMatchObject([{ url: "https://shop.example/jacket-2", listedSize: "34 in", priceCents: 19900 }]);
+});
+
 test.each(["boots size 9", "black boots size 9 under $100"])("sized footwear rejects unrelated listings for %s", async message => {
   const variant = { url: "https://shop.example/size9", options: [{ name: "Size", label: "9" }],
     price: { amount: 7900, currency: "USD" }, seller: { name: "Footwear" },

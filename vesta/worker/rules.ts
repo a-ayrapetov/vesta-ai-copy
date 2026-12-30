@@ -62,6 +62,7 @@ function department(text: string): Audience {
 }
 
 const dress = /\b(?:dress(?:es)?(?![ -]shirts?\b)|gowns?)\b/i;
+const hoodie = /\bhoodies?\b/i;
 const jacket = /\bjackets?\b/i;
 const coat = /\bcoats?\b/i;
 const clothing = /\b(?:clothes|clothing|apparel)\b/i;
@@ -75,7 +76,7 @@ const bag = /\b(?:bags?|handbags?|purses?|totes?|clutch(?:es)?)\b/i;
 const heels = /\b(?:heels?|pumps?|stilettos?)\b/i;
 const shoes = /\b(?:shoes?|sandals?|boots?|sneakers?|footwear)\b/i;
 const coverUp = /\bcover[ -]?ups?\b/i;
-const extras = [{ pattern: bag, label: "Bags" }, { pattern: heels, label: "Heels" }, { pattern: shoes, label: "Shoes" }];
+const extras = [{ pattern: hoodie, label: "Hoodies" }, { pattern: bag, label: "Bags" }, { pattern: heels, label: "Heels" }, { pattern: shoes, label: "Shoes" }];
 const categories = [
   { pattern: shirt, label: "Shirts" }, { pattern: hosiery, label: "Hosiery" },
   { pattern: dress, label: "Dresses" }, { pattern: jacket, label: "Jackets" },
@@ -229,10 +230,37 @@ function shoppingClauses(text: string) {
   return wanted.join(". ").replace(/^(?:but |so )?(?:just |only )?(?=(?:show|find|get|give|i )\b)/i, "");
 }
 
+/** Keep style words in the chat and send searchable descriptors to stores. */
+export function jacketRequest(text: string) {
+  return text.trim().replace(/\s+/g, " ").replace(/\b(?:really )?(?:sick|cool|awesome|badass) (?=(?:[a-z]+ )?leather (?:biker |moto |bomber |racer )?jackets?\b)/i, "");
+}
+
+function leatherJacket(title: string, audience: Audience) {
+  if (wrongProduct(title) || !/\bleather\b/i.test(title) || !matchesPiece(jacket, "", title)) return false;
+  if (/\b(?:dogs?|pupp(?:y|ies)|pets?|cats?|dolls?)\b/i.test(title)) return false;
+  if (/\b(?:vegan|faux|fake|imitation|pu|synthetic|non)[ -]+leather\b|\bleatherette\b|\bleather[ -](?:look|effect|style)\b/i.test(title)) return false;
+  if (/\b(?:repair kit|keychain|hanger|costume|pattern|jackets? (?:covers?|patch(?:es)?|cleaner|conditioner))\b/i.test(title)) return false;
+  if (audience !== "any" && /\b(?:kids?|youth|boys?|girls?|toddler|children)\b/i.test(title)) return false;
+  if (audience === "masculine" && /\b(?:women(?:['’]?s)?|ladies|female|for her)\b/i.test(title)) return false;
+  if (audience === "feminine" && /\b(?:men(?:['’]?s)?|male|for him)\b/i.test(title)) return false;
+  return true;
+}
+
 /** An explicit shopping list takes priority over a complete look suggested from a photo.
  * Keep qualifiers (including band names) on their own piece. Leave open-ended
  * styling, negations and lists containing other garments to the normal planner. */
 export function requestedSeparates(message: string, includeSingleAccessory = false) {
+  // A lone leather jacket is specific enough to search without guessing who wears it.
+  const normalized = jacketRequest(message);
+  const words = normalized
+    .replace(/^(?:(?:show|find|get)(?: me)? |i (?:want|need) )?(?:an? )?/i, "")
+    .replace(/^(.*\bleather jacket) for (?:a )?(man|woman|men|women)(?=$|,? size )/i,
+      (_, product, who) => (/^w/i.test(who) ? "women's " : "men's ") + product)
+    .replace(/jacket, size /i, "jacket size ");
+  const needsSearch = normalized !== message.trim() || /\bsize \d{2}\b/i.test(words) || /^(?:men|women)['’]?s /i.test(words);
+  if (needsSearch && /^(?:(?:men|women)['’]?s )?(?:(?:black|brown|tan|navy|blue|red|white|gray|grey|green|burgundy|cream|oversized|cropped|distressed|vintage) )?leather (?:(?:moto|biker|bomber|racer) )?jackets?(?: (?:size|under|below|up to|at most) [\w$.]+){0,2}[.!?]*$/i.test(words)) {
+    return parsePieces("only " + words, includeSingleAccessory, false);
+  }
   return parsePieces(message, includeSingleAccessory, false);
 }
 
@@ -343,7 +371,7 @@ function parsePieces(message: string, includeSingleAccessory: boolean, directSea
     const soft = /\b(?:prefer|preferably|ideally|preferred|optional|if possible|open to)\b/i.test(part);
     if (pattern === clothing && audience === "any") return [];
     const leather = pattern === jacket && /\bleather\b/i.test(part) && !/\b(?:no|without|avoid|except) leather\b/i.test(part);
-    if (!directSearch && (pattern === jacket || pattern === coat) && audience === "any" && !colors.length && !excluded.length && !/\bunisex\b/i.test(part)) return [];
+    if (!directSearch && !(only && leather) && (pattern === jacket || pattern === coat) && audience === "any" && !colors.length && !excluded.length && !/\bunisex\b/i.test(part)) return [];
     const suffix = part.slice(match.index + match[0].length).trim();
     // Never cut a list short at a price, brand, second sentence or recipient.
     if (suffix && !/^(?:[.?!]|that (?:fit|match|go with)|to (?:fit|match|go with)|in |for |under |up to |at most |below |over |size |with (?:my|this|her|his)|\$)/i.test(suffix)) return [];
@@ -355,6 +383,7 @@ function parsePieces(message: string, includeSingleAccessory: boolean, directSea
     const noun = pattern === clothing ? (audience === "feminine" ? "women's clothing" : "men's clothing") : match[0].toLowerCase();
     const query = [...words, noun].join(" ").slice(0, 90);
     const category = swimTop.test(part) ? "Swim tops" : swimBottom.test(part) ? "Swim bottoms" : label;
+    const cut = leather && only && !directSearch ? /\b(moto|biker|bomber|racer)\b/i.exec(query)?.[1].toLowerCase() : undefined;
     const verifyProduct = pattern === shirt || pattern === hosiery;
     // A single explicit product needs the same title check as a companion in a list.
     const directGarment = directSearch && (pattern === jeans || pattern === jacket ||
@@ -365,6 +394,10 @@ function parsePieces(message: string, includeSingleAccessory: boolean, directSea
       if (directSearch) title = soldName(title);
       if (directGarment && wrongProduct(title)) return false;
       if (directSearch && leather && !/\bleather\b/i.test(title)) return false;
+      if (!directSearch && leather && only) {
+        if (!leatherJacket(title, audience)) return false;
+        if (cut && !fold(title).split(/\W+/).includes(cut)) return false;
+      }
       if (verifyProduct && !sellsPiece(pattern, title, phrase, directSearch)) return false;
       if (only && /\bt[ -]?shirts?\b/i.test(query) && !/\b(?:t[ -]?shirts?|tees?)\b/i.test(title)) return false;
       if ((only || parts.length > 1) && (pattern === dress || extras.some(c => c.pattern === pattern)) && !pattern.test(title)) return false;
@@ -380,7 +413,11 @@ function parsePieces(message: string, includeSingleAccessory: boolean, directSea
     };
     const strict = excluded.length > 0 || (!soft && colors.length > 0) || /\bunisex\b/i.test(part);
     const offerColors = strict ? { required: soft ? [] : colors, excluded } : undefined;
-    pieces.push({ label: category, query, audience, offerColors, verifyProduct: verifyProduct || directGarment, requestedSize: singleSize(part), prices: itemPrices(part), only: only || target !== slot, strict, colors,
+    const size = singleSize(part);
+    const sizedJacket = !!size && /^\d{2}$/.test(size) && pattern === jacket && !directSearch;
+    const recipient = audience === "masculine" ? "men's" : audience === "feminine" ? "women's" : "";
+    const search = sizedJacket ? [recipient, query, "size", size].filter(Boolean).join(" ") : query;
+    pieces.push({ label: category, query: search, audience, offerColors, verifyProduct: verifyProduct || directGarment, requestedSize: size, requirePricedSize: sizedJacket, prices: itemPrices(part), only: only || target !== slot, strict, colors,
       accepts, sameKind: (title: string): boolean => pattern.test(title) || (pattern === jacket && /\bbombers?\b/i.test(title)),
       matches: (q: string, label: string = ""): boolean =>
       !forbidden.some(p => p.test(q + " " + label)) && pattern.test(q) && detectAnchorCategory(q.replace(pattern, "")) === "unknown" && words.every(word => fold(q + " " + label).includes(word)) &&
@@ -552,8 +589,26 @@ function pieceQueries(slots: [Garment, string][], pair: string[] | undefined): s
 const MODEL = /^(\d{3,4})[a-z]?$/;
 export const NOTHING = "I searched and found nothing new for that. Try other words: a garment (jacket, boots), a band, a color or a price.";
 
+/** The label on the priced offer, never a prediction of how it fits. */
+export function jacketSummary(piece: SearchPiece, rails: Rail[]) {
+  if (!/\bleather (?:biker |moto |bomber |racer )?jackets?\b/i.test(piece.query) || rails.length !== 1) return;
+  const recipient = piece.audience === "masculine" ? "men’s " : piece.audience === "feminine" ? "women’s " : "";
+  if (!recipient && !piece.requestedSize) return "Who’s the jacket for, and what size should I look for?";
+  if (!piece.requestedSize || !piece.requirePricedSize) return;
+  if (!rails[0].items.length || rails[0].items.some(item => !item.listedSize)) return;
+  const description = piece.query.replace(/^(?:men|women)'s /i, "").replace(/ size \S+$/, "").replace(/s$/i, "");
+  const type = recipient + description + (rails[0].items.length === 1 ? "" : "s");
+  const lead = "I found " + type + " in size " + piece.requestedSize.toUpperCase() + ".";
+  return lead + " Check the store’s chest measurements before choosing a fit.";
+}
+
 // No matching offer in a limited search is not evidence of sellout.
-export function noMatchingOffer(size?: string) {
+export function noMatchingOffer(size?: string, query = "") {
+  if (size && /^\d{2}$/.test(size) && /\bjackets?\b/i.test(query)) {
+    const type = /\bleather\b/i.test(query) ? "leather jacket" : "jacket";
+    const who = /\bmen's\b/.test(query) ? "men’s " : /\bwomen's\b/.test(query) ? "women’s " : "";
+    return "I couldn’t verify a priced " + who + type + " in size " + size + ". Is " + size + " your chest measurement in inches or the size on your jacket label?";
+  }
   return size ? `I couldn’t confirm a new match in size ${size.toUpperCase()} with those filters. Try another color or price range.` : NOTHING;
 }
 
@@ -646,7 +701,9 @@ export async function answerByRules(r: Pick<Request, "message" | "photo" | "phot
     const shared = each ?? total;
     const scoped = requested.length > 1 ? { ...s, prices: shared ? { maxPriceCents: shared } : {} } : s;
     const rails = await searchLook(requested, scoped);
-    if (!rails.length) return { rails, reply: noMatchingOffer(requested.length === 1 ? requested[0].requestedSize : undefined) };
+    if (!rails.length) return { rails, reply: noMatchingOffer(requested.length === 1 ? requested[0].requestedSize : undefined, requested[0]?.query) };
+    const specific = requested.length === 1 && jacketSummary(requested[0], rails);
+    if (specific) return { rails, reply: specific };
     const found = missingSeparate(requested, rails) || "Here are the pieces I found.";
     return { rails, reply: found + " Compare the listed sizes with the store’s size chart." };
   }

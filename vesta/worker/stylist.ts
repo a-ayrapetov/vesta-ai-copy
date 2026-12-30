@@ -10,11 +10,11 @@ import { FOR_KIDS, KIDS, singleSize, priceBounds, SIZE } from "../shared/asked";
 import type { ChatRequest, Item, Rail } from "../shared/types";
 import { SHAPE_LABELS, type FitContext, type ProfileAudience } from "../shared/bodyProfile";
 import { ask, type Photo } from "./ai";
-import { listingReply, revisedPiece, unfinishedChange } from "./chatFollowup";
+import { listingReply, revisedPiece, unfinishedChange, missingProduct } from "./chatFollowup";
 import type { Env } from "./env";
 import { look, MAX_PHOTOS, mayRead } from "./eyes";
 import { deriveFitTags, fitGuidelines, hasFitSignal, scoreFit } from "./fit";
-import { adviceOnly, productLimits, answerByRules, missingSeparate, noMatchingOffer, NOTHING, outfitLimits, withoutGroupLimit, previousItemRequest, priorOutfit, requestedSeparates } from "./rules";
+import { adviceOnly, productLimits, answerByRules, missingSeparate, jacketSummary, noMatchingOffer, NOTHING, outfitLimits, withoutGroupLimit, previousItemRequest, priorOutfit, requestedSeparates } from "./rules";
 import { searchShops, ShopError, type ShopQuery } from "./shop";
 import { extractColorTerms, garmentOf, isHate, isLuxury, NEAR_HATE } from "./words";
 
@@ -282,10 +282,16 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
     const revision = canName && !r.photo && !keep ? revisedPiece(r.message, r.past) : undefined;
     // A new size requires a priced offer. For a color-only correction keep
     // the exclusions and check each returned variant before allowing a repeat.
+    if (!revision && canName && !r.photo && !keep) {
+      const clarify = missingProduct(r.message);
+      if (clarify) return { by: "rules", reply: clarify, rails: [] };
+    }
     if (revision?.sizeChanged) r = { ...r, used: new Set() };
     const pieces = revision ? [revision] : canName ? requestedSeparates(keep?.extra ?? r.message) : [];
-    if (revision && plan) {
-      // A correction requests a fresh offer. The shopper's own limits replace stale model guesses.
+    const exactJacket = !r.photo && pieces.length === 1 && pieces[0].only && /\bleather jackets?\b/i.test(pieces[0].query);
+    if (plan && (revision || exactJacket)) {
+      // A correction or an explicit jacket search uses the shopper's own
+      // price bounds. A made-up budget can remove every real offer.
       plan.show_again = null;
       plan.max_price_usd = plan.min_price_usd = plan.total_usd = null;
     }
@@ -372,7 +378,9 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
     // Either the planner or the final product comparison can identify a shopper. A reference never opts in to try-on.
     if (r.photoIntent === "look") delete result.you;
     if (keep?.note) result.reply = keep.note + " " + result.reply;
-    if (named.length && result.rails.length && /\b(?:fits?|size)\b/i.test(r.message))
+    const jacket = named.length === 1 && !r.photo && !keep && jacketSummary(named[0], result.rails);
+    if (jacket) result.reply = jacket;
+    else if (named.length && result.rails.length && /\b(?:fits?|size)\b/i.test(r.message))
       result.reply += " A photo can’t confirm size. Check the store’s size chart against the wearer’s measurements.";
     return result;
   } catch (error) {
@@ -592,7 +600,7 @@ async function shop(env: Env, r: Request, plan: Plan, checking: Checking, named:
   const numbered = rails.flatMap((rail, i) => rail.items.map((item) => ({ rail: i, item })));
   if (numbered.length === 0) {
     const size = searches.length === 1 ? searches[0].query.requestedSize : undefined;
-    return { reply: noMatchingOffer(size), rails: closetRail, by: "ai", ...unseen(about) };
+    return { reply: noMatchingOffer(size, searches[0]?.query.query), rails: closetRail, by: "ai", ...unseen(about) };
   }
   let n = 0;
   const sized = SIZE.test(r.message) || r.past.some((t) => SIZE.test(t.ask));

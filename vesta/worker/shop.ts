@@ -32,6 +32,8 @@ export interface ShopQuery {
   requestedSize?: string;
   /** A corrected size needs a new priced link, not the product's original offer. */
   requirePricedSize?: boolean;
+  /** Accept only a numeric chest size actually named by the seller. */
+  jacketSize?: boolean;
   /** More than ten reads a second page. */
   limit?: number;
 }
@@ -75,7 +77,7 @@ function matchesColor(label: string, colors: OfferColors) {
     (!colors.required.length || colors.required.some(c => actual.includes(c)));
 }
 
-export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "minPriceCents" | "maxPriceCents" | "sizeOffers" | "requestedSize" | "offerColors" | "requirePricedSize"> = {}): CatalogItem | null {
+export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "minPriceCents" | "maxPriceCents" | "sizeOffers" | "requestedSize" | "offerColors" | "requirePricedSize" | "jacketSize"> = {}): CatalogItem | null {
   if (!Array.isArray(product?.variants)) return null;
   const size = (options: any) => Array.isArray(options) ? options.find(o => /size/i.test(o?.name ?? "")) : undefined;
   const sizes = size(product.options)?.values;
@@ -108,9 +110,24 @@ export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "
   const gallery = hasColors ? [] : pictures(product.media).filter(url => !assigned.has(url));
   let variant, selected;
   const wanted = bounds.requestedSize?.toLowerCase();
+  function matchesSize(label: string) {
+    if (label.toLowerCase() === wanted) return true;
+    if (!bounds.jacketSize || !wanted || !/^\d{2}$/.test(wanted)) return false;
+    // Read a literal seller label, never convert XS, a waist, or a regional number.
+    const value = label.toLowerCase();
+    if (/^(\d{2})\s*(?:in(?:ches)?|")?(?:\s+chest)?$/.exec(value)?.[1] === wanted) return true;
+    const parts = value.split(/\s*\|\s*/);
+    return parts.every(part => /^(?:us|uk|eu)\s+(?:\d{2}|[xsml]+)$/.test(part)) &&
+      parts.filter(part => part.startsWith("us ")).length === 1 && parts.includes("us " + wanted);
+  }
   for (const v of product.variants) {
-    const label = plain(size(v?.options)?.label);
+    const options = v?.options;
+    const option = size(options);
+    if (bounds.jacketSize && (!/^(?:(?:jacket|chest|us|men['’]?s|women['’]?s) )?size$/i.test(plain(option?.name)) ||
+        options.some((o: any) => o !== option && /\b(?:size|waist|sleeve|length|chest)\b/i.test(o?.name ?? "")))) continue;
+    const label = plain(option?.label);
     const key = sizeKey(label);
+    if (bounds.jacketSize && wanted && blocked.has(wanted) && matchesSize(label)) continue;
     const amount = v?.price?.amount;
     const image = photos.get(v)?.[0] ?? gallery[0];
     const color = plain(colorOption(v?.options)?.label);
@@ -125,7 +142,7 @@ export function toItem(product: any, currency = "USD", bounds: Pick<ShopQuery, "
     }
     if (!eligible) continue;
     variant ??= v;
-    if (wanted && label.toLowerCase() === wanted && (!selected || selected.price.amount > amount) &&
+    if (wanted && matchesSize(label) && (!selected || selected.price.amount > amount) &&
         !isFake(String(product.title), amount)) {
       selected = v;
     }
@@ -226,6 +243,10 @@ export async function searchShops(asked: ShopQuery, direct?: DirectCatalog): Pro
 }
 
 async function loadItems(q: ShopQuery, direct?: DirectCatalog): Promise<CatalogBatch> {
+  // Aliases apply only to a confirmed numeric jacket offer. Standard clothing
+  // sizes, shoes and waist sizes keep their existing matching rules.
+  const jacketSize = q.requirePricedSize && /^\d{2}$/.test(q.requestedSize ?? "") && /\bjackets?\b/i.test(q.query ?? "");
+  const bounds = jacketSize ? { ...q, jacketSize: true } : q;
   const first = await fetchPage(q).catch(async (error) => {
     if (!(error instanceof ShopError) || !error.retryable) throw error;
     await new Promise((done) => setTimeout(done, 300 + Math.random() * 300));
@@ -246,7 +267,7 @@ async function loadItems(q: ShopQuery, direct?: DirectCatalog): Promise<CatalogB
       if (sizedBoots && !/\bboots?\b/i.test(title) &&
           /\b(?:sandals?|sneakers?|loafers?|slippers?|flats?|pumps?|socks?|clogs?|flip[ -]?flops?)\b/i.test(title)) continue;
       for (const [index, piece] of pieces.entries()) {
-        const item = toItem(product, "USD", piece ? { ...q, offerColors: piece.offerColors } : q);
+        const item = toItem(product, "USD", piece ? { ...bounds, offerColors: piece.offerColors } : bounds);
         if (!item || (piece && !piece.accepts(title, item.listedColor))) continue;
         const key = item.name.toLowerCase();
         if (seen.has(key)) break;

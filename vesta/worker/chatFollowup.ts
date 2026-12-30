@@ -1,6 +1,6 @@
 import { priceBounds, singleSize, withoutPrices } from "../shared/asked";
 import { listingSizeQuestion } from "../shared/listingQuestion";
-import { requestedSeparates } from "./rules";
+import { jacketRequest, requestedSeparates } from "./rules";
 import type { Item } from "../shared/types";
 import type { Past } from "./stylist";
 import { extractColorTerms, isHate, NEAR_HATE } from "./words";
@@ -79,7 +79,7 @@ export function listingReply(message: string, past: Past[]) {
     : ties[0].name + " had the lowest listed price at " + price + ".";
 }
 
-interface Change { size?: string; color?: string; ceiling?: number }
+interface Change { department?: string; size?: string; color?: string; ceiling?: number }
 
 function correctionText(message: string) {
   return message.trim().toLowerCase().replace(/[!?.]+$/, "").replace(/\s+/g, " ")
@@ -92,14 +92,48 @@ function correctionText(message: string) {
 /** A dangling correction needs a value, never a speculative new search. */
 export function unfinishedChange(message: string) {
   const text = correctionText(message);
+  // A bare number in an introduction could be an age. Never infer body measurements.
+  if (/^(?:no[, ]+)?(?:(?:dude|bro)[, ]+)?i['’]?m (?:a )?(?:man|woman|guy|lady|male|female)[, ]+\d{1,3}$/.test(text)) {
+    return "Is that the size on your clothing label? If so, say “size” followed by the number.";
+  }
+  if (/^(?:for (?:a )?(?:man|woman|men|women)[, ]+)?(?:size )?\d{2} (?:or|\/) \d{2}$/.test(text)) {
+    return "Which size should I check first?";
+  }
+  if (/^(?:for (?:a )?(?:man|woman|men|women)[, ]+)?(?:size )?(?:(?:eu|us|uk) \d{2}|\d{2}[rls])$/.test(text)) {
+    return "Which store’s size chart should I use? I don’t want to substitute a different length or regional size.";
+  }
   if (/^(?:change (?:the )?size(?: to)?|make (?:it|that|them) (?:a )?size)$/.test(text)) return "Which size would you like?";
   if (/^(?:change (?:the )?colou?r(?: to)?|(?:a )?different colou?r)$/.test(text)) return "Which color would you like?";
 }
 
 function correction(message: string): Change | undefined {
+  if (unfinishedChange(message)) return;
   const text = correctionText(message)
     .replace(/^change (?:the )?size to (?:a )?(?:size )?/, "size ")
     .replace(/^(?:make (?:it|that|them) (?:a (?=size ))?|change (?:it|that|them) to |what about |how about |show me(?: those| them)? |(?:the )?same )/, "");
+  // A recipient and a size can change together. Parse the rest as a normal
+  // correction so a different garment or multiple recipients end the chain.
+  const normalized = text
+    .replace(/^(?:no[, ]+)?(?:(?:dude|bro)[, ]+)?i['’]?m (?:a )?(?=(?:man|woman|guy|lady|male|female)\b)/, "")
+    .replace(/^(size [a-z0-9]+),? (for (?:a )?(?:man|woman|men|women))$/, "$2 $1");
+  const recipient = /^(?:for (?:a )?)?(man|men(?:['’]?s)?|guy|male|woman|women(?:['’]?s)?|lady|female)(?=$|[, ])/.exec(normalized);
+  if (!recipient) return details(text);
+  const department = /^(?:w|lady|female)/.test(recipient[1]) ? "women's" : "men's";
+  const rest = normalized.slice(recipient[0].length).replace(/^,?\s*(?:(?:and )?i wear (?:a )?|in )?/, "");
+  if (!rest) return { department };
+  const change = details(/^\d{1,3}$/.test(rest) ? "size " + rest : rest);
+  if (change?.size || change?.color || change?.ceiling) return { ...change, department };
+}
+
+/** The follow-up has a recipient and a size, but no safe single product. */
+export function missingProduct(message: string) {
+  const change = correction(message);
+  if (!change?.department || !change.size) return;
+  const recipient = change.department === "men's" ? "men’s" : "women’s";
+  return "Which item should I check in " + recipient + " size " + change.size.toUpperCase() + "?";
+}
+
+function details(text: string): Change | undefined {
   if (text === "more") return {};
   const shade = /^change (?:the )?colou?r to ([a-z]+)$/.exec(text)?.[1];
   if (shade && shade !== "denim" && extractColorTerms(shade).includes(shade)) return { color: shade };
@@ -127,7 +161,7 @@ export function revisedPiece(message: string, past: Past[]) {
   let shown: string[] | undefined;
   // A new value may complete a clarification or refine a price-only turn.
   // "More" still needs a displayed result on the immediately preceding search.
-  if (!recent[0]?.shown.length && !newSize && !newColor) return;
+  if (!recent[0]?.shown.length && !newSize && !newColor && !change.department) return;
   for (const turn of recent) {
     if (turn.seen) return;
     if (!turn.shown.length && unfinishedChange(turn.ask)) continue;
@@ -136,6 +170,7 @@ export function revisedPiece(message: string, past: Past[]) {
     if (older) {
       previousColor ??= older.color;
       change.color ??= older.color;
+      change.department ??= older.department;
       previousSize ??= older.size;
       change.ceiling ??= older.ceiling;
       continue;
@@ -146,34 +181,49 @@ export function revisedPiece(message: string, past: Past[]) {
       .replace(/ (?:under|up to|below|at most|max)$/i, "");
     // No groups, alternatives, soft preferences, excluded colors or unusual sizes.
     if (/\bsize\b/i.test(turn.ask) && !singleSize(turn.ask)) return;
-    const request = simple.toLowerCase().replace(/^(?:(?:show|find|get)(?: me)? |i (?:want|need) )?(?:(?:only|just) )?(?:an? )?/, "");
+    const request = jacketRequest(simple).toLowerCase().replace(/^(?:(?:show|find|get)(?: me)? |i (?:want|need) )?(?:(?:only|just) )?(?:an? )?/, "");
     const department = /^(?:women['’]?s|men['’]?s) /.exec(request)?.[0] ?? "";
     const item = request.slice(department.length);
     const [oldColor] = extractColorTerms(item);
     const noun = oldColor ? item.slice(oldColor.length + 1) : item;
     if (oldColor && !item.startsWith(oldColor + " ")) return;
-    if (!/^(?:leather |midi |mini |maxi |ankle )?(?:dress(?:es)?|shirts?|tees?|t-shirts?|jackets?|coats?|jeans|boots?|sneakers?|heels?|bags?|stockings|tights)$/.test(noun)) return;
-    const [piece] = requestedSeparates(["only", department.trim(), change.color ?? oldColor, noun].filter(Boolean).join(" "), true);
+    if (!/^(?:(?:leather )?(?:biker |moto |bomber |racer )?jackets?|(?:midi |mini |maxi |ankle )?(?:dress(?:es)?|(?:slim[ -]fit )?shirts?|hoodies?|tees?|t-shirts?|coats?|jeans|boots?|sneakers?|heels?|bags?|stockings|tights))$/.test(noun)) return;
+    const target = change.department ?? department.trim();
+    const [piece] = requestedSeparates(["only", target, change.color ?? oldColor, noun].filter(Boolean).join(" "), true);
     if (!piece) return;
     // Explicit boots and sneakers share the broader Shoes catalog category.
     const kind = /\bboots?$/.test(noun) ? /\bboots?\b/i : /\bsneakers?$/.test(noun) ? /\bsneakers?\b/i : undefined;
-    const same = (title: string) => kind ? kind.test(title) : piece.sameKind(title);
-    if (!shown?.length || !shown.every(same)) return;
+    const slim = /^slim[ -]fit shirts?$/.test(noun);
+    const same = (title: string) => kind ? kind.test(title)
+      : piece.sameKind(title) && (!slim || /\bslim[ -]fit\b/i.test(title));
+    // Reject context crossing an outfit or a new search. A model name like
+    // "Nadia Biker" can be part of a single leather jacket row.
+    const jacket = /\bjackets?$/.test(noun);
+    const leather = jacket && /\bleather\b/.test(noun);
+    const compatible = (title: string) => same(title) ||
+      (leather && /\b(?:biker|moto|bomber|racer)\b/i.test(title) && !/\b(?:boots?|pants?|gloves?|vests?|shirts?|bags?)\b/i.test(title));
+    if (!shown?.length && !(leather && (change.department || department) && (newSize || change.department))) return;
+    if (shown && !shown.every(compatible)) return;
+    if (slim && !piece.query.includes("slim fit")) piece.query = "slim fit " + piece.query.replace(/^slim[ -]/, "");
     const accepts = piece.accepts;
     piece.accepts = (title, listedColor) => same(title) && accepts(title, listedColor);
     previousSize ??= singleSize(turn.ask);
     piece.requestedSize = newSize ?? previousSize;
+    if ((jacket && (target || leather)) || (change.department && /hoodies?$/.test(noun))) {
+      const size = piece.requestedSize ? "size " + piece.requestedSize : "";
+      piece.query = [target, piece.query, size].filter(Boolean).join(" ");
+    }
     piece.prices = change.ceiling ? { maxPriceCents: change.ceiling } : priceBounds(turn.ask, 1);
     // A product ID can contain several differently priced colors. A new color
     // can revisit that listing only with a specific variant and seller color.
     // A title, a multicolor match or an inherited color on "more" is insufficient.
     const before = previousColor ?? oldColor;
-    const names = shown;
+    const names = shown ?? [];
     const canReoffer = newColor && before && before !== newColor ? (offer: Item) => {
       if (!offer.variantId || !offer.listedColor || !names.some(line => line.startsWith(offer.name.slice(0, 90) + " $"))) return false;
       const shades = extractColorTerms(offer.listedColor);
       return shades.includes(newColor) && !shades.includes(before);
     } : undefined;
-    return { ...piece, requirePricedSize: !!piece.requestedSize, sizeChanged: !!newSize && newSize !== previousSize, canReoffer };
+    return { ...piece, requirePricedSize: !!piece.requestedSize, sizeChanged: !!newSize && (newSize !== previousSize || !!change.department), canReoffer };
   }
 }

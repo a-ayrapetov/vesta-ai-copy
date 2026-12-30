@@ -1,5 +1,22 @@
 # What changed in Vesta, and why
 
+## 2026-12-30 | Conversational follow-ups and clarification
+
+The synthetic 22-case replay exposed recipient-last wording, introductions, hoodies and a missing fit qualifier. Keep the original request for a single confirmed item. Clarify a number that could be an age, a range, a regional label or an ambiguous product. The replay concerns routing only. It cannot measure inventory, model accuracy, fit or purchase conversion.
+
+Nine older checks failed during the first integration. Keep the existing letter-size query, neutral recommendations, photo ranking and repeat exclusions intact. Repeat the independent suites at the exact release tree.
+
+## 2026-12-30 | Keep the jacket when the shopper changes who it is for
+
+“Sick leather jacket” followed by “for a man, size 34” sent “size 34 shirt” to the store in a failing guest replay. A stale plan searched for a dress. A generic jacket lookup also returned mostly the seller’s default XS or S, and exact string matching lost 34 in and UK XS | EU 44 | US 34.
+
+Use the single garment the shopper asked for, remove casual praise, carry its material, color, cut and price bounds forward, and replace the audience and size. Search the catalog for the requested size under the correct department. Check title, seller option, price, stock flags, photo and link together. A previously shown item can return for its correct size. Leave out contrary departments, accessories, explicit synthetic substitutes, other size axes and unconfirmed variants.
+
+A chest label is seller evidence. No US size is inferred from EU 44 or XS. Keep the original label. Ask about the chest measurement if a numeric size cannot be confirmed. Preserve the shopper’s earlier terms across a failed correction.
+
+The initial three API and conversation regressions failed first. Both plan modes passed the correction, one-message, stale price, variant and empty-result cases. Two-turn store replay returned a priced biker jacket and bomber with seller sizes, images and links. No customer account or photo was used.
+
+
 ## 2026-12-30 | Respect deleted photos and keep shopping after an empty search
 
 A saved fitting photo survived in tab memory after another tab deleted it. On reopen read the device copy before offering another review. Preserve photos deliberately kept only for this session. Check removal on reopen, offline retry, cancellation and replacement with synthetic data.

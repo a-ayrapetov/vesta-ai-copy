@@ -309,6 +309,160 @@ const variant = (id: string, label: string, amount: number) => ({
   price: { amount, currency: "USD" }, media: [{ url: "https://fixture.invalid/image/" + id }],
 });
 
+test.each([true, false])("jacket correction: real catalog labels, stale plan %s", async planned => {
+  store(planned);
+  const requests: string[] = [];
+  const products = [
+    ["Women's Leather Jacket", "34"], ["Men's Leather Jacket", "34R"], ["Leather jacket repair kit", "34"],
+    ["Men’s Vegan Leather Jacket", "34"], ["Leather jacket for kids", "34"], ["Men's Leather Jacket", "34 in"],
+    ["Men's leather bomber jacket", "UK XS | EU 44 | US 34"], ["Leather jacket", "S/34"],
+    ["Black leather jacket", "36"], ["Men's Leather Moto Jacket", "34"], ["Men's Leather Racing Jacket", "34"],
+    ["Men's Leather Field Jacket", "34"], ["Men's Leather Flight Jacket", "34"],
+  ].map(([title, label], i) => ({
+    id: "j" + i, title, variants: [variant("wrong", "40", 10000), {
+      ...variant("v" + i, label, i === 9 ? 30100 : 17500), availability: { available: i !== 10 },
+    }], options: [{ name: "Size", values: [{ label: "34", available: i !== 11 }] }],
+  }));
+  products[12].variants = [variant("not34", "40", 9000)];
+  vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+    const { query, filters } = JSON.parse(String(init.body)).params.arguments.catalog;
+    requests.push(query);
+    expect(filters.price.max).toBe(30000);
+    return Response.json({ result: { structuredContent: { products } } });
+  });
+  const original = last("I want a sick leather jacket under $300", ["Nadia Biker Jacket $199", "Women's Leather Jacket $250"]);
+  const change = last("for a man, size 34", []);
+  const next = await question(change.ask, [original], false, ["shop-j5"]);
+  expect(requests[0]).toMatch(/leather jacket.*34/i);
+  expect(requests.join(" ")).not.toMatch(/sick|dress|boots|women/i);
+  expect(next.rails.flatMap(r => r.items)).toMatchObject([
+    { name: "Men's Leather Jacket", listedSize: "34 in", url: "https://fixture.invalid/v5" },
+    { name: "Men's leather bomber jacket", listedSize: "UK XS | EU 44 | US 34", url: "https://fixture.invalid/v6" },
+  ]);
+  const blue = revisedPiece("blue instead", [original, change]);
+  expect(blue).toMatchObject({ requestedSize: "34", audience: "masculine", prices: { maxPriceCents: 30000 } });
+  expect(blue?.query).toMatch(/blue leather jacket/);
+});
+
+test.each([true, false])("leather request: opening search and a one-message request, plan %s", async planned => {
+  store(planned);
+  const log: string[] = [];
+  const products = [
+    "Women's Leather Moto Jacket", "Men's Leather Biker Jacket", "Leather Jacket Repair Kit",
+    "Men's Leather Jacket Cover", "Mens Denim Jacket", "Dog Leather Jacket",
+    "Mens Leather Jacket with embroidered patches",
+  ].map((title, i) => ({ id: "outer" + i, title, variants: [variant("outer" + i, "34 in", 19000)] }));
+  vi.stubGlobal("fetch", async (_: string, init: RequestInit) => {
+    const { query } = JSON.parse(String(init.body)).params.arguments.catalog;
+    log.push(query);
+    return Response.json({ result: { structuredContent: { products } } });
+  });
+  const opener = await question("sick leather jacket", []);
+  expect(log[0]).toBe("leather jacket");
+  expect(opener.rails.flatMap(r => r.items.map(i => i.id))).toEqual(["shop-outer0", "shop-outer1", "shop-outer6"]);
+  expect(opener.reply).toMatch(/who.*size/i);
+  const one = await question("men's leather jacket size 34", []);
+  expect(log.at(-1)).toMatch(/leather jacket.*34/);
+  expect(one.rails.flatMap(r => r.items.map(i => i.id))).toEqual(["shop-outer1", "shop-outer6"]);
+  expect(one.reply).toMatch(/men’s leather jackets in size 34/i);
+  const history = [last("sick leather jacket", opener.rails.flatMap(r => r.items.map(i => i.name + " $190")))];
+  const again = await question("for a man, size 34", history, false, ["shop-outer1", "shop-outer6"]);
+  expect(again.rails.flatMap(r => r.items.map(i => i.id))).toEqual(["shop-outer1", "shop-outer6"]);
+  expect(again.reply).toMatch(/men’s leather jackets in size 34/i);
+  const allAtOnce = await question("I want a sick leather jacket for a man, size 34", []);
+  expect(allAtOnce.rails.flatMap(r => r.items.map(i => i.id))).toEqual(["shop-outer1", "shop-outer6"]);
+});
+
+test("jacket correction: do not swap a measurement, a cover or another garment for a 34", async () => {
+  store(false);
+  const entries = [["Men's Leather Jacket Cover", "Size"], ["Dog Leather Jacket", "Size"],
+    ["Men's Leather Jacket","Waist Size"], ["Leather Jacket","Sleeve Size"], ["Men's Leather Jacket Replacement Zipper","Size"]];
+  const products = entries.map(([title, field],i) => ({
+    id:"wrong"+i, title, variants:[{...variant("wrong"+i,"34 in",10000),options:[{name:field,label:"34 in"},{name:"Chest Size",label:"40"}]}],
+  }));
+  vi.stubGlobal("fetch", async () => Response.json({ result: { structuredContent: { products } } }));
+  const original = last("sick leather jacket", ["Women's Leather Moto Jacket $199"]);
+  const result = await question("for a man, size 34", [original]);
+  expect(result.rails).toHaveLength(0);
+  expect(result.reply).toMatch(/34.*chest/i);
+  expect(result.reply).not.toMatch(/color or price/i);
+  expect(revisedPiece("for a man, size 34",[last("a leather jacket and boots",["Leather Jacket $99","Boots $79"])])).toBeUndefined();
+});
+
+test("jacket size: sold-out options, waist numbers, regional lookalikes and generic letters stay separate", async () => {
+  const { toItem } = await import("../worker/shop");
+  const product = (label: string, name = "Size", hidden = false) => ({
+    title: "Men's Leather Jacket", id: "biker",
+    options: [{ name: "Size", values: [{ label: "34", available: !hidden }] }],
+    variants: [{ ...variant("selection", label, 19000), options: [{ name, label }] }],
+  });
+  const bounds = { requestedSize: "34", requirePricedSize: true, jacketSize: true };
+  for (const label of ["34R", "34L", "XS", "34 waist", "34-36", "EU 34", "UK 34 | US 32", "UK 34 | US 34 | US 36"]) {
+    expect(toItem(product(label), "USD", bounds)).toBeNull();
+  }
+  expect(toItem(product("34 in", "Size", true), "USD", bounds)).toBeNull();
+  expect(toItem(product("34", "Waist Size"), "USD", bounds)).toBeNull();
+  expect(toItem(product("34 in", "Chest Size"), "USD", bounds)?.listedSize).toBe("34 in");
+  expect(toItem(product("34 in"), "USD", { requestedSize: "34", requirePricedSize: true })).toBeNull();
+});
+
+test("jacket correction: an empty response still allows a precise follow-up and keeps its budget", async () => {
+  const original = last("Show me a cool black leather biker jacket under $250", []);
+  const correction = last("for a man, size 34", []);
+  const piece = revisedPiece(correction.ask, [original]);
+  expect(piece).toMatchObject({ requestedSize: "34", audience: "masculine", prices: { maxPriceCents: 25000 } });
+  expect(piece?.query).toMatch(/black leather biker jacket size 34/);
+  expect(piece?.accepts("Men's Black Leather Biker Jacket")).toBe(true);
+  expect(piece?.accepts("Men's Black Leather Bomber Jacket")).toBe(false);
+  expect(piece?.accepts("Women's Black Leather Biker Jacket")).toBe(false);
+  expect(piece?.accepts("Men's Red Leather Biker Jacket")).toBe(false);
+  expect(revisedPiece("for a man, size 34", [original, last("boots", ["Ankle Boots"])])?.query).toMatch(/boots/);
+  expect(revisedPiece("for a man, size 34", [original, last("stop", [])])).toBeUndefined();
+  expect(revisedPiece("for a man, size 34", [{ ...original, seen: "photo" }])).toBeUndefined();
+  expect(revisedPiece("for a man, size 34 or 36", [original])).toBeUndefined();
+  expect(revisedPiece("size 36", [original, correction])?.query).toBe("men's black leather biker jacket size 36");
+});
+
+test.each([
+  "mens 34", "I'm a guy, size 34", "size 34, for a man", "for a guy in 34",
+  "no dude im a guy size 34", "for a man, size 34", "I'm a man and I wear a size 34",
+])("recipient corrections in conversational language: %s", message => {
+  const piece = revisedPiece(message, [last("Find me a cool black leather biker jacket under $250", ["Black Biker Jacket $169"])]);
+  expect(piece).toMatchObject({ requestedSize: "34", audience: "masculine", prices: { maxPriceCents: 25000 } });
+  expect(piece?.query).toEqual("men's black leather biker jacket size 34");
+});
+
+test.each([
+  ["a black hoodie", "Hooded Jacket", "Black Hoodie", "black hoodie"],
+  ["a slim fit shirt", "Slim fit shirt", "Black Shirt", "slim fit shirt"],
+  ["a black hoodie", "Black Hoodie", "Black trousers", "black hoodie"],
+])("shopper corrections on a different product: %s", (ask, shown, other, query) => {
+  const change = revisedPiece("for a man, size M", [last(ask, [shown])]);
+  if (shown === "Hooded Jacket") return expect(change).toBeUndefined();
+  expect(change?.query).toContain(query);
+  expect(change?.audience).toBe("masculine");
+  expect(change?.requestedSize).toBe("m");
+  expect(change?.accepts(other)).toBe(false);
+});
+
+test("a conflicting or ambiguous size never silently picks a jacket", async () => {
+  const record = last("sick leather jacket", ["Leather Jacket $100"]);
+  store(false);
+  const fetch = vi.fn();
+  vi.stubGlobal("fetch", fetch);
+  for (const text of ["I’m a guy, 34", "no dude im a guy 34", "for a man, 34 or 36", "size 34 or 36", "for a man size 34R", "for a man EU 44"]) {
+    expect(revisedPiece(text, [record])).toBeUndefined();
+    const answer = await question(text, [record]);
+    expect(answer.rails).toHaveLength(0);
+    expect(answer.reply).toMatch(/\?/);
+  }
+  const outfit = last("a leather jacket and boots", ["Leather jacket $105", "Boots $79"]);
+  const next = await question("for a man, size 34", [outfit]);
+  expect(next.rails).toHaveLength(0);
+  expect(next.reply).toMatch(/which item.*34/i);
+  expect(fetch).not.toHaveBeenCalled();
+});
+
 function store(planned: boolean) {
   // A stale plan tries to bring back the old color, the wrong garment and a higher limit.
   ask.mockImplementation(async (_: unknown, call: { maxTokens: number; parse: (p: object) => unknown }) =>
