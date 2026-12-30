@@ -228,6 +228,20 @@ function render() {
   statusLine.textContent = visible.length ? visible.length + (visible.length === 1 ? " result" : " results") : "No matches";
   hint.textContent = visible.length ? "Prices per item. Check stock in store." :
     items.length ? "Try another size or reset the filters." : "Try a broader search, like “boots” or “linen shirt”.";
+  if (!items.length) {
+    // Only offer a broader search for plain descriptions. Keep budgets, sizes,
+    // exclusions, brands and multi-piece requests intact.
+    const category = current.match(/^(?:(?:black|brown|tan|white|red|blue|navy|grey|gray|green|pink|beige|leather|suede|cotton|linen|denim|silk|wool|ankle|knee-high) +){1,3}(boots?|sneakers?|sandals?|jackets?|coats?|dresses|dress|shirts?|t-shirts?|jeans|skirts?|sweaters?|hoodies?)$/i);
+    if (category) {
+      const term = category[1].toLowerCase();
+      hint.textContent = "Try a broader search, then check the details in store.";
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = "Search " + term;
+      button.onclick = () => search(term);
+      hint.append(button);
+    }
+  }
   if (!visible.length && items.length) {
     const relax = (field, label, count) => {
       if (!count) return;
@@ -310,7 +324,7 @@ function leaveView() {
     retry.hidden = false;
   }
   views[position] = { current, items, defaultSize, size: size.value, price: price.value, sort: sort.value,
-    status: statusLine.textContent, hint: hint.textContent, retry: !retry.hidden, y: window.scrollY };
+    emptyResults: statusLine.textContent === "No matches", status: statusLine.textContent, hint: hint.textContent, retry: !retry.hidden, y: window.scrollY };
 }
 
 function nextView() {
@@ -341,7 +355,7 @@ window.addEventListener("popstate", ({ state }) => {
   retry.hidden = !view.retry;
   showResults();
   showList(view);
-  if (!items.length) {
+  if (!items.length && !view.emptyResults) {
     statusLine.textContent = view.status;
     hint.textContent = view.hint;
   }

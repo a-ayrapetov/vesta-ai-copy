@@ -9,6 +9,7 @@ import { ANDROID_APP, fileFrom, IPHONE, money, Offline, photoAt, PhotoReviewRequ
 import * as store from "./store";
 
 /** The shopper's photo as a data URL, kept until the page closes, so nobody has to choose it twice. On the phone for longer only if they say so. */
+// Once kept, the device store owns the photo. Never resurrect it from tab memory.
 let me: string | undefined;
 export const rememberMe = (photo: string) => { me = photo; };
 
@@ -64,7 +65,7 @@ function PhotoComparison({ photo, items }: { photo: string; items: Item[] }) {
 
 export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void }) {
   // Previously saved photos may predate the person picker. Review again before sending.
-  const [last, setLast] = useState(me);
+  const [last, setLast] = useState<string>();
   // Positions are fixed for this open look. Different variants can share a product ID.
   const [excluded, setExcluded] = useState<number[]>([]);
   const rows = items.flatMap((_, index) => excluded.includes(index) ? [] : [index + 1]);
@@ -97,7 +98,8 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
       if (!active) return;
       setCanSave(!temporary);
       setSaved(prior);
-      if (prior && !me && !version.current) setLast(prior);
+      if (prior === me) me = undefined;
+      if (!version.current) setLast(me ?? prior);
     }, () => {
       if (active) setStorageIssue("I couldn't check for a saved photo. Reopen the fitting room to try again.");
     });
@@ -122,8 +124,11 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
         setStorageIssue("Your saved photo changed in another tab. Nothing was changed here. Check the new choice before trying again.");
         return;
       }
-      if (next) setSaved(next);
-      else forgetSaved();
+      if (next) {
+        if (me === next) me = undefined;
+        setLast(next);
+        setSaved(next);
+      } else forgetSaved();
     } catch {
       setStorageIssue(next ? "I couldn't save this photo. Try again." :
         "I couldn't remove your photo. It's still saved on this device. Try removing it again.");
@@ -165,7 +170,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
   }, [request]);
 
   const usePhoto = (preview: string, basics = false) => {
-    rememberMe(preview);
+    if (preview !== saved) rememberMe(preview);
     setSolo(undefined);
     setRequest({ photo: preview, items: selected, rows, allowBasics: basics });
   };

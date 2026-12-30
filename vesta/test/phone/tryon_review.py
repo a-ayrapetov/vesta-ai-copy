@@ -430,6 +430,36 @@ def check(browser, case):
                     expect(last).to_have_count(0)
                 shot("blocked")
                 assert len(attempts) == 1 and saved_photo() == replacement
+        elif case in ("reopen_deleted", "reopen_session"):
+            send()
+            again.wait_for()
+            if case == "reopen_deleted":
+                keep.tap()
+                expect(keep).to_be_checked()
+            page.keyboard.press("Escape")
+            expect(page.locator(".tryon")).to_have_count(0)
+            other = ctx.new_page()
+            other.goto(ORIGIN)
+            other.evaluate("""async () => {
+              const db=await new Promise(ok=>{const r=indexedDB.open("vesta");r.onsuccess=()=>ok(r.result)});
+              const tx=db.transaction("notes","readwrite");
+              tx.objectStore("notes").delete("me");
+              await new Promise(ok=>tx.oncomplete=ok);db.close();
+            }""")
+            button("See this look on me").tap()
+            page.locator(".tryon").wait_for()
+            # Wait for initial device reads, even when the expected control is absent.
+            page.evaluate("""async () => {
+              const db=await new Promise(ok=>{const r=indexedDB.open("vesta");r.onsuccess=()=>ok(r.result)});
+              const tx=db.transaction("notes","readwrite");
+              await new Promise(ok=>tx.oncomplete=ok);db.close();
+            }""")
+            last = page.locator(".tryon .last-photo")
+            if case == "reopen_deleted":
+                expect(last).to_have_count(0)
+            else:
+                expect(last).to_be_visible()
+            assert not saved_photo() and len(attempts) == 1
         elif case == "deleted":
             send()
             again.wait_for()
@@ -480,7 +510,7 @@ if __name__ == "__main__":
         for engine in (pw.chromium, pw.webkit):
             browser = engine.launch(headless=True)
             try:
-                for case in ("third", "none", "last", "mixed", "variants", "all", "permission", "solo_switch", "subset", "partial", "solo", "isolated", "different", "gates", "replacement", "deleted", "forgotten",
+                for case in ("reopen_deleted", "reopen_session", "third", "none", "last", "mixed", "variants", "all", "permission", "solo_switch", "subset", "partial", "solo", "isolated", "different", "gates", "replacement", "deleted", "forgotten",
                              "offline_deleted", "offline_switch", "offline_race", "offline_current"):
                     check(browser, case)
             finally:

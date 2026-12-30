@@ -234,12 +234,17 @@ async function loadItems(q: ShopQuery, direct?: DirectCatalog): Promise<CatalogB
   const seen = new Set<string>();
   const items: CatalogItem[] = [];
   const pieces = direct?.pieces.length ? direct.pieces : [undefined];
+  // Size-only offers can lack a descriptive title. Reject contradictory product
+  // names without discarding an otherwise valid seller option with a model name.
+  const sizedBoots = direct && !direct.pieces.length && /\bboots?\s+size\b/i.test(q.query ?? "");
   const firstMatch = new Map<number, CatalogItem>();
   function collect(products: { title?: unknown }[]) {
     for (const product of products) {
       // Check the complete title before clipping or deduplicating the display name.
       const title = direct ? plain(product?.title) : "";
       if (direct && !direct.forKids && KIDS.test(title)) continue;
+      if (sizedBoots && !/\bboots?\b/i.test(title) &&
+          /\b(?:sandals?|sneakers?|loafers?|slippers?|flats?|pumps?|socks?|clogs?|flip[ -]?flops?)\b/i.test(title)) continue;
       for (const [index, piece] of pieces.entries()) {
         const item = toItem(product, "USD", piece ? { ...q, offerColors: piece.offerColors } : q);
         if (!item || (piece && !piece.accepts(title, item.listedColor))) continue;

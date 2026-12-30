@@ -1104,6 +1104,19 @@ test("storefront: a missing app icon or phone manifest cannot leak the private p
   }
 });
 
+test.each(["boots size 9", "black boots size 9 under $100"])("sized footwear rejects unrelated listings for %s", async message => {
+  const variant = { url: "https://shop.example/size9", options: [{ name: "Size", label: "9" }],
+    price: { amount: 7900, currency: "USD" }, seller: { name: "Footwear" },
+    media: [{ url: "https://cdn.shopify.com/size9.jpg" }] };
+  const products = ["Black sandals", "Black ankle boots"].map((title, i) => ({
+    id: "gid://shopify/Product/" + (90 + i), title, variants: [variant],
+  }));
+  const { browser } = await server({ env: { LIMITER: allowSearch },
+    store: () => ({ result: { structuredContent: { products } } }) });
+  const response = await (await browser(false)).send("POST", publicSearch, { message });
+  expect(response.data.items.map((item: { name: string }) => item.name)).toEqual(["Black ankle boots"]);
+});
+
 test("storefront: search is text only with no identity, storage or AI, even with signed-in cookies", async () => {
   const { browser, env, storeCalls, aiCalls } = await server({ ai: good(), env: { LIMITER: allowSearch } });
   const guest = await browser(false), member = await browser();

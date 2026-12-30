@@ -1,6 +1,7 @@
 """Back, Forward and slow sign-in checks on the public shop. All traffic is intercepted."""
 import asyncio
 import json
+import os
 from pathlib import Path
 from urllib.parse import urlsplit
 from playwright.async_api import async_playwright, expect
@@ -46,6 +47,8 @@ async def exercise(browser, width, scenario):
         if path == "/api/store-search":
             words = req.post_data_json["message"]
             requests.append(words)
+            if words in ("black leather boots", "black leather boots size 9"):
+                return await route.fulfill(json={"items": []})
             if words == "slow":
                 return await waiting.put(route)
             if words == "boots size 12":
@@ -91,6 +94,23 @@ async def exercise(browser, width, scenario):
             return
         await page.locator('[data-query^="Black boots"]').tap()
         await expect(page.locator("article")).to_have_count(2)
+        if scenario == "empty catalog":
+            await search("black leather boots size 9")
+            await expect(page.locator("#status")).to_have_text("No matches")
+            await expect(page.locator("#hint button")).to_have_count(0)
+            await search("black leather boots")
+            expand = page.get_by_role("button", name="Search boots", exact=True)
+            await expect(expand).to_be_visible(timeout=1800)
+            assert requests[-1] == "black leather boots" and len(requests) == 3
+            if width == 384 and browser.browser_type.name == "chromium" and os.getenv("VESTA_PROOF"):
+                await page.screenshot(path=str(Path(os.environ["VESTA_PROOF"]) / "shop-empty.png"))
+            await expand.tap()
+            await expect(page.locator("article")).to_have_count(2)
+            await page.go_back(wait_until="commit")
+            await expect(page.locator("#query")).to_have_value("black leather boots")
+            await expect(expand).to_be_visible()
+            assert len(requests) == 4 and requests[-1] == "boots" and not errors
+            return
         if scenario == "size recovery":
             await search("boots size 12")
             await expect(page.locator("#status")).to_have_text("No matches")
@@ -204,7 +224,7 @@ async def main():
         for engine, width in [(p.chromium, 320), (p.webkit, 320), (p.chromium, 384), (p.webkit, 384), (p.chromium, 1280)]:
             browser = await engine.launch()
             try:
-                for scenario in ("size recovery", "history", "recreated page", "restore valid query", "pending search", "switch choice", "leave choice", "skip to search"):
+                for scenario in ("empty catalog", "size recovery", "history", "recreated page", "restore valid query", "pending search", "switch choice", "leave choice", "skip to search"):
                     try:
                         await exercise(browser, width, scenario)
                         print("PASS", engine.name, width, scenario)

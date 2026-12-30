@@ -1,5 +1,11 @@
 # What changed in Vesta, and why
 
+## 2026-12-30 | Respect deleted photos and keep shopping after an empty search
+
+A saved fitting photo survived in tab memory after another tab deleted it. On reopen read the device copy before offering another review. Preserve photos deliberately kept only for this session. Check removal on reopen, offline retry, cancellation and replacement with synthetic data.
+
+A size 9 boot request admitted sandals. Reject conflicting footwear names on sized boot requests while keeping model-only listings and the existing seller, stock and price checks. When a plain description such as black leather boots returns nothing, offer Search boots. Only the shopper can start that wider search. Keep the original request in Back and never suggest dropping an explicit size, budget or exclusion.
+
 ## 2026-12-30 | Preserve the outfit and let the shopper compare original photos
 
 Two published shirt requests failed. One changed other clothing. A single covered top now directs the editor to the upper garment only. The existing second attempt specifies which lower details must stay fixed. Both attempts use the original person and product for judgment. The coverage, identity, eligibility and detail thresholds, two-drawing ceiling and allowance are unchanged. Model effectiveness needs a fresh controlled photo trial.
