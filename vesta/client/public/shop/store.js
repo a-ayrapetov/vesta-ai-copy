@@ -181,20 +181,21 @@ function sameOffer(item, offer) {
     item.variantId === offer.variantId && item.sellerId === offer.sellerId;
 }
 
-function render() {
+// Count a recovery only if that exact filter change can display a valid
+// seller offer. The query, result order and other filter stay intact.
+function offersFor(chosenSize, ceiling) {
   const visible = [];
-  const ceiling = price.value ? Number(price.value) * 100 : Infinity;
-  const matchesSize = label => !size.value || label.toLowerCase() === size.value.toLowerCase();
+  const matchesSize = label => !chosenSize || label.toLowerCase() === chosenSize.toLowerCase();
   for (const { sizeOffers, featuredSize, ...item } of items) {
-    if (size.value && !item.sizes.some(matchesSize)) continue;
+    if (chosenSize && !item.sizes.some(matchesSize)) continue;
     let sizeLabel = "";
     let knownSize = featuredSize;
-    if (sizeOffers && (size.value || item.priceCents > ceiling)) {
+    if (sizeOffers && (chosenSize || item.priceCents > ceiling)) {
       const offer = sizeOffers.find(o => matchesSize(o.size) && o.priceCents <= ceiling);
       if (!offer || !secure(offer.url) || !secure(offer.image) || !(offer.priceCents > 0)) continue;
       // The card, seller link and private save all use this same offer.
       const featured = sameOffer(item, offer) && (featuredSize === undefined || featuredSize === offer.size);
-      if (size.value) sizeLabel = offer.size;
+      if (chosenSize) sizeLabel = offer.size;
       else knownSize = undefined; // A price filter did not choose a size.
       Object.assign(item, { priceCents: offer.priceCents, url: offer.url, store: offer.store,
         listedColor: offer.listedColor,
@@ -217,10 +218,34 @@ function render() {
       visible.push({ item, sizeLabel });
     }
   }
+  return visible;
+}
+
+function render() {
+  const ceiling = price.value ? Number(price.value) * 100 : Infinity;
+  const visible = offersFor(size.value, ceiling);
   if (sort.value) visible.sort((a, b) => (sort.value === "low" ? 1 : -1) * (a.item.priceCents - b.item.priceCents));
   statusLine.textContent = visible.length ? visible.length + (visible.length === 1 ? " result" : " results") : "No matches";
   hint.textContent = visible.length ? "Prices per item. Check stock in store." :
     items.length ? "Try another size or reset the filters." : "Try a broader search, like “boots” or “linen shirt”.";
+  if (!visible.length && items.length) {
+    const relax = (field, label, count) => {
+      if (!count) return;
+      const button = document.createElement("button");
+      button.type = "button";
+      button.textContent = label;
+      button.onclick = () => {
+        stopEntry();
+        field.value = "";
+        render();
+        field.focus();
+      };
+      hint.append(button);
+    };
+    hint.textContent = "Try another size or price.";
+    if (size.value) relax(size, "Show all sizes", offersFor("", ceiling).length);
+    if (price.value) relax(price, "Remove price limit", offersFor(size.value, Infinity).length);
+  }
   byId("reset").hidden = !(price.value || size.value !== defaultSize || sort.value);
   products.replaceChildren(...visible.map(({ item, sizeLabel }) => card(item, sizeLabel)));
 }

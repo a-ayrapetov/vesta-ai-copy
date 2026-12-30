@@ -39,8 +39,12 @@ def check(browser, case):
                 extra = dict(RAILS[0]["items"][0], name="Midnight hosiery", id="shop-77", sizes=["One size"])
                 rails = RAILS + [dict(label="Hosiery", items=[extra])]
                 if case == "variants":
-                    rails[1] = dict(rails[1], items=[dict(RAILS[1]["items"][0], name="Midnight", sizes=["M"])])
+                    rails[1] = dict(rails[1], items=[dict(RAILS[1]["items"][0], name="Midnight", sizes=["M"], listedSize="M")])
+                    # An unlabeled hosiery listing is intentionally blocked before
+                    # fitting. Use an accessory rail to reach the same-title error.
+                    rails[2]["label"] = "Bags"
                     rails[2]["items"][0]["name"] = "Midnight"
+                    rails[2]["items"][0]["listedSize"] = "One size"
             answer = dict(step="done", ask="boots", reply="Sample outfit", rails=rails)
             return route.fulfill(content_type="application/x-ndjson", body=json.dumps(answer) + "\n")
         if path == "/api/tryon":
@@ -208,6 +212,7 @@ def check(browser, case):
             reply = "subset"
             send()
             expect(alert).to_contain_text(RAILS[1]["items"][0]["name"])
+            assert not button("Compare with my photo").count()
             choices = page.locator(".tryon .fitting-items input")
             expect(choices).to_have_count(2)
             choices.nth(1).uncheck()
@@ -238,9 +243,30 @@ def check(browser, case):
             shot("failed")
             expect(again).to_be_visible()
             assert not offline.count() and len(attempts) == 1
+            compare = button("Compare with my photo")
+            expect(compare).to_be_visible(timeout=2500)
+            compare.tap()
+            panel = page.get_by_role("region", name="Photo comparison")
+            expect(panel).to_be_visible()
+            assert panel.locator("img").first.get_attribute("src") == attempts[0]["photo"]
+            assert panel.locator("img").nth(1).get_attribute("src") == page.locator(".tryon .fitting-items img").first.get_attribute("src")
+            assert not page.locator(".tryon .worn").count() and not saved_photo()
+            assert len(attempts) == 1
+            assert page.evaluate("document.documentElement.scrollWidth <= innerWidth")
+            button("Next piece").tap()
+            expect(panel).to_contain_text("Piece 2 of 2")
+            assert panel.locator("img").nth(1).get_attribute("src") == page.locator(".tryon .fitting-items img").nth(1).get_attribute("src")
+            assert len(attempts) == 1
+            button("Next piece").tap()
+            expect(panel).to_contain_text("Piece 1 of 2")
+            shot("compare")
+            button("Hide comparison").tap()
+            expect(panel).to_have_count(0)
+            assert len(attempts) == 1
             if case == "isolated":
                 check_pixels(attempts[0]["photo"], "red")
             again.tap()
+            expect(panel).to_have_count(0)
             confirm.wait_for()
             expect(cancel).to_be_visible()
             cancel.scroll_into_view_if_needed()
@@ -292,6 +318,7 @@ def check(browser, case):
                         expect(alert).to_have_text("Preview unavailable")
                     assert not offline.count()
                 assert not again.count()
+                assert not button("Compare with my photo").count()
             assert len(attempts) == 5
         elif case == "replacement":
             send()

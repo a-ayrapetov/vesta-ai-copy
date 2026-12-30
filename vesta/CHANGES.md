@@ -1,5 +1,15 @@
 # What changed in Vesta, and why
 
+## 2026-12-30 | Preserve the outfit and let the shopper compare original photos
+
+Two published shirt requests failed. One changed other clothing. A single covered top now directs the editor to the upper garment only. The existing second attempt specifies which lower details must stay fixed. Both attempts use the original person and product for judgment. The coverage, identity, eligibility and detail thresholds, two-drawing ceiling and allowance are unchanged. Model effectiveness needs a fresh controlled photo trial.
+
+After a reviewable quality error, the shopper can compare the submitted photo beside one original product at a time, switch products, then dismiss the comparison or review before another request. No rejected image is displayed. No upload or second generation is triggered by comparing. Selection errors, unavailable services, access denials and offline recovery keep their own controls.
+
+## 2026-12-30 | Recover a size or price search in one tap
+
+A requested size missing from every offer could leave a shopper with zero results and a hidden reset. The shop now checks which filter change actually returns an offer. You can expand sizes or lift the price cap while keeping the other filter, the ordering and the query. Results use the same listing and variant rules as the cards, without another store request. Reset restores the requested size.
+
 ## 2026-12-28 | Distinguish replacement parts from garment details
 
 Check repair and replacement wording on both sides of a button or zipper. A jacket with embroidered patches remains eligible. A patch sold for a jacket or a repair kit stays out. Direct catalog tests exercise both size phrasings, seller order and missing inventory.

@@ -48,6 +48,8 @@ async def exercise(browser, width, scenario):
             requests.append(words)
             if words == "slow":
                 return await waiting.put(route)
+            if words == "boots size 12":
+                return await route.fulfill(json={"items": boots, "requestedSize": "12"})
             return await route.fulfill(json={"items": [shirt] if words == "linen" else boots})
         if path == "/saved" and req.method == "GET":
             return await route.fulfill(body="<h1>Saved</h1>", content_type="text/html")
@@ -89,7 +91,37 @@ async def exercise(browser, width, scenario):
             return
         await page.locator('[data-query^="Black boots"]').tap()
         await expect(page.locator("article")).to_have_count(2)
-        if scenario == "history":
+        if scenario == "size recovery":
+            await search("boots size 12")
+            await expect(page.locator("#status")).to_have_text("No matches")
+            size = page.locator("#size")
+            price = page.locator("#price")
+            await expect(size).to_have_value("12")
+            await page.locator("#sort").select_option("low")
+            await price.select_option("50")
+            other = page.get_by_role("button", name="Show all sizes", exact=True)
+            await expect(other).to_be_visible(timeout=3000)
+            await other.tap()
+            await expect(page.locator("article h3")).to_have_text("Blue cap")
+            await expect(price).to_have_value("50")
+            await expect(size).to_have_value("")
+            await expect(size).to_be_focused()
+            await expect(page.locator("#sort")).to_have_value("low")
+            await expect(other).to_have_count(0)
+            await page.locator("#reset").tap()
+            await expect(size).to_have_value("12")
+            await expect(page.locator("#status")).to_have_text("No matches")
+            await other.tap()
+            await expect(page.locator("article")).to_have_count(2)
+            await size.select_option("8")
+            await price.select_option("50")
+            await page.get_by_role("button", name="Remove price limit", exact=True).tap()
+            await expect(price).to_have_value("")
+            await expect(size).to_have_value("8")
+            await expect(page.locator("article h3")).to_have_text("Black boots")
+            assert requests == ["Black boots under $200", "boots size 12"]
+            assert not errors, errors
+        elif scenario == "history":
             await page.locator("#size").select_option("8")
             await page.locator("#price").select_option("100")
             await page.locator("#sort").select_option("low")
@@ -172,7 +204,7 @@ async def main():
         for engine, width in [(p.chromium, 320), (p.webkit, 320), (p.chromium, 384), (p.webkit, 384), (p.chromium, 1280)]:
             browser = await engine.launch()
             try:
-                for scenario in ("history", "recreated page", "restore valid query", "pending search", "switch choice", "leave choice", "skip to search"):
+                for scenario in ("size recovery", "history", "recreated page", "restore valid query", "pending search", "switch choice", "leave choice", "skip to search"):
                     try:
                         await exercise(browser, width, scenario)
                         print("PASS", engine.name, width, scenario)

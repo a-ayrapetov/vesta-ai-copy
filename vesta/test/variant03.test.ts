@@ -14,7 +14,7 @@ const medium = { ...base, size: "M", image: blue };
 const listing = { ...base, sizes: ["M"], images: [red, blue], sizeOffers: [medium] };
 
 // Run the shipped script up to the card boundary. No browser or remote requests.
-const stub = () => ({ childNodes: [], querySelector: stub, addEventListener() {}, setAttribute() {}, hasAttribute() { return false; } });
+const stub = () => ({ childNodes: [], append(node: unknown) { (this.childNodes as unknown[]).push(node); }, querySelector: stub, addEventListener() {}, setAttribute() {}, hasAttribute() { return false; } });
 const cardFor = runInNewContext(source + `
   card = (item, sizeLabel) => ({ item, sizeLabel });
   products.replaceChildren = first => products.first = first;

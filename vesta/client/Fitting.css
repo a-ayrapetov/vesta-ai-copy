@@ -9,3 +9,25 @@
 .fitting-items .piece-choice label { display: grid; place-items: center; min-height: 44px; cursor: pointer; }
 .fitting-items .piece-choice input { width: min(1.4rem, 32px); height: min(1.4rem, 32px); margin: 0; accent-color: var(--wine); cursor: inherit; }
 .fitting-items .piece-choice input:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.tryon .compare-fitting { width: 100%; }
+.compare-fitting button { width: 100%; }
+.compare-fitting section {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: .65rem;
+  margin-top: .85rem;
+}
+.compare-fitting figure { margin: 0; text-align: center; }
+.compare-fitting img {
+  display: block;
+  width: 100%;
+  height: clamp(9rem, 28dvh, 18rem);
+  object-fit: contain;
+  background: white;
+  border: 1px solid var(--line);
+  border-radius: var(--product-radius);
+}
+.compare-fitting figcaption { margin-top: .35rem; font-weight: 600; }
+.compare-fitting section > :not(figure) { grid-column: 1 / -1; }
+.compare-fitting .compare-caption { overflow-wrap: anywhere; }
+.compare-fitting section p { margin: 0; font-size: .95rem; }

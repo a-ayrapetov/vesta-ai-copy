@@ -349,6 +349,14 @@ export function arrange(person: Picture, head: Box, garments: ({ name: string; p
         " Preserve identity, hair, body shape and width, pose, hands, camera crop and background exactly. Do not invent limbs or reveal hidden areas.",
     };
   }
+  // A catalog model in a shirt photo often wears jeans. Define the edit
+  // boundary before naming the reference so those jeans are never requested.
+  if (change === "top" && !cropped && !parts[0]) {
+    return {
+      pictures, basics: [], change,
+      prompt: `Replace only the garment above the waist in image 0. Use only the top from image 2: ${words[0]}. Image 1 is the shopper's face. Use image 2 only for the top, matching its color, print, lettering and cut. Ignore the model, trousers, background and accessories in image 2. Keep the original bottoms exactly as in image 0, including the waistband. Let the new hem meet the existing bottoms without changing them. Preserve the shopper's coat or jacket if present, its fastening, jewelry, shoes, hands, identity, hair, body shape, pose, crop and background. Keep opaque coverage. No extra layers or invented limbs.`,
+    };
+  }
   return {
     pictures, basics: undressed ? missing : [], change: cropped ? undefined : change,
     prompt: `Edit image 0, a photo of a person. Image 1 is a close-up of the same person's head. Change only the clothes: dress the person in ${words.join("; ")}. Take only the named piece from each of those pictures, never the people in them: they are only mannequins. Pieces that replace something the person wears take its place; open jackets, cardigans and overshirts go over the top.${undressed ? ` In image 0 the person is not dressed; in the result they are fully dressed, with no underwear and no bare chest showing.${missing.length ? ` They also wear ${missing.join(" and ")}.` : ""}` : ` ${scope}`} The face must be exactly the face in image 1: same eyes, nose, mouth, skin and age, no makeup added, no beautifying; anything in front of it, like a phone, stays. The body stays exactly as wide and as tall as in image 0, never slimmer. Keep the hair, pose, arms, hands, camera angle and background of image 0, and end the picture where image 0 ends: nothing below its lower edge is added.${cropped ? " Image 0 is a close photo that ends above the waist, and so does the result: the head stays exactly as large and in the same place, the camera does not move back, and no waist, legs or feet come into view." : ""} Realistic photo.`,
@@ -611,7 +619,12 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         why = "The preview changed clothing you didn’t select. " + (garments.length > 1
           ? "Try one piece at a time or choose a photo where each piece will be visible."
           : "Try a photo where the rest of your outfit is clearly visible.");
-        prompt += " Start again from image 0. Keep every unselected item exactly as it was. Add only the selected pieces, no unrelated layers.";
+        // Reuse only the original inputs on the already budgeted retry.
+        if (change === "top" && !visible[0].part && !needsCover) {
+          prompt += " Locked region: copy image 0 from the waistband down to the shoes unchanged, including every belt, pocket, seam, fold and foot in view. If the shirt overlaps the waist, its hem may cover the waistband. Leave all visible lower clothing intact. Keep the original camera crop.";
+        } else {
+          prompt += " Start again from image 0. Keep every unselected item exactly as it was. Add only the selected pieces, no unrelated layers.";
+        }
         continue;
       }
       if (hands > 2) {

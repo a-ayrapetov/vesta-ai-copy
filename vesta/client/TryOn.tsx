@@ -36,6 +36,32 @@ function selectionProblem(message: string, slots: number[], chosen: Item[], rows
   return "Unavailable: " + labels.join("; ") + ". " + next;
 }
 
+/** Local comparison uses the two originals. A rejected render is never shown. */
+function PhotoComparison({ photo, items }: { photo: string; items: Item[] }) {
+  const [index, setIndex] = useState<number>();
+  const open = index !== undefined;
+  const item = items[index ?? 0];
+  return (
+    <div className="compare-fitting">
+      <button type="button" className="button" aria-expanded={open} onClick={() => setIndex(open ? undefined : 0)}>
+        {open ? "Hide comparison" : "Compare with my photo"}
+      </button>
+      {open && <section aria-label="Photo comparison">
+        <figure><img src={photo} alt="Your original photo" /><figcaption>You</figcaption></figure>
+        <figure><img src={photoAt(item.image, 180)} alt={offerName(item)} /><figcaption>Store photo</figcaption></figure>
+        <div className="compare-caption" aria-live="polite" aria-atomic="true">
+          {items.length > 1 && <span>Piece {(index ?? 0) + 1} of {items.length} · </span>}
+          <strong>{offerName(item)}</strong>
+          <OfferColor item={item} />
+        </div>
+        {items.length > 1 && <button type="button" className="button"
+          onClick={() => setIndex(current => ((current ?? 0) + 1) % items.length)}>Next piece</button>}
+        <p>Original photos. Comparing them here doesn’t send your photo again.</p>
+      </section>}
+    </div>
+  );
+}
+
 export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void }) {
   // Previously saved photos may predate the person picker. Review again before sending.
   const [last, setLast] = useState(me);
@@ -55,7 +81,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
   useEffect(() => {
     if (problem) refusal.current?.focus();
   }, [problem]);
-  const [retry, setRetry] = useState<"offline" | "review">();
+  const [retry, setRetry] = useState<"offline" | "review" | "selection">();
   const [solo, setSolo] = useState<{ original: File; preview: string }>();
   const [reading, setReading] = useState(false);
   const version = useRef(0);
@@ -128,7 +154,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
         if (e instanceof Offline) setRetry("offline");
         if (e instanceof PhotoReviewRequired && e.unavailable) {
           setProblem(selectionProblem(e.message, e.unavailable, request.items, request.rows));
-          if (e.unavailable.length < request.items.length) setRetry("review");
+          if (e.unavailable.length < request.items.length) setRetry("selection");
           return;
         }
         if (e instanceof PhotoReviewRequired) setRetry("review");
@@ -257,7 +283,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
       </button>}
       {retry === "offline" && photo && <button type="button" className="button" disabled={reading || writing}
         onClick={() => void retryOffline()}>Try again</button>}
-      {retry === "review" && photo && <button type="button" className="button main" disabled={reading || writing}
+      {(retry === "review" || retry === "selection") && photo && <button type="button" className="button main" disabled={reading || writing}
         onClick={() => void reviewPhoto(photo)}>Review this photo again</button>}
     </>
   );
@@ -265,6 +291,9 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     <div className="tryon">
       <h2 id="sheet-name">{multiple ? "This look on you" : "Try it on"}</h2>
       {problem && <p ref={refusal} tabIndex={-1} role="alert">{problem}</p>}
+      {problem && retry === "review" && request && !solo && !reading && (
+        <PhotoComparison photo={request.photo} items={request.items} />
+      )}
       {photo && !problem && (picture
         ? <img className="worn" src={picture} alt={`You wearing ${pieces.map(offerName).join(", ")}`} />
         : <div className="dressing">

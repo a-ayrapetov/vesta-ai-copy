@@ -367,3 +367,14 @@ footer a:hover { text-decoration: underline; }
   #photo-start { margin-block: 10px 14px; }
   .search-label { margin-block: 14px 8px; }
 }
+
+#hint button {
+  display: flex;
+  margin-top: 8px;
+  padding: 0 18px;
+  border: 1px solid currentColor;
+  border-radius: 99px;
+  color: var(--wine);
+  font-weight: 600;
+}
+#hint button:hover { background: var(--wine); color: white; }

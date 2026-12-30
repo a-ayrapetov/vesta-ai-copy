@@ -2251,6 +2251,26 @@ test("try it on: other shoppers cannot take a drawing's verification allowance b
   expect(balances[0] - await balance(env.DB)).toBe(315_000 + 15_729 - 240 - 2 * 420);
 });
 
+test.each(["preserved", "rest"])("one top: isolate the shirt on a %s failure and reject both faulty drafts", async field => {
+  const { browser, aiCalls } = await server({ ai: dresser({ [field]: 0.2 }) });
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment("Red cotton T-shirt")] }));
+  expect(res.status).toBe(503);
+  expect(res.headers.get("x-vesta-review")).toBe("photo");
+  const edits = await Promise.all(aiCalls.filter(isTryOn).map(sentForm));
+  expect(edits).toHaveLength(2);
+  const [first, retry] = edits.map(form => String(form.get("prompt")));
+  expect(first).toMatch(/only the (?:shirt|top).*image 2/i);
+  expect(first).toContain("Red cotton T-shirt");
+  expect(first).toMatch(/waistband.*hem/i);
+  expect(retry).toContain("Locked region:");
+  expect(retry).toMatch(/waistband.*shoes/i);
+  for (let i = 0; i < 3; i++) {
+    const originals = await Promise.all(edits.map(f => (f.get("input_image_" + i) as Blob).arrayBuffer()));
+    expect(new Uint8Array(originals[1])).toEqual(new Uint8Array(originals[0]));
+  }
+  expect(aiCalls.filter(c => isEyes(c) && c.input.questions.same)).toHaveLength(2);
+});
+
 test.each([undefined, 65_000])("try it on: cover only the shortfall after a large or missing review receipt (%s)", async tokens => {
   const { browser, env, aiCalls } = await server({ ai: call => {
     const response = dresser()(call);
