@@ -6,7 +6,7 @@ A correction to traditional Russian clothing produced a Ukrainian listing. The c
 
 A disputed count used to strand the shopper. Offer local person selection and require another explicit review. Distinguish a blocked front from multiple people. For verified chest designs, check the neckline and full motif independently. Start detailed fabrics on FLUX.2 Klein 9B. For a clearly separable solid shirt inside a jacket, edit only its visible fabric. Compare the shopper and the garment separately, including waist-up shots. Check skin and foreground objects alongside identity, coverage, age and proportions. Preserve the existing limits and stop after two drawings.
 
-Synthetic trials caught a shadow missed beneath a foreground object and a waist-up shot being compared with the store model. Rendering remains approximate, including trim, seams and occluded edges. Model review can refuse a usable photo. No personal photo or listing is included in the test suite.
+Synthetic trials caught a shadow missed beneath a foreground object and a waist-up shot being compared with the store model. Use local fabric coverage to soften the inside edge without spreading an isolated dark pixel in a cross. Rendering remains approximate, including trim, seams and occluded edges. Model review can refuse a usable photo. No personal photo or listing is included in the test suite.
 
 ## 2026-12-30 | Conversational follow-ups and clarification
 

@@ -56,15 +56,28 @@ export function shirtLayer(original: Picture, generated: Picture, head: Box, chi
     box.right-box.left,box.bottom-box.top);
   const out = data.slice();
   const feather = Math.min(7, Math.max(2, Math.round(span*.04)));
+  // Sum local coverage over a square rather than sampling just four
+  // directions. Limit the extra buffer to the torso.
+  const stride=right-left+2;
+  const sum=new Int32Array(stride*(bottom-top+2));
+  for(let y=top;y<=bottom;y++){
+    let row=0;
+    for(let x=left;x<=right;x++){
+      if(mask[w*y+x]===2) row++;
+      const pos=stride*(y-top+1)+x-left+1;
+      sum[pos]=sum[pos-stride]+row;
+    }
+  }
   for(let i=0;i<end;i++) {
     const k=queue[i], at=4*k;
     const src = 4 * ((Math.floor(k/w)-box.top)*edited.width + k%w-box.left);
     // Taper inside the fabric. A soft border preserves shadows against
     // folds and zippers without ever blending into a protected pixel.
-    let distance=1;
-    while (distance<=feather && mask[k-distance]===2 && mask[k+distance]===2 &&
-        mask[k-distance*w]===2 && mask[k+distance*w]===2) distance++;
-    const alpha=distance/(feather+1);
+    const x=k%w, y=Math.floor(k/w);
+    const l=Math.max(0,x-left-feather), r=Math.min(stride-1,x-left+feather+1);
+    const t=stride*Math.max(0,y-top-feather), b=stride*Math.min(bottom-top+1,y-top+feather+1);
+    const fraction=(sum[b+r]-sum[b+l]-sum[t+r]+sum[t+l])/((2*feather+1)**2);
+    const alpha=fraction*fraction;
     for(let c=0;c<3;c++) out[at+c]=Math.round(data[at+c]*(1-alpha)+edited.data[src+c]*alpha);
   }
   return {width:w,height:h,data:out};

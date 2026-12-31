@@ -5023,6 +5023,11 @@ test("a localized shirt edit cannot repaint a foreground object, face or outer l
   expect(sample(120,50)).toBe(34);
   expect(sample(78,135)).toBe(34);
   expect(sample(120,240)).toBe(34);
+  // A single protected pixel must not cast a cross on nearby fabric.
+  scene.data.set([34,30,28,255],4*(135*240+120));
+  const dot=shirtLayer(scene,draft,{left:72,top:10,right:168,bottom:106},76)!;
+  expect(dot.data[4*(135*240+120)]).toBe(34);
+  expect(dot.data[4*(135*240+121)]).toBeGreaterThan(215);
   expect(shirtLayer(draft,draft,{left:72,top:10,right:168,bottom:106},76)).toBeUndefined();
 });
 
