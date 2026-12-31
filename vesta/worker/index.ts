@@ -375,7 +375,9 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, 
       const input = await body(request, z.object({
         allowBasics: z.boolean().optional(),
         photo: z.string().max(MAX_BODY),
-        garments: z.array(z.object({ name: z.string().min(1).max(200), listedColor: listedColor.optional(), image: https.refine(fromStore, "must be a store photo") })).min(1).max(4),
+        garments: z.array(z.object({ name: z.string().min(1).max(200), listedColor: listedColor.optional(),
+          selection: z.object({id:z.string().max(90), url:https, priceCents:z.number().int().positive(), listedSize:z.string().max(20).optional(), variantId:z.string().max(80).optional()}).optional(),
+          image: https.refine(fromStore, "must be a store photo") })).min(1).max(4),
       }));
       await throttle(request, env, "tryon", owner, "That's a lot at once. Give me a minute.");
       const photo = readPhoto(input.photo);
@@ -547,6 +549,7 @@ export default {
     } catch (error) {
       if (error instanceof HttpError) return finish(Response.json({
         message: error.message,
+        ...(error instanceof PreviewMismatch && error.recovery ? { recovery: error.recovery } : {}),
         ...(error instanceof PreviewMismatch && error.unavailable ? { unavailable: error.unavailable } : {}),
       }, {
         status: error.status,

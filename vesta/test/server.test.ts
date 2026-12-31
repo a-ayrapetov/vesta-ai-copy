@@ -4894,3 +4894,151 @@ test("photo review recovery requires a marked quality rejection from the try-on 
   await expect(api("POST", "tryon")).rejects.toBeInstanceOf(store.StorageError);
   expect(afterDeletion).not.toHaveBeenCalled();
 });
+
+// Product evidence and subject selection are independent decisions.
+const folkCatalog = (available = true) => ({result:{structuredContent:{products:[
+  ["Embroidered linen shirt","Traditional Ukrainian vyshyvanka"],
+  ["Russian folk shirt","Ukrainian vyshyvanka with red embroidery"],
+  ["Logo T-shirt","Made in Russia"],
+  ...(available ? [["Kosovorotka shirt","Traditional Russian side collar shirt in cotton."]] : []),
+].map(([title,plain], i) => ({
+  id: "folk" + i, title, description:{plain}, options:[{name:"Size",values:[{label:"S"}]}],
+  variants:[{options:[{name:"Size",label:"S"}], price:{amount:5000,currency:"USD"},
+    url:"https://fixture.invalid/folk-" + i, media:[{url:"https://cdn.shopify.com/folk-" + i + ".jpg"}]}],
+}))}}});
+test.each([true,false])("traditional dress uses seller evidence across a spelling correction, planner %s", async ai => {
+  const { browser, storeCalls } = await server({ ai:ai ? good() : undefined, store:() => folkCatalog() });
+  const { data } = await (await browser()).say("no i mean traditional russina clothes");
+  expect(storeCalls.some(c => /kosovorotka/i.test(c.query))).toBe(true);
+  expect(allItems(data).map((i: any) => i.name)).toEqual(["Kosovorotka shirt"]);
+  expect(data.reply).toMatch(/incomplete|only the shirt|just the shirt/i);
+  expect(data.reply).not.toMatch(/black leather|will fit/i);
+});
+test.each(["traditional Russian shirt","косоворотка","Russian folk shirt size XL","kosovorotka under $35"])("no cross-tradition fallback or widening for %s",async message => {
+  const { browser } = await server({ ai:good(), store:() => folkCatalog(/XL|35/.test(message)) });
+  const { data } = await (await browser()).say(message);
+  expect(allItems(data)).toEqual([]);
+  expect(data.reply).toMatch(/verify|confirm|couldn.t find|не удалось подтвердить/i);
+});
+test("Ukrainian request verifies the actual tradition even with a conflicting planner", async () => {
+  const { browser } = await server({ai:good(),store:() => folkCatalog()});
+  const {data} = await (await browser()).say("a traditional Ukrainian shirt");
+  expect(allItems(data).map((i:any) => i.name)).toEqual(["Embroidered linen shirt"]);
+});
+test.each([["isolate",{person:.31}],["front",{visibleFront:.1}]] as const)("contested count or blocked shirt gives distinct recovery %s",async(recovery,fault)=>{
+  const {browser,aiCalls} = await server({ai:dresser(fault)});
+  const reply = await (await browser()).send("POST","/api/tryon",wear({garments:[garment("Embroidered linen shirt")]}));
+  expect(reply.status).toBe(422);
+  expect(reply.data.recovery).toBe(recovery);
+  expect(reply.headers.get("x-vesta-review")).toBe("selection");
+  expect(aiCalls.filter(isTryOn)).toHaveLength(0);
+});
+test("independent scene reader vetoes a second person even when classifier says solo",async()=>{
+  const {browser,aiCalls} = await server({ai:c => isEyes(c) || isTryOn(c) ? dresser()(c) :
+    says({head:{left:40,top:5,right:60,bottom:25},hips:true,feet:true,subjects:"multiple"})});
+  const reply = await (await browser()).send("POST","/api/tryon",wear());
+  expect(reply.status).toBe(422);
+  expect(reply.data.recovery).toBe("isolate");
+  expect(aiCalls.filter(isTryOn)).toHaveLength(0);
+});
+test("detailed garments start on 9B with held-object protection",async()=>{
+  const {browser,aiCalls} = await server({ai:dresser()});
+  const reply = await (await browser()).send("POST","/api/tryon",wear({garments:[garment("Kosovorotka shirt")]}));
+  expect(reply.status).toBe(200);
+  const draw = aiCalls.filter(isTryOn)[0];
+  expect(draw.model).toMatch(/9b$/);
+  expect((await sentForm(draw)).get("prompt")).toMatch(/held objects/i);
+});
+test.each(["skin","foreground"])("a changed %s withholds the result on both attempts",async id=>{
+  const {browser,aiCalls} = await server({ai:dresser({[id]:.52})});
+  const reply = await (await browser()).send("POST","/api/tryon",wear({garments:[garment("Embroidered linen shirt")]}));
+  expect(reply.status).toBe(503);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(2);
+});
+
+test("specialist catalog binds the selected shirt to live price, size and exact photo", async () => {
+  const { specialistItem, shirts } = await import("../worker/specialist");
+  const source = shirts[0];
+  const markup = '<div itemscope itemtype="http://schema.org/Product"><span itemprop="name">Old Russian shirt</span>' +
+    '<img itemprop="image" src="'+source.image+'"><input name="product_data['+source.key+'][product_id]" value="'+source.key+'">' +
+    '<span itemprop="offers"><link itemprop="availability" href="http://schema.org/InStock" />' +
+    '<span itemprop="priceCurrency" content="USD">$</span><span id="sec_discounted_price_'+source.key+'" itemprop="price" content="52.40">52.40</span>' +
+    '<select name="product_data['+source.key+'][product_options][123]"><option value="">Please select</option><option value="33">S</option><option value="35">M (+<bdi>$<span>3.00</span></bdi>)</option></select></div>';
+  expect(specialistItem(source,markup,"M")).toMatchObject({priceCents:5540, listedSize:"M",image:source.image});
+  expect(specialistItem(source,markup,"XL")).toBeUndefined();
+  for (const bad of [markup.replace("InStock","OutOfStock"),markup.replace("USD","EUR"),markup.replace(source.image,source.image+"-other")])
+    expect(specialistItem(source,bad)).toBeUndefined();
+});
+test("unknown or stale specialist selection stops before reading the shopper",async()=>{
+  const { shirts } = await import("../worker/specialist");
+  const {browser,aiCalls} = await server({ai:dresser()});
+  const res = await (await browser()).send("POST","/api/tryon",wear({garments:[{name:shirts[0].name,image:shirts[0].image}]}));
+  expect(res.status).toBe(422);
+  expect(aiCalls).toHaveLength(0);
+});
+
+test("known chest motif still needs clear neckline and full design region",async()=>{
+  const { env, aiCalls } = await server({ai:dresser({visibleFront:0.89})});
+  const photo = {content_type:"image/jpeg",base64:PHOTO.split(",")[1]};
+  const answer = await inspect(env,photo,[photo],[],[{kind:"top", panel:"chest"}]);
+  expect(answer?.visibleFront).toBe(false);
+  const questions = aiCalls.find(c=>c.input.questions?.visibleFront)!.input.questions;
+  expect(questions.visibleFront.instructions).toMatch(/entire.*chest/i);
+  expect(questions.visibleFront.instructions).toMatch(/uncertain|unclear/i);
+});
+test("swapping a controlled product photo at its old address fails before use",async()=>{
+  const {approvedImage,shirts} = await import("../worker/specialist");
+  expect(await approvedImage(shirts[0].image,new Uint8Array([1,2,3]))).toBe(false);
+});
+
+test.each(["top",undefined] as const)("chest design separates catalog evidence from the wearer and keeps both vetoes, change %s", async change=>{
+  const {compare} = await import("../worker/eyes");
+  const {env,aiCalls} = await server({ai:dresser({print3:.15,skin:.1})});
+  const p = (base64:string) => ({content_type:"image/jpeg",base64});
+  const result = await compare(env,p("AQ=="),p("Ag=="),{change,keepRest:true,products:[{kind:"top",panel:"chest",photo:p("Aw==")}]});
+  expect(result).toMatchObject({print:.15,skin:.1});
+  expect(aiCalls.find(c=>c.input.questions?.face)?.input.images).toEqual([p("AQ=="),p("Ag==")]);
+  expect(aiCalls.find(c=>c.input.questions?.print3)?.input.images).toEqual([p("Ag=="),p("Aw==")]);
+});
+
+test("a localized shirt edit cannot repaint a foreground object, face or outer layer",async()=>{
+  const {shirtLayer} = await import("../worker/shirtLayer");
+  const scene = {width:240,height:400,data:new Uint8Array(240*400*4)};
+  const draft = {...scene,data:new Uint8Array(scene.data.length).fill(240)};
+  for(let y=0;y<400;y++)for(let x=0;x<240;x++){
+    const shirt = x>=85 && x<155 && y>=85 && y<220;
+    scene.data.set(y>=188 && y<197 ? [180,117,60,255] : shirt ? (y>164 ? [42,55,34,255] : [102,118,90,255]) : [34,30,28,255],4*(y*240+x));
+  }
+  const out = shirtLayer(scene,draft,{left:72,top:10,right:168,bottom:106},76);
+  expect(out).toBeDefined();
+  const sample=(x:number,y:number)=>out!.data[4*(y*240+x)];
+  expect(sample(120,135)).toBe(240);
+  expect(sample(120,191)).toBe(180);
+  // Feather the edge inside the shirt only. No spill onto the zipper.
+  expect(sample(86,135)).toBeLessThan(240);
+  expect(sample(86,135)).toBeGreaterThan(102);
+  expect(sample(84,135)).toBe(34);
+  expect(sample(120,179)).toBe(240);
+  expect(sample(120,206)).toBe(240);
+  expect(sample(120,50)).toBe(34);
+  expect(sample(78,135)).toBe(34);
+  expect(sample(120,240)).toBe(34);
+  expect(shirtLayer(draft,draft,{left:72,top:10,right:168,bottom:106},76)).toBeUndefined();
+});
+
+test("expert reviews require visible detail, reject unsupported assertions and never interpret listing instructions", async () => {
+  const {pairReview} = await import("../worker/pairReview");
+  const p = {width:8,height:16,data:new Uint8Array(8*16*4).fill(78)};
+  const {env} = await server({ai:()=>says({evidence:"the shirt is behind a zipped coat",verdict:"uncertain",a:.98,b:.99})});
+  expect(await pairReview(env,p,p,"garment")).toEqual({a:0,b:0});
+  const broken = await server({ai:()=>says({a:1,b:1})});
+  expect(await pairReview(broken.env,p,p,"garment")).toBeNull();
+});
+
+test.each([["size S",1],["XL",0],["under $35",0]] as const)("traditional shirt keeps the item through a recipient then %s",async(message,count)=>{
+  const {browser,storeCalls} = await server({ai:good(),store:()=>folkCatalog()});
+  const past=["a traditional Russian shirt under $75","for a man"].map(ask=>({ask,reply:"Which size?",shown:[]}));
+  const {data}=await (await browser()).say(message,{mine:{past,used:[],fit:null,closet:[]}});
+  expect(storeCalls.some(c=>/kosovorotka/i.test(c.query))).toBe(true);
+  expect(allItems(data)).toHaveLength(count);
+});

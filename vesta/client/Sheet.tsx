@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from "react";
 import { offerSizes } from "../shared/offerKey";
 import type { Item } from "../shared/types";
-import { fitResults, money, photoAt } from "./api";
+import { fitResults, photoAt } from "./api";
 import { Icon } from "./icons";
 import { useMine } from "./Mine";
-import { guardOfferGap, OfferColor, offerName, OfferPhoto, OfferSummary, Steps } from "./Offers";
+import { guardOfferGap, OfferColor, offerName, offerPrice, OfferPhoto, OfferSummary, Steps } from "./Offers";
 import { sellerFor, TryOn } from "./TryOn";
 
 // React also delivers close events from the Android photo chooser to the containing dialog.
@@ -100,7 +100,7 @@ export function Sheet({ item, onItem, onClose }: { item: Item; onItem: (item: It
               <h2 id="sheet-name">{item.name}</h2>
               <OfferColor item={item} />
               <p className="sheet-price">
-                <span className="price">{item.priceCents !== undefined ? money(item.priceCents) : "Check price"}</span>
+                <span className="price">{item.priceCents !== undefined ? offerPrice(item) : "Check price"}</span>
                 {item.store}
               </p>
               {item.sizes.length > 0 && <p className="sheet-sizes"><strong>{offerSizes(item, true)}</strong>{item.sizes.length !== 1 || item.listedSize === item.sizes[0] ? " · Check stock in store." : ""}</p>}

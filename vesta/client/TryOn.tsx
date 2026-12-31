@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
 import { offerSizes } from "../shared/offerKey";
 import type { Item } from "../shared/types";
-import { OfferColor, offerName } from "./Offers";
+import { OfferColor, offerName, offerPrice } from "./Offers";
 import { Icon } from "./icons";
 import { PhotoButton } from "./PhotoButton";
 import { PersonButton, PersonPicker } from "./PersonPicker";
-import { ANDROID_APP, fileFrom, IPHONE, money, Offline, photoAt, PhotoReviewRequired, shrink, wear } from "./api";
+import { ANDROID_APP, fileFrom, IPHONE, Offline, photoAt, PhotoReviewRequired, shrink, wear } from "./api";
 import * as store from "./store";
 
 /** The shopper's photo as a data URL, kept until the page closes, so nobody has to choose it twice. On the phone for longer only if they say so. */
@@ -82,7 +82,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
   useEffect(() => {
     if (problem) refusal.current?.focus();
   }, [problem]);
-  const [retry, setRetry] = useState<"offline" | "review" | "selection">();
+  const [retry, setRetry] = useState<"offline" | "review" | "selection" | "isolate" | "front">();
   const [solo, setSolo] = useState<{ original: File; preview: string }>();
   const [reading, setReading] = useState(false);
   const version = useRef(0);
@@ -162,7 +162,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
           if (e.unavailable.length < request.items.length) setRetry("selection");
           return;
         }
-        if (e instanceof PhotoReviewRequired) setRetry("review");
+        if (e instanceof PhotoReviewRequired) setRetry(e.recovery ?? "review");
         setProblem(e instanceof Offline ? "The connection broke. I won't send your photo again unless you ask." : e.message);
       },
     );
@@ -286,6 +286,8 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
       {!photo && last && <button type="button" className="button last-photo" disabled={reading || writing} onClick={() => void reviewPhoto(last)}>
         <img src={last} alt="" />Review last photo
       </button>}
+      {retry === "isolate" && photo && <button type="button" className="button main" disabled={reading || writing}
+        onClick={() => void reviewPhoto(photo)}>Select myself in this photo</button>}
       {retry === "offline" && photo && <button type="button" className="button" disabled={reading || writing}
         onClick={() => void retryOffline()}>Try again</button>}
       {(retry === "review" || retry === "selection") && photo && <button type="button" className="button main" disabled={reading || writing}
@@ -296,7 +298,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     <div className="tryon">
       <h2 id="sheet-name">{multiple ? "This look on you" : "Try it on"}</h2>
       {problem && <p ref={refusal} tabIndex={-1} role="alert">{problem}</p>}
-      {problem && retry === "review" && request && !solo && !reading && (
+      {problem && (retry === "review" || retry === "front") && request && !solo && !reading && (
         <PhotoComparison photo={request.photo} items={request.items} />
       )}
       {photo && !problem && (picture
@@ -321,7 +323,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
               <img src={photoAt(item.image, 180)} alt="" />
               <div>{choosing && <span>Piece {index + 1}</span>}<strong>{item.name}</strong>
                 <OfferColor item={item} />
-                <span>{[item.priceCents !== undefined ? money(item.priceCents) : "", sizes,
+                <span>{[item.priceCents !== undefined ? offerPrice(item) : "", sizes,
                   seller ? "" : item.store].filter(Boolean).join(" · ")}</span>
                 {seller && <a tabIndex={0} className="seller-link" href={item.url} target="_blank" rel="noopener noreferrer"
                   aria-label={`View at ${seller}, ${offerName(item)}`}>View at {seller} ↗</a>}
@@ -345,7 +347,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
         <PhotoButton className={photo ? "button" : "button main"} disabled={reading} onFiles={([file]) => void choose(file)}><Icon name="camera" />{photo ? "Use another solo photo" : "Choose a photo of just you"}</PhotoButton>
         <PersonButton mode="tryon" disabled={reading} onStart={startChoice} onPick={(file, _, basics) => void choose(file, true, basics)} />
         {solo && <PersonPicker mode="tryon" file={solo.original} close={() => setSolo(undefined)}
-          onPick={(file, _, basics) => void confirmReview(file, basics)} onSolo={(_, basics) => void confirmReview(undefined, basics)} />}
+          onPick={(file, _, basics) => void confirmReview(file, basics)} onSolo={retry === "isolate" ? undefined : (_, basics) => void confirmReview(undefined, basics)} />}
         {onBack && <button className="button" onClick={onBack}>Back to the item</button>}
       </div>
       {photo && canSave && <label className="keep">

@@ -1,6 +1,7 @@
 import { drawPhoto } from "./photoCanvas";
 import { localKey, visitorScope } from "./workspace";
 import type { ChatEvent, ChatRequest, Item, Turn } from "../shared/types";
+import { specialistPhoto } from "../shared/specialist";
 import type { BodyProfileInput } from "../shared/bodyProfile";
 import { isCurrentPage, StorageError, whileUnnamed, reviewedFit, withFit, sameFit, withQuestion, queueCurrent, QUESTION_LIFETIME } from "./store";
 
@@ -10,7 +11,7 @@ export class Offline extends Error {
 }
 /** The preview failed its final quality check. A new send needs a fresh review. */
 export class PhotoReviewRequired extends Error {
-  constructor(message: string, readonly unavailable?: number[]) { super(message); }
+  constructor(message: string, readonly unavailable?: number[], readonly recovery?: "isolate" | "front") { super(message); }
 }
 const PATIENCE_MS = 75_000;
 
@@ -35,7 +36,7 @@ async function dispatch(method: string, path: string, body?: unknown, accept = "
     throw new Offline();
   }
   if (res.ok) return res;
-  const details = await res.json().catch(() => null) as { message?: unknown; unavailable?: unknown } | null;
+  const details = await res.json().catch(() => null) as { message?: unknown; unavailable?: unknown; recovery?: unknown } | null;
   const message = typeof details?.message === "string" ? details.message.trim() : "";
   const review = res.headers.get("X-Vesta-Review");
   if (message && method === "POST" && path === "tryon" &&
@@ -48,7 +49,8 @@ async function dispatch(method: string, path: string, body?: unknown, accept = "
         slots.every((n, i) => Number.isInteger(n) && n >= 1 && n <= 4 && (i === 0 || n > slots[i - 1]))) {
       throw new PhotoReviewRequired(message, slots);
     }
-    throw new PhotoReviewRequired(message);
+    const recovery = details?.recovery;
+    throw new PhotoReviewRequired(message, undefined, review === "selection" && (recovery === "isolate" || recovery === "front") ? recovery : undefined);
   }
   throw new Error(message || "Something broke. Try again.");
 }
@@ -68,7 +70,10 @@ export async function suggestClosetName(id: string, photo: string, immediate = f
 
 /** The shopper's photo, dressed in these pieces. The caller frees the address when done. */
 export async function wear(photo: string, items: Item[], allowBasics: boolean, signal?: AbortSignal): Promise<{ address: string; picture: Blob; note: string; included: Item[] }> {
-  const res = await send("POST", "tryon", { photo, allowBasics, garments: items.map((i) => ({ name: i.name, image: i.image, listedColor: i.listedColor })) }, "image/*", signal);
+  const res = await send("POST", "tryon", { photo, allowBasics, garments: items.map(i => ({
+    name:i.name, image:i.image, listedColor:i.listedColor,
+    ...(specialistPhoto(i.image) ? {selection:{id:i.id,url:i.url,priceCents:i.priceCents,listedSize:i.listedSize,variantId:i.variantId}} : {}),
+  })) }, "image/*", signal);
   const blob = await res.blob().catch(() => { throw new Offline(); });
   if (!blob.type.startsWith("image/")) throw new Offline();
   // A response can arrive after another tab cleared this workspace.

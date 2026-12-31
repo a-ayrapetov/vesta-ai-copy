@@ -9,6 +9,7 @@ import * as z from "zod";
 import { FOR_KIDS, KIDS, singleSize, priceBounds, SIZE } from "../shared/asked";
 import type { ChatRequest, Item, Rail } from "../shared/types";
 import { SHAPE_LABELS, type FitContext, type ProfileAudience } from "../shared/bodyProfile";
+import { traditionSearch } from "./tradition";
 import { ask, type Photo } from "./ai";
 import { listingReply, revisedPiece, unfinishedChange, missingProduct } from "./chatFollowup";
 import type { Env } from "./env";
@@ -277,6 +278,10 @@ export async function answer(env: Env, r: Request): Promise<Answer> {
     // Keep photo_shows intact so an uncertain body photo still gets the same privacy checks.
     if (plan && r.photoIntent === "look") plan.copy_look = true;
     const canName = !plan?.under_18 && !isHate(r.message) && !NEAR_HATE.test(r.message);
+    if (canName && (!r.photo || (await checking)?.allowed)) {
+      const specialist = await traditionSearch(env, r, !!plan);
+      if (specialist) return specialist;
+    }
     const keep = !r.photo && canName ? addingToLook(r.message, r.past) : undefined;
     if (keep && !keep.extra) return { by: plan ? "ai" : "rules", reply: keep.note, rails: [] };
     const revision = canName && !r.photo && !keep ? revisedPiece(r.message, r.past) : undefined;

@@ -1,5 +1,13 @@
 # What changed in Vesta, and why
 
+## 2026-12-31 | Traditional shirts, solo photo recovery and garment review
+
+A correction to traditional Russian clothing produced a Ukrainian listing. The catalog also returned flags and a fabric sample. Separate seller evidence from the photo check. Search by garment name, reject contrary tradition labels and retain the latest size, audience and price refinements. Check three fixed RusClothing pages for US prices, size charges, availability and reviewed photos. Show starting prices and mark a shirt-only outfit incomplete. Recheck the selected offer and photo content before drawing.
+
+A disputed count used to strand the shopper. Offer local person selection and require another explicit review. Distinguish a blocked front from multiple people. For verified chest designs, check the neckline and full motif independently. Start detailed fabrics on FLUX.2 Klein 9B. For a clearly separable solid shirt inside a jacket, edit only its visible fabric. Compare the shopper and the garment separately, including waist-up shots. Check skin and foreground objects alongside identity, coverage, age and proportions. Preserve the existing limits and stop after two drawings.
+
+Synthetic trials caught a shadow missed beneath a foreground object and a waist-up shot being compared with the store model. Rendering remains approximate, including trim, seams and occluded edges. Model review can refuse a usable photo. No personal photo or listing is included in the test suite.
+
 ## 2026-12-30 | Conversational follow-ups and clarification
 
 The synthetic 22-case replay exposed recipient-last wording, introductions, hoodies and a missing fit qualifier. Keep the original request for a single confirmed item. Clarify a number that could be an age, a range, a regional label or an ambiguous product. The replay concerns routing only. It cannot measure inventory, model accuracy, fit or purchase conversion.

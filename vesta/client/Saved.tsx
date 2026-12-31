@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { specialistPhoto } from "../shared/specialist";
 import { Link } from "wouter";
 import type { Item } from "../shared/types";
 import { offerSizes, offerKey as offer, legacyOffer, lookTotal } from "../shared/offerKey";
@@ -48,7 +49,7 @@ export function Saved({ message, savingOffer }: { message?: string; savingOffer?
   const selected = chosen.map(offer);
   const duplicate = competingPieces(chosen);
   const multiplePairs = duplicate && chosen.filter(item => garmentOf(item.name) === "hosiery").length > 1;
-  const missingPhoto = chosen.some(item => !item.image.startsWith("https://cdn.shopify.com/") || item.name.length > 200);
+  const missingPhoto = chosen.some(item => (!item.image.startsWith("https://cdn.shopify.com/") && !specialistPhoto(item.image)) || item.name.length > 200);
   const toggle = (key: string) => {
     setNotice("");
     setRemoving(false);

@@ -168,7 +168,7 @@ export function PersonPicker({ mode, file, onPick, close, onSolo }: Props & {
             setPreview(undefined); setPicture(""); setProblem("The preview couldn't open. Choose another photo.");
           }} />}
         <p>{mode === "ask" ? "Check that only the person you chose is visible." :
-          "Continue only if this shows just you."}</p>
+          mode === "tryon" ? "Continue only if you are 18 or older and this shows just you. Check your face, hands and anything you’re holding." : "Continue only if this shows just you."}</p>
         <p className="photo-notice" id="photo-notice">{photoNotice} {privacyLink}</p>
         {reviewOptions}
         {mode === "ask" ? <StylingChoices choose={accept} disabled={!visible} /> :
@@ -178,7 +178,7 @@ export function PersonPicker({ mode, file, onPick, close, onSolo }: Props & {
         <button type="button" className="link" onClick={() => { setAllowBasics(false); setPicture(""); setPreview(undefined); }}>Choose someone else</button>
       </> : <>
         {group && <>
-          <p>{solo ? "Check the whole photo. If anyone else is in it, pick one person first." :
+          <p>{solo ? (mode === "tryon" ? "Continue only if you are 18 or older. Check the whole photo. If anyone else is in it, pick one person first." : "Check the whole photo. If anyone else is in it, pick one person first.") :
             crowded ? "People are close together. Tap an outfit or check the numbers below from left to right." :
             group.people.length ? "Tap a number or the outfit you want." : "Tap the person’s outfit for a closer look."}</p>
           <div className="person-frame" style={{ aspectRatio: group.source.width / group.source.height,

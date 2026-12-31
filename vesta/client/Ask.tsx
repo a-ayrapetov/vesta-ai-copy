@@ -12,7 +12,7 @@ import { Icon } from "./icons";
 import { PhotoButton } from "./PhotoButton";
 import { PersonButton, PersonPicker } from "./PersonPicker";
 import { EmptyRail, Rail, useOpenItem, useWear } from "./Rail";
-import { offerName } from "./Offers";
+import { offerName, offerPrice } from "./Offers";
 import "./PhotoDraft.css";
 import { PhotoPrivacy } from "./PhotoPrivacy";
 
@@ -143,7 +143,7 @@ function FollowUp({ turn, edit }: { turn: Turn; edit?: () => void }) {
       <ul>{ranked.map((item, i) => <li key={i}>
         <button type="button" onClick={() => open(item)}>
           <span>{offerName(item)}<small>{[item.store, offerSizes(item, true)].filter(Boolean).join(" · ")}</small></span>
-          <strong>{money(item.priceCents)}</strong>
+          <strong>{offerPrice(item)}</strong>
         </button>
       </li>)}</ul>
     </section>}

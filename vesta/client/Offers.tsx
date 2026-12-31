@@ -28,13 +28,18 @@ export function OfferColor({ item }: { item: Item }) {
   return item.listedColor ? <span className="offer-color">Color {item.listedColor}</span> : null;
 }
 
+export function offerPrice(item: Item) {
+  if (item.priceCents === undefined) return "Check price";
+  return (item.sellerId === "rusclothing" && !item.listedSize ? "From " : "") + money(item.priceCents);
+}
+
 /** A listed size is not a selection or a promise of stock. */
 export function OfferSummary({ item, showSizes }: { item: Item; showSizes?: boolean }) {
   const sizes = offerSizes(item, showSizes);
   return (
     <>
       {(item.priceCents !== undefined || sizes) && <span className="offer-line">
-        {item.priceCents !== undefined && <span className="price">{money(item.priceCents)}</span>}
+        {item.priceCents !== undefined && <span className="price">{offerPrice(item)}</span>}
         {sizes && <span className="card-sizes">{sizes}</span>}
       </span>}
       <span className="card-name">{item.name}</span>
