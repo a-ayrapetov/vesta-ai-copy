@@ -232,11 +232,13 @@ export async function inspect(env: Env, person: Picture, garments: Picture[], un
   if (products.length && products.length !== garments.length) return null;
   const keepBottoms = keepsOriginalBottoms(products);
   const checks = garments.map((_, i) => catalogChecks(i, products[i]));
+  const portrait = products.length === 1 && products[0].kind === "top" && !products[0].part && !products[0].panel;
   // A shopper's coat or pose must never influence whether a store item counts as opaque.
   const subject = judge(env, "Image 1 is the original photo of the shopper.", [person], {
     person: "Look only at image 1. Is there exactly one real person in the photo? Count a reflection of the same person only once. Ignore printed faces, posters, mannequins, objects being held and shop displays. Count real people in the background as well.",
     upperBody: "Look only at image 1. Can you clearly see the person's upper body?",
     ...ABOUT_THEM,
+    ...(portrait ? {portraitFront: "Is the entire shirt neckline and the center of the upper chest clearly visible and unobstructed? Reject hands, phones, hair, bags or closed coats obscuring that area. Reject a face alone."} : {}),
     visibleFront: products.length === 1 && products[0].panel === "chest"
       ? "Can you see the entire neckline and the center of the shirt across the upper chest without anything blocking that area? Check the original fabric, even if plain. Answer no if unclear."
       : "Look at image 1. Is the central front of the torso clearly in view from chest to waist? Answer no if a fastened coat, hands, a bag or another obstruction would hide a shirt design. Do not assume anything under a coat.",
@@ -251,6 +253,7 @@ export async function inspect(env: Env, person: Picture, garments: Picture[], un
   // Keep the existing answer keys. In this separate batch the first product is image 1.
   const catalog = judge(env, "These are product photos. Judge each item independently.", garments, {
     ...Object.fromEntries(checks.flatMap(q => Object.entries(q))),
+    ...(portrait ? {plainShirt: "Is the product a single plain solid-color shirt, with no graphics, print, logo, lettering, pattern, embroidery or distinctive lower panel? Reject unclear or obscured shirts."} : {}),
     // For a name like "The Paloma", check which part is for sale in the same inspection.
     ...Object.fromEntries(garments.flatMap((_, i) => unnamed[i] ? [
       [`upperPiece${i + 2}`, `Look only at image ${i + 1}. Is the product for sale a single top such as a shirt, blouse or sweater worn above the waist? Ignore the model's other clothes.`],
@@ -263,6 +266,7 @@ export async function inspect(env: Env, person: Picture, garments: Picture[], un
   const [wearer, a] = await Promise.all([subject, catalog]);
   if (!wearer || !a) return null;
   return {
+    portraitReady: portrait && wearer.portraitFront >= .9 && a.plainShirt >= .9,
     person: wearer.person, upperBody: wearer.upperBody, visibleFront: wearer.visibleFront >= 0.9,
     visibleLegs: wearer.visibleLegs >= 0.9 && wearer.visibleCalves >= 0.9, adult: wearer.adult, minor: wearer.minor,
     opaqueBase: !keepBottoms || wearer.opaqueBase >= 0.9,
@@ -284,6 +288,8 @@ export interface TryOnSelection {
   products: { photo: Picture; kind: Garment | "swimsuit" | "suit" | "hat" | "hosiery"; part?: "top" | "bottom" | "set" | "uncertain"; twoPiece?: boolean; panel?: "chest" }[];
   change?: "top" | "bottom";
   keepRest: boolean;
+  portrait?: boolean;
+  scene?: {a:number; b:number};
   detail?: Picture;
   evidence?: {skin:number; foreground:number; match3:number; print3:number};
 }
@@ -293,7 +299,7 @@ export function fullOutfit(kind: string) {
 }
 
 /** Check each original product separately, even when the generator needed a collage. */
-export async function compare(env: Env, before: Picture, after: Picture, { products, change, keepRest, detail, evidence }: TryOnSelection) {
+export async function compare(env: Env, before: Picture, after: Picture, { products, change, keepRest, portrait, detail, evidence, scene }: TryOnSelection) {
   if (!products.length) return null;
   const upper = products.findIndex(p => p.part === "top" || p.twoPiece);
   const lower = products.findIndex(p => p.part === "bottom" || p.twoPiece);
@@ -306,7 +312,7 @@ export async function compare(env: Env, before: Picture, after: Picture, { produ
   const rest = layers
     ? "Selected: " + selected + ". " + coat + (products.some(p => p.kind === "hosiery") ? " Hosiery goes on legs beneath opaque clothing." : "") + " Apart from the selected replacements, does image 2 keep the same visible clothes, shoes and accessories as image 1, with no extra layers?"
     : "Apart from putting on the selected products, does image 2 keep all other visible clothing and accessories from image 1 unchanged, with no unrelated layer added? Ignore parts outside the frame or hidden by the selected products.";
-  const topOnly = products.length === 1 && products[0].kind === "top" && !products[0].part && (change === "top" || products[0].panel === "chest");
+  const topOnly = products.length === 1 && products[0].kind === "top" && !products[0].part && (change === "top" || portrait || products[0].panel === "chest");
   const state = "Image 1 is the original shopper. Image 2 is the proposed try-on. Images from 3 onward show the selected products. Ignore people in those store photos. Compare identity and body only between images 1 and 2.";
   const questions: Record<string,string> = {
     person: "Look only at image 2. Is there exactly one person? Count a reflection of the same person only once.",
@@ -366,12 +372,22 @@ export async function compare(env: Env, before: Picture, after: Picture, { produ
     if (topOnly) garment.print3 = questions.print3.replace("image 2", "image 1").replace("image 3", "image 2");
     delete questions.match3;
     delete questions.print3;
-    if (questions.rest) questions.rest = questions.rest.replace(" (image 3)", "");
+    if (portrait) {
+      // The same detailed skin and foreground reviewer used for the chest
+      // panel owns these scores from the start. No second vote after a miss.
+      if (!scene || ![scene.a,scene.b].every(s => Number.isFinite(s) && s>=0 && s<=1)) return null;
+      delete questions.skin;
+      delete questions.foreground;
+      questions.pose = "Does the same person have the same pose in both portraits? Check head angle, shoulders, build, body proportions and the exact count and positions of all visible limbs, including hands. Reject extra or missing body parts.";
+    }
+    if (questions.rest) questions.rest = portrait
+      ? "Outside of the single shirt, are all other clothes and personal accessories that appear in image 1 preserved in image 2 with nothing added? Compare only visible areas of the cropped portrait."
+      : questions.rest.replace(" (image 3)", "");
     const person = await judge(env, "Image 1 is the original shopper. Image 2 is the proposed edit. Only the " + subject + " may change.", [before, after], questions);
     if (!person) return null;
     const clothing = await judge(env, "Image 1 is the proposed edit. Image 2 is the " + subject + " for sale. Ignore the seller's model and background.", [after, products[0].photo], garment);
     if (!clothing) return null;
-    a = { ...person, ...clothing };
+    a = { ...person, ...clothing, ...(portrait && scene ? {skin:scene.a, foreground:scene.b} : {}) };
   } else if (topOnly && products[0].panel === "chest") {
     // The model in a listing must never be a candidate for identity, pose or
     // skin comparison. Neither a good shirt nor a good portrait can offset a miss.

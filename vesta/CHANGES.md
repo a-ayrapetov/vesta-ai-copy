@@ -1,5 +1,12 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Cropped photos with a plain shirt
+
+- Permit a visible neckline and unobstructed upper chest for one plain shirt when the waist is out of frame. Independently inspect the person and the garment. Keep the full-front requirement for unclear or patterned products and the existing dedicated checks for chest details.
+- Use Klein 9B first for this case only. Review the skin and foreground separately, check visible limbs and posture, and reject added lower bodies. Preserve the existing consent, adult, coverage, identity, clothing and budget limits. Give feedback about the shoulders when the pose changes.
+- Offer an approximate local avatar for supported clothing when the shirt front is unclear. Opening the sketch sends no second photo.
+- A real, consented indoor portrait passed once with white linen during development. Other trials on real photos failed, including changes in pose, skin appearance or unrelated clothing, and a provider refusal. This is still experimental. No external try-on vendor is enabled.
+
 ## 2027-01-01 UTC | Isolated framing and a route around a failed preview
 
 - Start a selected portrait on opaque neutral pixels, include space for sleeves and preserve the lower edge of cropped photos. Recheck the isolated person on the device before offering the separate confirmation. Keep the original group out of fitting requests. Local detection can miss or merge people, especially if they overlap.

@@ -284,7 +284,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
   const finishedLook = !!picture && multiple;
   const choosing = multiple && (!photo || !!problem);
   const pieces = picture ? includedItems : items;
-  const offerAvatar = !!problem && retry === "review" && selected.some(item => canSketch(item.name));
+  const offerAvatar = !!problem && (retry === "review" || retry === "front") && selected.some(item => canSketch(item.name));
   const photoAction = (
     <>
       {!photo && last && <button type="button" className="button last-photo" disabled={reading || writing} onClick={() => void reviewPhoto(last)}>

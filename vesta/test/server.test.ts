@@ -2252,6 +2252,81 @@ test("cheaper means cheaper: the stylist sees the old prices and can cap one gar
   expect(String(aiCalls.filter(isPlan)[1].input.messages[1].content)).toContain(`${first.name} $${first.priceCents / 100}`);
 });
 
+const closeShirt = (scores: Record<string,number> = {}, view: Record<string,unknown> = {}) => (call:AiCall) =>
+  !isEyes(call) && !isTryOn(call) && /Compare two photographs/i.test(call.input.messages[0].content)
+    ? says({evidence:"Same visible face and hands in the cropped view.",verdict:"consistent",a:scores.skin ?? .97,b:scores.foreground ?? .97})
+    :
+  !isEyes(call) && !isTryOn(call) && /find the head/i.test(call.input.messages[0].content)
+    ? says({ head:{left:32,top:4,right:65,bottom:38},hips:false,feet:false,subjects:"one",chest:"clear",layered:false,...view })
+    : dresser({visibleFront:.1,...scores})(call);
+
+test("close portrait: a plain shirt needs an unobstructed upper chest and a separate product check",async()=>{
+  const {browser,aiCalls}=await server({ai:closeShirt()});
+  const reply=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")]}));
+  expect(reply.status).toBe(200);
+  const checks=aiCalls.filter(isEyes).map(c=>c.input);
+  expect(checks.some(c=>c.questions.portraitFront?.instructions.includes("obstruct"))).toBe(true);
+  expect(checks.some(c=>c.questions.plainShirt?.instructions.includes("print"))).toBe(true);
+  const person=checks.find(c=>c.questions.same);
+  expect(person.images).toHaveLength(2);
+  expect(person.questions.covered).toBeDefined();
+  expect(person.questions.match3).toBeUndefined();
+  expect(person.questions.pose.instructions).toContain("head angle");
+  expect(aiCalls.some(c=>!isEyes(c) && !isTryOn(c) && /Compare two photographs/i.test(c.input.messages[0].content))).toBe(true);
+  expect(checks.find(c=>c.questions.match3).questions.print3).toBeDefined();
+  expect(String((await sentForm(aiCalls.find(isTryOn)!)).get("prompt"))).toMatch(/original crop/i);
+});
+test.each([
+  [{portraitFront:.89},{}],[{plainShirt:.89},{}],[{adult:.89},{}],[{minor:.11},{}],[{undressed:.95},{}],
+  [{},{chest:"blocked"}],[{},{chest:"uncertain"}],[{},{subjects:"multiple"}],[{},{hips:true}],[{},{layered:true}],
+] as [Record<string,number>,Record<string,unknown>][])("close portrait: stop before generation on %j %j",async(scores,view)=>{
+  const {browser,aiCalls}=await server({ai:closeShirt(scores,view)});
+  const reply=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")]}));
+  expect(reply.status).toBe(422);
+  expect(aiCalls.some(isTryOn)).toBe(false);
+});
+test.each(["Graphic tee","Embroidered shirt","Printed Logo T shirt"])("close portrait: exclude named designs on %s",async name=>{
+  const {browser,aiCalls}=await server({ai:closeShirt()});
+  const reply=await (await browser()).send("POST","/api/tryon",wear({garments:[garment(name)]}));
+  expect(reply.status).toBe(422);
+  expect(aiCalls.some(isTryOn)).toBe(false);
+});
+test.each(["skin","foreground","covered","pose","rest","match3","print3"])("close portrait: require %s on the finished preview",async key=>{
+  const {browser}=await server({ai:closeShirt({[key]:.77})});
+  const reply=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")]}));
+  expect(reply.status).toBe(503);
+  expect(reply.headers.get("content-type")).toContain("json");
+  if (key === "pose") expect(reply.data.message).toContain("shoulders");
+});
+
+test.each([null, {evidence:"I cannot see the objects",verdict:"uncertain",a:.99,b:.99},
+  {evidence:"There is a change to the skin",verdict:"different",a:.99,b:.99},
+  {evidence:"No clear view of the scene",verdict:"consistent",a:.89,b:.99},
+  {evidence:"No clear view of the scene",verdict:"consistent",a:.99,b:.89},
+])("close portrait: withhold after incomplete or negative independent review %j",async scene=>{
+  const {browser}=await server({ai:call=> !isEyes(call) && !isTryOn(call) && /Compare two photographs/i.test(call.input.messages[0].content)
+    ? says(scene ?? {}) : closeShirt()(call)});
+  const reply=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")]}));
+  expect(reply.status).toBe(503);
+  expect(reply.headers.get("content-type")).toContain("json");
+});
+test("close portrait: use the detailed editor first and reject a newly invented lower body",async()=>{
+  let photos = 0;
+  const {browser,aiCalls}=await server({ai:call=>{
+    if (!isEyes(call) && !isTryOn(call) && /find the head/i.test(call.input.messages[0].content)) {
+      return closeShirt({}, {hips:photos++>0})(call);
+    }
+    return closeShirt()(call);
+  }});
+  const reply=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")]}));
+  expect(aiCalls.filter(isTryOn)[0].model).toMatch(/9b$/);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(2);
+  expect(reply.status).toBe(503);
+});
+test("close portrait: users with a blocked shirt can still reach the local sketch without another upload",async()=>{
+  const {default:ui}=await import("../client/TryOn.tsx?raw");
+  expect(ui).toMatch(/const offerAvatar = .*retry === "front".*canSketch/);
+});
 test("fitting recovery: offer an immediate avatar for supported clothing ahead of a second upload", async () => {
   const { canSketch } = await import("../client/fittingShape");
   expect(canSketch("LINEN SHIRT - WHITE")).toBe(true);

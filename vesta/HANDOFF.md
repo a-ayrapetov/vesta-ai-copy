@@ -43,6 +43,8 @@ Only an explicit shopper choice may supply a session selfie. A model flag alone 
 
 The existing [Clef 2](https://developers.cloudflare.com/workers-ai/models/clef-2/) comparison checks each proposed result against the original and the product. Ordinary single shirts and trousers get separate shopper and product reviews. Require one adult on both sides, a matching face, a score of at least 0.85 for every visible requested product and at least 0.90 for other visible clothing when preservation applies. Keep the coverage, proportions, framing, hands and retry checks. Extra reference images can increase input tokens. Keep the same spending limits and give the laid-out items when the preview cannot pass.
 
+For one plain shirt on a cropped portrait, verify the visible upper front and product separately before trying Klein 9B. Keep at most two generations. Use the independent paired scene check for skin appearance and foreground. The final framing check must find the same single-person crop without new hips or feet. Test the blocked-front avatar route with the front case in `test/phone/tryon_review.py`. Treat a passing photo as a single example. Check failures as well as successes with consented real photos and keep originals out of source control.
+
 Run the normal checks, build and run `python -B test/phone/people.py` with Playwright, Pillow, Chromium and WebKit. Set `VESTA_PEOPLE_SHOTS` to an existing local folder to inspect screenshots. Run `test/phone/local_fitting.py` for the camera, avatar and unsupported-browser checks. Confirm on a phone before claiming hardware compatibility. Keep live inference off during automated testing.
 
 ## Upgrade and two-tab checks, 2026-12-27 UTC

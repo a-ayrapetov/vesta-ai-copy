@@ -69,6 +69,9 @@ def check(browser, case):
             if reply == "subset":
                 return route.fulfill(status=422, headers={"X-Vesta-Review": "selection"},
                                      json={"message": "Piece 2 unavailable. Review your selection."})
+            if reply == "front":
+                return route.fulfill(status=422, headers={"X-Vesta-Review": "selection"},
+                                     json={"recovery": "front", "message": "I can't see the front of your shirt."})
             if reply == "partial":
                 return route.fulfill(path=DIST / "shop/campaign.webp",
                                      headers={"X-Vesta-Included": "1", "X-Vesta-Note": "This preview shows 1 of 2 pieces."})
@@ -227,6 +230,14 @@ def check(browser, case):
             expect(page.locator(".tryon")).to_contain_text("1 of 2 pieces")
             assert len(attempts) == 1 and len(attempts[0]["garments"]) == 2
             shot("included")
+        elif case == "front":
+            reply = "front"
+            send()
+            expect(button("Preview on my avatar")).to_be_in_viewport()
+            shot("failed")
+            button("Preview on my avatar").tap()
+            expect(page.locator(".sketch canvas")).to_be_visible(timeout=20000)
+            assert len(attempts) == 1 and not saved_photo()
         elif case in ("solo", "isolated"):
             if case == "isolated":
                 solo.set_input_files(fixture(page, 2))
@@ -520,7 +531,7 @@ if __name__ == "__main__":
         for engine in (pw.chromium, pw.webkit):
             browser = engine.launch(headless=True)
             try:
-                for case in ("reopen_deleted", "reopen_session", "third", "none", "last", "mixed", "variants", "all", "permission", "solo_switch", "subset", "partial", "solo", "isolated", "different", "gates", "replacement", "deleted", "forgotten",
+                for case in ("reopen_deleted", "reopen_session", "third", "none", "last", "mixed", "variants", "all", "permission", "solo_switch", "subset", "partial", "front", "solo", "isolated", "different", "gates", "replacement", "deleted", "forgotten",
                              "offline_deleted", "offline_switch", "offline_race", "offline_current"):
                     check(browser, case)
             finally:

@@ -483,7 +483,14 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   // For verified collar/chest designs compare the actual target region. The
   // full-frame reader must independently see the whole panel. The focused
   // check uses the same confidence requirement, with no image generation.
-  let clearFront = found.visibleFront;
+  // A close portrait cannot show the waist. The complete upper panel and
+  // a plain catalog shirt must both be clear without extrapolating the body.
+  const detailedDesign = /\b(?:kosovorotka|vyshyvanka|embroider\w*|brocade|jacquard|appliqu[ée]|beaded|paisley|tartan|pinstripe\w*|lacework|handwoven)\b|косоворотк|вишиванк/i;
+  const portrait = found.portraitReady && !detailedDesign.test(clothes[0].name) &&
+    !/\b(?:graphics?|prints?|printed|logos?|lettering|striped?|stripes|plaid|checks?|checked|patterns?|patterned|floral)\b/i.test(clothes[0].name) &&
+    !body.hips && !body.feet && body.subjects === "one" &&
+    body.chest === "clear" && body.layered === false && !needsCover && found.undressed < .5 && found.swim < .1;
+  let clearFront = found.visibleFront || portrait;
   if (products.length === 1 && products[0].panel === "chest") {
     clearFront = body.subjects === "one" && body.chest === "clear" && !!body.chin;
     if (clearFront && !found.visibleFront && body.chin) {
@@ -539,7 +546,8 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
     && (g.kind === "top" || g.kind === "hosiery") ? studioFrames(g.picture) : undefined);
   const inputs = reference ? [{ ...visible[0], ...reference }] : visible.map((g, i) => ({ ...g, frame: garmentFrame(garments[g.position].image) ?? frames[i]?.standard }));
   let { pictures, prompt, change, basics } = arrange(person, head, inputs, needsCover, !body.hips, body.footwear, body.jewelry, body.belt);
-  const intricate = visible.some(g => /\b(?:kosovorotka|vyshyvanka|embroider\w*|brocade|jacquard|appliqu[ée]|beaded|paisley|tartan|pinstripe\w*|lacework|handwoven)\b|косоворотк|вишиванк/i.test(g.name));
+  const intricate = visible.some(g => detailedDesign.test(g.name));
+  if (portrait) prompt = "Edit the close portrait in image 0. Keep the exact original crop and head size. Change only the visible shirt to the shirt in image 2. Copy the precise collar, buttons, color and fabric. Keep the shirt closed with opaque coverage. Keep the face from image 1, hair, shoulders, expression, hands, accessories, body shape, lighting and background unchanged. Never extend the photo, create more body or copy the store model.";
   prompt += " Preserve skin tone and held objects from image 0.";
   if (intricate && visible.length === 1 && !needsCover && !visible[0].part && visible[0].kind === "top") prompt = "Edit the first photo only. Dress this shopper in the exact shirt in image 2. Copy the face from image 1. Retain the original hair, build, stance, hands, held objects, background, trousers and any original jacket exactly. Only the shirt changes. Copy the exact sleeve length and hem, without adding any other clothing or accessories. Fully clothed, opaque fabric." + (body.hips ? "" : " Keep the exact original crop and head size. Never extend below the lower edge of the original photo.");
   if (intricate) prompt += " Replicate the reference neckline, closure position, weave, trim, cuffs and exact pattern placement. Do not invent ornament or make an asymmetric opening symmetrical.";
@@ -569,7 +577,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       const kind = shoes.has(g) ? "shoes" : hats.has(g) ? "hat" : g.kind;
       return { photo: g.photo, kind, panel: products[g.position].panel, part: g.part, twoPiece: kind === "swimsuit" && twoPiece(soldName(g.name)) };
     }),
-    change, keepRest: !needsCover,
+    change, portrait, keepRest: !needsCover,
   };
   const extras = complete ? selection.products.filter(p => !p.part).map(p => p.kind) : [];
   // The product reviewer separately verifies every selected accessory.
@@ -617,7 +625,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
     // Dev did better on coordinated sets. Both routes check against the original listing.
     const useDev = timeLeft >= 40_000 && ((single && visible[0].kind !== "dress" && tries === 1)
       || (intricate && (change === "top" || (products.length === 1 && products[0].panel)) && made === 1));
-    let model = useDev ? outfitEditor : MODELS[full || intricate || localized || (tries > 1 && !refocus) ? 1 : 0];
+    let model = useDev ? outfitEditor : MODELS[portrait || full || intricate || localized || (tries > 1 && !refocus) ? 1 : 0];
     let dispatched = false;
     let finish: Awaited<ReturnType<typeof reserveDrawing>> = null;
     try {
@@ -666,8 +674,13 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         }
         evidence = {skin:scene.a,foreground:scene.b,match3:shirt.a,print3:shirt.b};
       }
+      const scene = portrait ? await pairReview(review, person, open(bytes), "scene") : undefined;
+      if (scene === null) {
+        why = "I couldn't verify the preview just now. Your choices are still here.";
+        break;
+      }
       const [seen, hands] = await Promise.all([
-        compare(review, { content_type: photo.contentType, base64: photo.base64 }, { content_type: contentType, base64: image }, { ...selection, detail, evidence }),
+        compare(review, { content_type: photo.contentType, base64: photo.base64 }, { content_type: contentType, base64: image }, { ...selection, detail, evidence, scene }),
         countHands(review, { contentType, base64: image }),
       ]);
       console.log(JSON.stringify({ tryon: tries, ms: Date.now() - started }));
@@ -734,7 +747,8 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       }
       if (seen.pose < 0.9) {
         canReview = true;
-        why = "I couldn't verify your pose and proportions. Try a photo with your arms and legs clearly visible.";
+        why = portrait ? "I couldn't keep your pose. Try a straight-on photo with both shoulders in view."
+          : "I couldn't verify your pose and proportions. Try a photo with your arms and legs clearly visible.";
         prompt += " Preserve every visible limb and the exact stance and proportions of image 0.";
         continue;
       }
@@ -770,6 +784,12 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       if (!body.hips && !after?.head) {
         why = "Trying on isn't working right now. Try again in a minute.";
         break;
+      }
+      if (portrait && (after?.hips || after?.feet || after?.subjects !== "one")) {
+        canReview = true;
+        why = "I couldn't keep the original framing. Use a photo that shows your shoulders and chest.";
+        prompt += " Keep the exact original crop. Do not add a waist, hips or feet.";
+        continue;
       }
       if (after?.head && (after.head.bottom - after.head.top) / side(person.height) < 0.7 * ((head.bottom - head.top) / person.height)) {
         canReview = true;
