@@ -1,6 +1,57 @@
 /** Coordinates and confidence masks are in the detector's pixel grid, never in CSS pixels. */
 export interface Person { x: number; y: number; mask: Uint8Array }
 export type FaceSpan = { x: number; width: number };
+export type FaceBox = FaceSpan & { y: number; height: number };
+
+/** Smaller faces can disappear in a wide photo. Cover the same grid in
+ * overlapping views. Limit the extra work even for a full-size original. */
+export function faceTiles(width: number, height: number) {
+  const longest = Math.max(width, height);
+  if (longest <= 192) return [];
+  // Keep context around small features and at least 64 pixels of overlap.
+  let side = Math.min(longest, Math.max(256, Math.ceil(longest / 32) * 8));
+  const steps = (length: number) => Math.max(0, Math.ceil((length - side) / (side - 64)));
+  while ((steps(width) + 1) * (steps(height) + 1) > 16) side += 8;
+  function offsets(length: number) {
+    if (length <= side) return [0];
+    const distance = length - side, count = steps(length);
+    return Array.from({length: count + 1}, (_, i) => Math.round(distance * i / count / 8) * 8);
+  }
+  return offsets(height).flatMap(y => offsets(width).map(x => ({
+    x, y, width: Math.min(width, side), height: Math.min(height, side)
+  })));
+}
+
+/** Keep every original detection. Extra zooms on lettering and fabric can
+ * resemble faces, so require strong evidence on both additional views. */
+export function keepFaceDetection(score:number, wholeFrame:boolean) {
+  if (!Number.isFinite(score)) throw new Error("Incomplete face detection");
+  return wholeFrame || score >= .8;
+}
+
+/** Compare positions only. No identification or biometric matching. */
+export function sameFaceArea(a: FaceBox, b: FaceBox) {
+  const dx = a.x + a.width / 2 - (b.x + b.width / 2);
+  const dy = a.y + a.height / 2 - (b.y + b.height / 2);
+  return Math.abs(dx) < .4 * Math.max(a.width, b.width) && Math.abs(dy) < .4 * Math.max(a.height, b.height);
+}
+
+/** Preserve all earlier detections. Two faces found together must never
+ * both disappear as duplicates of the same previous location. */
+export function addFaceScan(previous: FaceBox[], scan: FaceBox[], left: number, top: number) {
+  const found = previous.slice();
+  const remaining = new Set(previous);
+  for (const box of scan) {
+    if (![box.x, box.y, box.width, box.height].every(Number.isFinite) || !(box.width > 0 && box.height > 0))
+      throw new Error("Incomplete face detection");
+    const next = {...box, x: left + box.x, y: top + box.y};
+    const duplicate = previous.find(p => remaining.has(p) && sameFaceArea(p, next));
+    if (duplicate) remaining.delete(duplicate);
+    else found.push(next);
+  }
+  return found;
+}
+
 export const requiresIsolation = (bodies: number, faces: number) => bodies > 1 || faces > 1;
 
 // A close portrait may have a detectable face but no pose. Ask its purpose
@@ -22,6 +73,56 @@ export function faceLanes(faces: FaceSpan[], width: number) {
   }
   edges.push(width);
   return sorted.map((_, i) => ({ left: edges[i], right: edges[i+1] }));
+}
+
+/** Retry on separate regions only when no original mask worked. A face at
+ * the frame edge can exclude pixels without itself being a valid target. */
+export function portraitLanes(faces: FaceBox[], width: number, height: number, files: (Blob|null)[]) {
+  if (files.some(Boolean) || faces.length < 2 || faces.length > 6 ||
+      ![width, height].every(n => Number.isSafeInteger(n) && n > 0) ||
+      faces.some(f => ![f.x,f.y,f.width,f.height].every(Number.isFinite) ||
+        !(f.width > 0 && f.height > 0 && f.x < width && f.y < height && f.x+f.width > 0 && f.y+f.height > 0))) return [];
+  const sorted = [...faces].sort((a,b) => a.x-b.x);
+  const complete = (f: FaceBox) => f.y >= 0 && f.y + f.height <= height && f.x >= 0 && f.x + f.width <= width;
+  return sorted.flatMap((face,i) => {
+    if (!complete(face)) return [];
+    let left = 0, right = width, top = 0;
+    for (const [j, other] of sorted.entries()) {
+      if (i === j) continue;
+      const pair = faceLanes([face,other], width);
+      if (pair.length) {
+        if (j < i) left = Math.max(left, pair[0].right);
+        else right = Math.min(right, pair[0].right);
+        continue;
+      }
+      // A distant face above a foreground subject can be excluded at
+      // the top. Never take a rear portrait through the person below it.
+      const bottom = other.y + other.height;
+      const margin = Math.max(4,.08*other.width);
+      if (other.width <= face.width/2 && bottom + 2*margin < face.y) {
+        top = Math.max(top, Math.ceil((bottom+face.y)/2));
+        continue;
+      }
+      // A clipped neighbor gets a full exclusion margin even where it
+      // cuts a little off our search area. Never accept overlapping faces.
+      if (complete(other)) return [];
+      if (other.x + other.width < face.x) left = Math.max(left, Math.ceil(other.x+other.width+margin));
+      else if (other.x > face.x + face.width) right = Math.min(right, Math.floor(other.x-margin));
+      else return [];
+    }
+    if (left > face.x + .08*face.width || right < face.x + .92*face.width) return [];
+    return [{left, right, top, face}];
+  });
+}
+
+/** Give the pose detector shoulder room on tight portraits. Only blank
+ * pixels may fill that space. Coordinates here convert to source pixels. */
+export function portraitPadding({left,right,face}: {left:number; right:number; face:FaceSpan}, scale:number) {
+  if (right-left >= face.width*2) return {before:0,after:0};
+  return {
+    before:Math.round(scale*Math.max(0,left+face.width-face.x)),
+    after:Math.round(scale*Math.max(0,face.x+2*face.width-right))
+  };
 }
 
 /** A close snapshot can have both inferred hips a full frame below the camera.
@@ -53,6 +154,28 @@ export function crowdedMarkers(group: { width: number; height: number; people: P
 
 const confident = 160, uncertain = 80;
 
+/** A close scan can absorb a neighbor's shoulder. Subtract the wide view's
+ * other outlines before isolating the torso, even if no second head remains. */
+export function protectNeighbors(group: {people:Person[]; width:number; height:number},
+    lane:{left:number; right:number; top:number}, mask:Uint8Array, width:number, height:number,
+    bounds:{left:number; right:number}) {
+  const others = group.people.filter(p=>p.x < lane.left || p.x >= lane.right || p.y < lane.top);
+  if (group.people.length - others.length > 1) return false;
+  if (!others.length) return true;
+  const dx = (lane.right-lane.left)/(bounds.right-bounds.left);
+  const dy = (group.height-lane.top)/height;
+  for (let y=0; y<height; y++) {
+    const row = Math.floor(lane.top + (y+.5)*dy)*group.width;
+    for (let x=bounds.left; x<bounds.right; x++) {
+      const i = y*width+x;
+      if (!mask[i]) continue;
+      const j = row + Math.floor(lane.left + (x-bounds.left+.5)*dx);
+      for (const other of others) if (other.mask[j] >= uncertain) { mask[i]=0; break; }
+    }
+  }
+  return true;
+}
+
 export function closerView(w: number, h: number, x: number, y: number) {
   const side = Math.round(Math.max(w, h) / 2);
   const width = Math.min(w, side), height = Math.min(h, side);
@@ -70,18 +193,21 @@ export function personAt(people: Person[], width: number, x: number, y: number) 
 
 /** Restrict the selected mask to its torso's connected component. No bounding-box
  * fallback: it can silently include another person's face or a hand on a shoulder. */
-export function isolate(people: Person[], selected: number, width: number, height: number) {
+export function isolate(people: Person[], selected: number, width: number, height: number,
+    bounds?: {left:number; right:number}) {
   const size = width * height;
   const target = people[selected];
   if (!target || !Number.isSafeInteger(size) || size <= 0 || size > 1280 * 1280 ||
       people.some(p => p.mask.length !== size || !Number.isInteger(p.x) || !Number.isInteger(p.y) ||
         p.x < 0 || p.y < 0 || p.x >= width || p.y >= height)) return null;
+  const from = bounds?.left ?? 0, until = bounds?.right ?? width;
+  if (!(from >= 0 && from <= target.x && target.x < until && until <= width)) return null;
   const seed = target.y * width + target.x;
   if (personAt(people, width, target.x, target.y) !== selected) return null;
   const alpha = new Uint8Array(size);
   let claimed = 0, shared = 0;
   for (let i = 0; i < size; i++) {
-    if (target.mask[i] < confident) continue;
+    if (target.mask[i] < confident || (bounds && (i%width < from || i%width >= until))) continue;
     claimed++;
     if (people.some((p, n) => n !== selected && p.mask[i] >= uncertain)) shared++;
     else alpha[i] = 1;
@@ -105,7 +231,7 @@ export function isolate(people: Person[], selected: number, width: number, heigh
     if (y) add(i - width);
     if (y + 1 < height) add(i + width);
   }
-  if (bottom - top < 80 || right - left < 20 || count < 1000 || count < claimed * .65 || count > size * .93) return null;
+  if (bottom - top < 80 || right - left < 20 || count < 1000 || count < claimed * .65 || count > (until-from) * height * .93) return null;
   for (let i = 0; i < size; i++) if (alpha[i] !== 255) alpha[i] = 0;
   return { alpha, left, right, top, bottom };
 }

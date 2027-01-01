@@ -111,17 +111,18 @@ export function PersonPicker({ mode, file, close, onSolo, onCrop, shirt }: {
     onCancel={e => { e.preventDefault(); close(); }}>
     <div className="sheet-in">
       <button type="button" className="round sheet-close" onClick={close} aria-label="Cancel selection"><Icon name="close" /></button>
-      <h2 id="pick-name">{choices.length ? "Which one is you?" : styling ? "How should I use this photo?" : "Check your photo"}</h2>
+      <h2 id="pick-name">{choices.length === 1 ? "Is this you?" : choices.length ? "Which one is you?" : styling ? "How should I use this photo?" : "Check your photo"}</h2>
       {choices.length && onCrop ? <>
-        <p>Choose your preview to review it alone. Choose a solo photo instead if yours is missing or incomplete.</p>
+        <p>{choices.length === 1 ? "Choose a solo photo if this is someone else or your clothing is cut off." :
+          "Choose your preview. Use a solo photo if yours is missing or incomplete."}</p>
         <div className="solo-options" onTouchEnd={guardMarkerGap}>
-          {choices.map(option => <button type="button" disabled={!ready.includes(option.index)} key={option.index} onClick={() => {
+          {choices.map((option, position) => <button type="button" disabled={!ready.includes(option.index)} key={option.index} onClick={() => {
             if (picked.current) return;
             picked.current = true;
             onCrop(option.file);
           }}>
             <img alt="" src={option.url} onLoad={() => setReady(current => [...current, option.index])} />
-            Review person {option.index + 1}
+            {choices.length === 1 ? "Review this crop" : "Review person " + (position + 1)}
           </button>)}
         </div>
         <p className="photo-notice">The group stays on this device. Only the preview you confirm goes to Cloudflare AI.</p>

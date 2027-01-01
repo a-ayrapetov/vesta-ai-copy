@@ -33,25 +33,39 @@ export async function sellerFrame(address: string, signal?: AbortSignal) {
     url.searchParams.set("height","510");
     const timeout = AbortSignal.timeout(2500);
     const stop = signal ? AbortSignal.any([timeout,signal]) : timeout;
-    const response = await fetch(url.href,{ method:"GET",signal:stop,credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",headers:{accept:"image/jpeg,image/png"} });
-    const type = response.headers.get("content-type")?.split(";")[0];
-    const size = Number(response.headers.get("content-length"));
-    if (response.status !== 200 || response.redirected || !type || !["image/jpeg","image/png"].includes(type) ||
-        !(size > 0 && size <= 3_000_000)) { await response.body?.cancel(); return; }
-    const data = await response.arrayBuffer();
-    if (data.byteLength !== size || stop.aborted) return;
-    const image = await createImageBitmap(new Blob([data], { type }));
+    if (stop.aborted) return;
+    // A fetch signal alone cannot interrupt a pending decoder or detector load.
+    // Abandon the optional hint on either deadline or user cancellation.
+    let abandon!: () => void;
+    const stopped = new Promise<undefined>(resolve => { abandon = () => resolve(undefined); });
+    stop.addEventListener("abort",abandon,{once:true});
     try {
-      if (stop.aborted || image.width < 160 || image.height < 300 || image.width >= image.height || image.height > 510) return;
-      const grid = document.createElement("canvas");
-      grid.width = Math.round(64 * image.width / image.height) * 8;
-      grid.height = 512;
-      grid.getContext("2d")!.drawImage(image,0,0,grid.width,grid.height);
-      const {readPoses} = await import("./bodyPhoto");
-      const top = await readPoses(grid, r=>sellerTop(r.landmarks),stop);
-      if (!top || stop.aborted) return;
-      const digest = await crypto.subtle.digest("SHA-256", data);
-      return {top,sha:Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,"0")).join("")};
-    } finally { image.close(); }
+      return await Promise.race([stopped, inspectSeller(url,stop)]);
+    } finally { stop.removeEventListener("abort",abandon); }
   } catch { return; } // Optional. Preserve the full reference if unavailable.
+}
+
+async function inspectSeller(url: URL, stop: AbortSignal) {
+  const response = await fetch(url.href,{ method:"GET",signal:stop,credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",headers:{accept:"image/jpeg,image/png"} });
+  const type = response.headers.get("content-type")?.split(";")[0];
+  const size = Number(response.headers.get("content-length"));
+  if (response.status !== 200 || response.redirected || !type || !["image/jpeg","image/png"].includes(type) ||
+      !(size > 0 && size <= 3_000_000)) { await response.body?.cancel(); return; }
+  const data = await response.arrayBuffer();
+  if (data.byteLength !== size || stop.aborted) return;
+  const image = await createImageBitmap(new Blob([data], { type }));
+  let grid: HTMLCanvasElement;
+  try {
+    if (stop.aborted || image.width < 160 || image.height < 300 || image.width >= image.height || image.height > 510) return;
+    grid = document.createElement("canvas");
+    grid.width = Math.round(64 * image.width / image.height) * 8;
+    grid.height = 512;
+    grid.getContext("2d")!.drawImage(image,0,0,grid.width,grid.height);
+  } finally { image.close(); }
+  const {readPoses} = await import("./bodyPhoto");
+  const top = await readPoses(grid, r=>sellerTop(r.landmarks),stop);
+  if (!top || stop.aborted) return;
+  const digest = await crypto.subtle.digest("SHA-256", data);
+  if (stop.aborted) return;
+  return {top,sha:Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,"0")).join("")};
 }

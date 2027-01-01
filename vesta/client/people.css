@@ -10,6 +10,7 @@
   font-weight: 600; font-size: .94rem; color: var(--wine); background: var(--white);
   border: 1px solid #c19b95; border-radius: 16px; overflow-wrap: anywhere;
 }
+.people .solo-options button:only-child { grid-column: 1 / -1; justify-self: center; width: min(100%, 16rem); }
 .people .solo-options button:hover, .people .solo-options button:focus-visible { border-color: var(--wine); background: var(--blush); }
 .people .solo-options img { width: 100%; height: min(25dvh, 14rem); object-fit: contain; border-radius: 12px; background: white; }
 .people .coverage { line-height: 1.35; font-size: .94rem; }

@@ -1,5 +1,15 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Recover a reviewable portrait when a group outline fails
+
+- The old picker could find both people, fail both masks and never try individual scans. A face crossing the frame edge could also block every choice. When nothing is usable, scan nonoverlapping areas independently. Use blank space for the detector on a tight crop. Never count that space as part of the subject or borrow pixels from a neighbor. Subtract the other known body masks, match face locations, then require an isolated torso and one person on recheck. Keep the original photo on the device. No automatic submission.
+- Keep all original face detections. Look for smaller faces in up to sixteen additional overlapping regions. Confirm a new location in a centered view with strong evidence in both additional scans. A weaker experimental pass marked a sign, shirt and background as faces. A new tile needs 0.8 confidence. No change to the full-image detector, adult, coverage or fitting checks.
+- Show a centered crop for a single choice and number only available previews for a group. On four close two-person photos at 384 by 740, one previously reached a review. All four now offered one choice each. No photo posts. A rejected intermediate crop included a neighboring shoulder, prompting the wide-mask subtraction. Overlaps can still clip a shirt or hide a choice. These checks do not demonstrate a successful garment render.
+
+## 2027-01-01 UTC | Bound the optional store inspection during fitting
+
+- The 2.5 second store request timer could leave a shopper waiting for a stalled decoder or detector. Race the optional hint against that deadline and cancellation, release late image resources, and use the unmodified listing if the deadline wins. Keep the existing final source and cancellation checks before transmission. A deliberately stalled decoder failed both new controls before the change and passed both afterward.
+
 ## 2027-01-01 UTC | Honor saved-photo removal right up to the fitting upload
 
 - A second tab could remove a saved picture while availability or the store image was loading. A delayed confirmation could still send the old bytes. Preserve the saved source separately from the confirmed crop and recheck both the photo and reset marker inside the final device database read. Start the upload in that same callback only on a match. Never serialize the saved source into the request. A deletion after the network starts cannot recall sent bytes.

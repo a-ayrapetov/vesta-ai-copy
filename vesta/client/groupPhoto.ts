@@ -1,6 +1,6 @@
 import { drawPhoto } from "./photoCanvas";
 import { readPoses } from "./bodyPhoto";
-import { faceLanes, requiresIsolation, closerView, isolate, orderedPeople, personAt, torsoPoint, type Person } from "./subjects";
+import { keepFaceDetection, addFaceScan, sameFaceArea, faceTiles, portraitLanes, portraitPadding, protectNeighbors, requiresIsolation, closerView, isolate, orderedPeople, personAt, torsoPoint, type Person } from "./subjects";
 
 let detector: Promise<import("@mediapipe/tasks-vision").FaceDetector> | undefined;
 
@@ -15,11 +15,44 @@ async function faceSpans(grid: HTMLCanvasElement, signal?: AbortSignal) {
     minDetectionConfidence: .5,
   })).catch(error => { detector = undefined; throw error; });
   const engine = await detector;
-  if (signal?.aborted) throw signal.reason;
-  return engine.detect(grid).detections.map(({boundingBox: box}) => {
-    if (!box) throw new Error("Incomplete face detection");
-    return { x: box.originX, width: box.width };
-  });
+  // The whole-frame result can only gain detections. Nothing leaves the device.
+  function scan(frame: HTMLCanvasElement) {
+    if (signal?.aborted) throw signal.reason;
+    return engine.detect(frame).detections.filter(d=>keepFaceDetection(d.categories[0]?.score, frame === grid)).map(({boundingBox: box}) => {
+      if (!box) throw new Error("Incomplete face detection");
+      return { x: box.originX, y: box.originY, width: box.width, height: box.height };
+    });
+  }
+  let faces = addFaceScan([], scan(grid), 0, 0);
+  const views = faceTiles(grid.width, grid.height);
+  if (!views.length || (views[0].width === grid.width && views[0].height === grid.height)) return faces;
+  const tile = canvas(views[0].width, views[0].height);
+  const pen = tile.getContext("2d")!;
+  const check = canvas(8, 8);
+  let checks = 0;
+  const start = (center: number, span: number, limit: number) =>
+    Math.max(0, Math.min(limit - span, Math.round((center - span / 2) / 8) * 8));
+  for (const {x, y} of views) {
+    if (faces.length > 6) break;
+    pen.drawImage(grid, -x, -y);
+    const proposals = addFaceScan(faces, scan(tile), x, y).slice(faces.length);
+    // A tile can cut a face in half and make its chin look like someone
+    // else. Independently confirm new positions in a centered view.
+    const confirmed = [];
+    for (const box of proposals) {
+      if (++checks > 16) throw new Error("Incomplete face detection");
+      const side = Math.max(128, Math.ceil(Math.max(box.width, box.height) / 2) * 8);
+      check.width = Math.min(grid.width, side);
+      check.height = Math.min(grid.height, side);
+      const left = start(box.x + box.width / 2, check.width, grid.width);
+      const top = start(box.y + box.height / 2, check.height, grid.height);
+      check.getContext("2d")!.drawImage(grid, -left, -top);
+      const seen = addFaceScan([], scan(check), left, top);
+      if (seen.some(f => sameFaceArea(box, f))) confirmed.push(box);
+    }
+    faces = addFaceScan(faces, confirmed, 0, 0);
+  }
+  return faces;
 }
 
 function canvas(width: number, height: number) {
@@ -74,7 +107,7 @@ export async function groupPhoto(file: File, signal?: AbortSignal) {
 }
 
 type Scan = Awaited<ReturnType<typeof detect>>;
-export type GroupPhoto = { source: HTMLCanvasElement; signal?: AbortSignal } & Omit<Scan, "faces" | "group"> & Partial<Pick<Scan, "faces" | "group">>;
+export type GroupPhoto = { source: HTMLCanvasElement; signal?: AbortSignal; bounds?: {left:number; right:number} } & Omit<Scan, "faces" | "group"> & Partial<Pick<Scan, "faces" | "group">>;
 
 export async function separatePortraits(photo: Awaited<ReturnType<typeof groupPhoto>>) {
   const { source, faces, people, signal, width } = photo;
@@ -84,20 +117,45 @@ export async function separatePortraits(photo: Awaited<ReturnType<typeof groupPh
     for (let i = 0; i < people.length && !signal?.aborted; i++) {
       files.push(await cutout(photo, i).catch(() => null));
     }
-    return files;
   }
-  for (const lane of faceLanes(faces, width)) {
+  const lanes = portraitLanes(faces, width, photo.height, files);
+  if (!lanes.length) return files;
+  files.length = 0;
+  for (const lane of lanes) {
     if (signal?.aborted) break;
     const left = Math.round(lane.left * source.width / width);
-    const tile = canvas(Math.round(lane.right * source.width / width) - left, source.height);
-    tile.getContext("2d")!.drawImage(source, -left, 0);
+    const top = Math.round(lane.top * source.height / photo.height);
+    const columns = Math.round(lane.right * source.width / width) - left;
+    const {before,after} = portraitPadding(lane, source.width / width);
+    const tile = canvas(before+columns+after, source.height-top);
+    const pen = tile.getContext("2d")!;
+    pen.fillStyle = "#d6d3cf";
+    pen.fillRect(0,0,tile.width,tile.height);
+    pen.drawImage(source,left,top,columns,tile.height,before,0,columns,tile.height);
     // Never offer the strip itself. Require a face, a body and a clean isolated portrait.
     const scan = await detect(tile, signal).catch(() => null);
     if (!scan || scan.faces.length !== 1 || scan.people.length !== 1) {
       files.push(null);
       continue;
     }
-    files.push(await cutout({source: tile, signal, ...scan}, 0).catch(() => null));
+    // Match the location back to the original, even if the tile missed
+    // the intended subject and found a different person instead.
+    const face = scan.faces[0], sx = tile.width / scan.width * width / source.width;
+    const sy = tile.height / scan.height * photo.height / source.height;
+    if (!sameFaceArea(lane.face, {
+      x:(left-before) * width / source.width + face.x*sx, y:top * photo.height / source.height + face.y*sy,
+      width:face.width*sx, height:face.height*sy
+    })) {
+      files.push(null);
+      continue;
+    }
+    // The neutral border contributes neither pixels nor area to isolation.
+    const bounds = {left:Math.ceil(before*scan.width/tile.width), right:Math.floor((before+columns)*scan.width/tile.width)};
+    if (!protectNeighbors(photo,lane,scan.people[0].mask,scan.width,scan.height,bounds)) {
+      files.push(null);
+      continue;
+    }
+    files.push(await cutout({source: tile, signal, bounds, ...scan}, 0).catch(() => null));
   }
   return files;
 }
@@ -155,7 +213,7 @@ export function portraitFrame(w: number, h: number, cropped: boolean) {
 export async function cutout(group: GroupPhoto, selected: number, tapped?: number): Promise<File | null> {
   const { width, height, source, people, signal } = group;
   if (signal?.aborted) return null;
-  const part = isolate(people, selected, width, height);
+  const part = isolate(people, selected, width, height, group.bounds);
   if (!part || (tapped !== undefined && !part.alpha[tapped])) return null;
   const w = part.right - part.left + 1, h = part.bottom - part.top + 1;
   const scale = Math.min(source.width / width, source.height / height, 1100 / Math.max(w, h));

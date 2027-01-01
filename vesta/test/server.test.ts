@@ -2454,6 +2454,146 @@ test("private selection: live sleeves follow visible elbows and wrists and omit 
   expect(arms?.[0].elbow.x).toBeCloseTo(.78*320);
 });
 
+test.each([[1024,1024],[1024,360],[328,1024],[776,584],[208,184],[136,72],[64,64]])(
+  "group rescan: bound local work and cover all edges of a %i by %i grid",async(w,h)=>{
+    const {faceTiles}=await import("../client/subjects");
+    const tiles=faceTiles(w,h);
+    expect(tiles.length).toBeLessThanOrEqual(16);
+    if(Math.max(w,h)<=192){expect(tiles).toEqual([]);return}
+    for(const t of tiles){
+      expect(t.x>=0&&t.y>=0&&t.width>0&&t.height>0&&t.x+t.width<=w&&t.y+t.height<=h).toBe(true);
+      for(const n of [t.x,t.y,t.width,t.height]) expect(n%8).toBe(0);
+    }
+    for(const x of [0,Math.floor(w/2),w-64])for(const y of [0,Math.floor(h/2),h-64]){
+      expect(tiles.some(t=>t.x<=x&&t.x+t.width>=Math.min(x+64,w)&&t.y<=y&&t.y+t.height>=Math.min(y+64,h))).toBe(true);
+    }
+  });
+
+test("group rescan: preserve every whole-frame face, require strong evidence for new tile proposals", async()=>{
+  const {keepFaceDetection}=await import("../client/subjects");
+  expect(keepFaceDetection(.5,true)).toBe(true);
+  expect(keepFaceDetection(.75,false)).toBe(false);
+  expect(keepFaceDetection(.8,false)).toBe(true);
+  expect(()=>keepFaceDetection(NaN,false)).toThrow("Incomplete face detection");
+});
+
+test("group rescan: a small distant face changes a solo result to a group",async()=>{
+  const {addFaceScan,requiresIsolation}=await import("../client/subjects");
+  const whole=[{x:120,y:120,width:164,height:164}];
+  const tile=[{x:45,y:20,width:42,height:42}];
+  const combined=addFaceScan(whole,tile,624,80);
+  expect(combined).toEqual([whole[0],{x:669,y:100,width:42,height:42}]);
+  expect(requiresIsolation(1,combined.length)).toBe(true);
+  expect(whole).toHaveLength(1);
+  expect(tile[0].x).toBe(45);
+});
+test("group rescan: repeated views of one face are one subject without merging neighboring people",async()=>{
+  const {addFaceScan}=await import("../client/subjects");
+  const first={x:120,y:110,width:100,height:100};
+  const again={x:54,y:56,width:92,height:92};
+  const other={...again,y:169};
+  expect(addFaceScan([first],[again],72,56)).toEqual([first]);
+  expect(addFaceScan([first],[again,other],72,56)).toHaveLength(2);
+  expect(addFaceScan([first,{...first,x:235}],[again],72,56)).toHaveLength(2);
+  expect(addFaceScan([first],[again,{...again,x:68}],72,56)).toHaveLength(2);
+  expect(addFaceScan([], [again,other],72,56)).toHaveLength(2);
+});
+test("group rescan: ambiguous or invalid face geometry cannot authorize the solo path",async()=>{
+  const {addFaceScan}=await import("../client/subjects");
+  const b={x:12,y:10,width:32,height:32};
+  for(const bad of [{...b,x:NaN},{...b,width:0},{...b,height:Infinity}]){
+    expect(()=>addFaceScan([b],[bad],0,0)).toThrow("Incomplete face detection");
+  }
+});
+
+test("group rescue: a single option gets a solo review, never an unexplained number",async()=>{
+  const {default: picker}=await import("../client/PersonPicker.tsx?raw");
+  const {readFileSync}=await import("node:fs");
+  const styles=readFileSync("client/people.css","utf8");
+  expect(picker).toContain('choices.length === 1 ? "Is this you?"');
+  expect(picker).toContain('choices.length === 1 ? "Review this crop"');
+  expect(picker).toContain("Choose a solo photo if this is someone else or your clothing is cut off.");
+  expect(picker).toContain("Review person");
+  expect(styles).toContain(".solo-options button:only-child");
+});
+
+test("group rescue: a tight face gets neutral space without borrowing any adjacent pixels",async()=>{
+  const {portraitPadding, isolate}=await import("../client/subjects");
+  expect(portraitPadding({left:476,right:1024,face:{x:509,width:288}},2)).toEqual({before:510,after:122});
+  expect(portraitPadding({left:0,right:458,face:{x:228,width:216}},2)).toEqual({before:0,after:0});
+  const person={x:100,y:64,mask:new Uint8Array(320*128)};
+  for(let y=0;y<128;y++)person.mask.fill(255,y*320+90,y*320+230);
+  expect(isolate([person],0,320,128)).toBeTruthy();
+  expect(isolate([person],0,320,128,{left:90,right:230})).toBeNull();
+  expect(isolate([person],0,320,128,{left:115,right:275})).toBeNull();
+  const crop=isolate([person],0,320,128,{left:95,right:280});
+  expect(crop?.left).toBe(95);
+  expect(crop?.alpha[64*320+94]).toBe(0);
+});
+
+test("group rescue: remove a neighboring shoulder even when a narrow scan sees one person",async()=>{
+  const {protectNeighbors}=await import("../client/subjects");
+  const mask=new Uint8Array(24*12).fill(255);
+  const left={x:6,y:10,mask:new Uint8Array(24*12)};
+  const right={x:19,y:10,mask:new Uint8Array(24*12)};
+  left.mask.fill(80,24*9,24*9+14);
+  right.mask.fill(255,24*9+12,24*10);
+  const region={left:12,right:24,top:3};
+  const bounds={left:2,right:14};
+  expect(protectNeighbors({people:[left,right],width:24,height:12},region,mask,16,9,bounds)).toBe(true);
+  expect([...mask.slice(16*6+2,16*6+7)]).toEqual([0,0,255,255,255]);
+  expect(protectNeighbors({people:[left,right,{...right,x:14}],width:24,height:12},region,mask,16,9,bounds)).toBe(false);
+  expect(left.mask[24*9+13]).toBe(80);
+});
+
+test("group rescue: retry independent scans when both original masks failed",async()=>{
+  const {portraitLanes}=await import("../client/subjects");
+  const pair=[{x:512,y:118,width:287,height:287},{x:216,y:205,width:227,height:227}];
+  const lanes=portraitLanes(pair,1024,768,[null,null]);
+  expect(lanes.map(l=>[l.left,l.right])).toEqual([[0,478],[478,1024]]);
+  expect(lanes.map(l=>l.face)).toEqual([pair[1],pair[0]]);
+  expect(portraitLanes(pair,1024,768,[new Blob(),null])).toEqual([]);
+  expect(portraitLanes(pair.slice(1),1024,768,[null,null])).toEqual([]);
+});
+test.each([[472,45,229,289,225],[768,202,250,465,318]])(
+ "group rescue: a clipped neighbor at %i px is masked away, never offered",async(w,x,size,x2,size2)=>{
+  const {portraitLanes}=await import("../client/subjects");
+  const pair=[{x,y:322,width:size,height:size},{x:x2,y:300,width:size2,height:size2}];
+  const lanes=portraitLanes(pair,w,1024,[]);
+  expect(lanes).toHaveLength(1);
+  expect(lanes[0].face).toEqual(pair[0]);
+  expect(lanes[0].right).toBeLessThanOrEqual(x2-.08*size2);
+  expect(lanes[0].left).toBe(0);
+  const mirror=pair.map(f=>({...f,x:w-f.x-f.width}));
+  const reflected=portraitLanes(mirror,w,1024,[]);
+  expect(reflected).toHaveLength(1);
+  expect(reflected[0].left).toBe(w-lanes[0].right);
+});
+test("group rescue: overlapping faces, missing geometry and out-of-frame targets stay closed",async()=>{
+  const {portraitLanes}=await import("../client/subjects");
+  const a={x:0,y:30,width:220,height:220},b={...a,x:250};
+  for(const bad of [{...b,x:219},{...b,x:NaN},{...b,y:Infinity},{...b,height:-1},{...b,x:500}]){
+    expect(portraitLanes([a,bad],480,720,[])).toEqual([]);
+  }
+  expect(portraitLanes([a,{...b,y:-2}],480,720,[]).map(s=>s.face)).toEqual([a]);
+  expect(portraitLanes(Array(7).fill(a),480,720,[])).toEqual([]);
+});
+
+test("group rescue: keep the foreground when a smaller face is above it",async()=>{
+  const {portraitLanes}=await import("../client/subjects");
+  const left={x:216,y:205,width:227,height:227};
+  const right={x:509,y:117,width:288,height:288};
+  const high={x:288,y:20,width:84,height:84};
+  const lanes=portraitLanes([right, high, left],1024,768,[null,null]);
+  expect(lanes.map(s=>s.face)).toEqual([left,right]);
+  expect(lanes[0].top).toBeGreaterThan(104);
+  expect(lanes[0].top).toBeLessThan(205);
+  expect(lanes[1].top).toBe(0);
+  expect(lanes[0].right).toBe(lanes[1].left);
+  const lower={...high,y:384};
+  expect(portraitLanes([left,right,lower],1024,768,[]).map(s=>s.face)).toEqual([right]);
+});
+
 test("real groups: a second face prevents an original from reaching the solo form even when bodies are missed",async()=>{
   const {requiresIsolation,faceLanes}=await import("../client/subjects");
   expect(requiresIsolation(0,2)).toBe(true);
@@ -2754,6 +2894,30 @@ test.each(["eligible","stale","wider portrait","distant face","no hint","out of 
   expect(r.status).toBe(mode==="rejected output"?503:200);
   expect(aiCalls.filter(isTryOn)).toHaveLength(0);
 });
+test.each(["deadline","cancel"])("seller portrait: a stalled decoder releases the fitting on %s", async mode=>{
+  const {sellerFrame}=await import("../client/sellerFrame");
+  const deadline = new AbortController(), cancel = new AbortController();
+  const timer = vi.spyOn(AbortSignal,"timeout").mockReturnValue(deadline.signal);
+  const close = vi.fn();
+  let resolve!: (value:unknown)=>void, started!: ()=>void;
+  const decoding = new Promise(ready=>{ resolve=ready; });
+  const waiting = new Promise<void>(ready=>{ started=ready; });
+  vi.stubGlobal("fetch",async()=>new Response("jpg",{headers:{"content-type":"image/jpeg","content-length":"3"}}));
+  vi.stubGlobal("createImageBitmap",()=>{ started(); return decoding; });
+  try {
+    const hint=sellerFrame("https://cdn.shopify.com/s/files/1/p.jpg",cancel.signal);
+    await waiting;
+    expect(timer).toHaveBeenCalledWith(2500);
+    (mode==="deadline"?deadline:cancel).abort();
+    const result=await Promise.race([hint,new Promise<string>(done=>setTimeout(()=>done("still waiting"),25))]);
+    expect(close).not.toHaveBeenCalled();
+    resolve({width:340,height:510,close});
+    await hint;
+    expect(close).toHaveBeenCalledTimes(1);
+    expect(result).toBeUndefined();
+  } finally { timer.mockRestore(); }
+});
+
 test("seller portrait: require a single reliable face above clear shoulders and sleeves",async()=>{
   const {sellerTop}=await import("../client/sellerFrame");
   const one=Array.from({length:33},()=>({x:.5,y:.6,visibility:.98}));
