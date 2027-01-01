@@ -3,13 +3,14 @@ import type { Item } from "../shared/types";
 import { useMine } from "./Mine";
 import { photoAt } from "./api";
 import { avatar, dress, fabrics } from "./fittingSketch";
-import { proportions, tracked } from "./fittingShape";
+import { proportions, cameraPose, upperOnly } from "./fittingShape";
 import "./LocalFitting.css";
 
 type Pieces = Awaited<ReturnType<typeof fabrics>>;
 type Snapshot = (file: File) => void;
 
 function Live({ pieces, snapshot }: { pieces: Pieces; snapshot: Snapshot }) {
+  const shirt = upperOnly(pieces.map(p => p.kind));
   const video = useRef<HTMLVideoElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
   const [active, setActive] = useState(false);
@@ -47,10 +48,15 @@ function Live({ pieces, snapshot }: { pieces: Pieces; snapshot: Snapshot }) {
       await camera.play();
       if (signal.aborted) return;
       setReady(true);
-      setMessage("Stand back so your shoulders and hips are visible.");
+      const kinds = pieces.map(p => p.kind);
+      const guide = shirt ? "Face the camera alone. Show both shoulders and your chest." : "Face the camera alone. Show your shoulders and hips.";
+      setMessage(guide);
       if (!pieces.length) return;
       const { readPoses } = await import("./bodyPhoto");
       const frame = document.createElement("canvas");
+      const silhouette = document.createElement("canvas");
+      const mask = silhouette.getContext("2d")!;
+      let alpha: ImageData | undefined;
       const pixels = frame.getContext("2d")!, ctx = layer.getContext("2d")!;
       while (!signal.aborted) {
         const w = camera.videoWidth, h = camera.videoHeight;
@@ -62,7 +68,23 @@ function Live({ pieces, snapshot }: { pieces: Pieces; snapshot: Snapshot }) {
             frame.height = Math.max(8, Math.round(56 * h / Math.max(w,h)) * 8);
           }
           pixels.drawImage(camera, 0, 0, frame.width, frame.height);
-          const pose = await readPoses(frame, result => tracked(result.landmarks, w, h), signal);
+          const pose = await readPoses(frame, result => {
+            const placement = cameraPose(result.landmarks, w, h, kinds);
+            if (!placement?.cropped) return placement;
+            // Clip a close-up to the person before releasing the detector's mask.
+            const outline = result.segmentationMasks?.[0];
+            if (!outline) return;
+            if (!alpha || alpha.width !== outline.width || alpha.height !== outline.height) {
+              silhouette.width = outline.width;
+              silhouette.height = outline.height;
+              alpha = mask.createImageData(outline.width, outline.height);
+            }
+            const values = outline.getAsFloat32Array();
+            if (values.length * 4 !== alpha.data.length) return;
+            for (let i=0; i<values.length; i++) alpha.data[4*i+3] = (values[i] - .48) * 850;
+            mask.putImageData(alpha,0,0);
+            return placement;
+          }, signal);
           if (signal.aborted) return;
           ctx.clearRect(0,0,w,h);
           if (pose) {
@@ -73,8 +95,14 @@ function Live({ pieces, snapshot }: { pieces: Pieces; snapshot: Snapshot }) {
             ctx.translate(0,-175);
             dress(ctx, proportions(170, 95, 80, 99), pieces, pose);
             ctx.restore();
+            if (pose.cropped) {
+              ctx.save();
+              ctx.globalCompositeOperation = "destination-in";
+              ctx.drawImage(silhouette,0,0,w,h);
+              ctx.restore();
+            }
           }
-          setMessage(pose ? "Live sketch · Video stays on this device." : "Face the camera alone. Show your shoulders and hips.");
+          setMessage(!pose ? guide : pose.cropped ? "Upper-body sketch · Video stays on this device." : "Live sketch · Video stays on this device.");
         }
         // No queued frames on slow devices.
         await new Promise<void>(resolve => { timer = window.setTimeout(resolve, 85); });
@@ -90,7 +118,7 @@ function Live({ pieces, snapshot }: { pieces: Pieces; snapshot: Snapshot }) {
       window.removeEventListener("pagehide", close);
       stop();
     };
-  }, [active, pieces]);
+  }, [active, pieces, shirt]);
 
   const capture = () => {
     const camera = video.current!;
@@ -120,7 +148,7 @@ function Live({ pieces, snapshot }: { pieces: Pieces; snapshot: Snapshot }) {
       </div>
       <p className="quiet">Only a snapshot you confirm goes to Cloudflare AI. We don’t save it on our servers.</p>
     </> : <>
-      <p>See a moving sketch over your clothes. Face the camera alone and stand back. For adults 18 and over.</p>
+      <p>See a moving sketch over your clothes. Face the camera alone. {shirt ? "Show both shoulders and your chest." : "Stand back so your shoulders and hips are in view."} For adults 18 and over.</p>
       <p className="quiet">Video stays on this device. Only a photo you confirm goes to Cloudflare AI. We don’t save it on our servers.</p>
       {error && <p role="alert">{error}</p>}
       <button type="button" className="button main" onClick={() => setActive(true)}>Start live preview</button>

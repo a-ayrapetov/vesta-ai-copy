@@ -1,11 +1,11 @@
 import { garmentOf } from "../worker/words";
 import type { Item } from "../shared/types";
 import { photoAt } from "./api";
-import { canSketch, layers, proportions, tracked } from "./fittingShape";
+import { canSketch, layers, proportions, shoulderPanel, tracked } from "./fittingShape";
 
 export type Shape = ReturnType<typeof proportions>;
 type Canvas = CanvasRenderingContext2D;
-type Piece = { item: Item; kind: ReturnType<typeof garmentOf>; swatch: HTMLCanvasElement };
+type Piece = { item: Item; kind: ReturnType<typeof garmentOf>; swatch: HTMLCanvasElement; side?: HTMLCanvasElement };
 
 // Sample fabric, never paste a retailer's model onto the shopper. Pose detection on
 // the product runs locally. Flat lays use the centre. Keep video and product canvases
@@ -108,6 +108,45 @@ function sleeve(ctx: Canvas, piece: Piece, from: Joint, to: Joint, width: number
 }
 
 function upper(ctx: Canvas, shape: Shape, piece?: Piece, pose?: Pose) {
+  // The silhouette clips this wider yoke. Do not draw stand-alone arms when
+  // elbow and wrist positions are out of frame. Leave the face and neck clear.
+  if (pose?.cropped && piece && shoulderPanel(piece.item.name)) {
+    const jacket = piece.kind === "outerwear";
+    const collared = jacket || /\b(?:oxford|button|polo|blouse|shirt)\b/i.test(piece.item.name) &&
+      !/\b(?:tee|t[- ]?shirt)\b/i.test(piece.item.name);
+    const opening = collared ? "M-40 118 Q-29 146 0 165 Q29 146 40 118" : "M-40 118 C-40 177 40 177 40 118";
+    // Use a side swatch for a button front. Sampling the centre would turn
+    // one button or a placket into a stripe as wide as the torso.
+    let fabric = piece;
+    if (collared && !piece.side) {
+      const cloth = document.createElement("canvas");
+      cloth.width = 48;
+      cloth.height = 160;
+      cloth.getContext("2d")!.drawImage(piece.swatch, 6, 8, 48, 160, 0, 0, 48, 160);
+      piece.side = cloth;
+    }
+    if (piece.side) fabric = { ...piece, swatch: piece.side };
+    panel(ctx, opening+" Q144 115 179 161 L160 303 L110 310 L104 480 H-104 L-110 310 L-160 303 L-179 161 Q-144 115 -40 118 Z",
+      -180,110,360,380,fabric);
+    if (collared) {
+      ctx.lineWidth = 1.5;
+      ctx.strokeStyle = "#301b2840";
+      ctx.stroke(new Path2D("M-5 165V480 M5 165V480"));
+      for (let i=188;i<480;i+=44) {
+        ctx.beginPath(); ctx.arc(0,i,2.8,0,2*Math.PI);
+        ctx.fillStyle = "#fff8ea99";
+        ctx.fill(); ctx.stroke();
+      }
+      for (const side of [-1,1]) {
+        ctx.save();
+        ctx.scale(side,1);
+        panel(ctx,"M40 118 Q29 146 0 165 L42 189 L60 128 Z",0,118,60,72,fabric);
+        if (jacket) ctx.stroke(new Path2D("M60 128 L72 185 L55 182 L64 201 L0 277"));
+        ctx.restore();
+      }
+    }
+    return;
+  }
   const c = shape.chest / 2 + 9, waist = shape.waist / 2 + 12, hips = shape.hips / 2 + 13;
   const shoulder = c * .86 + 22;
   const dress = piece?.kind === "dress";
@@ -117,7 +156,7 @@ function upper(ctx: Canvas, shape: Shape, piece?: Piece, pose?: Pose) {
   const short = !piece || /\b(tee|t[- ]?shirt|short sleeve)\b/i.test(piece.item.name);
   const end = short ? 295 : 495;
   const cuff = shoulder + (short ? 57 : 100);
-  if (!/\b(tank|sleeveless|cami)\b/i.test(piece?.item.name ?? "")) {
+  if (shoulderPanel(piece?.item.name ?? "")) {
     if (pose && piece) {
       for (const arm of pose.arms) sleeve(ctx,piece,arm.shoulder,arm.elbow,pose.span*.33,short);
     } else for (const dir of [1,-1]) {
@@ -132,7 +171,7 @@ function upper(ctx: Canvas, shape: Shape, piece?: Piece, pose?: Pose) {
   const path = 'M-36 157 Q0 213 36 157 L'+shoulder+' 178 '+side+' Q0 '+(hem+22)+' '+(-edge)+' '+hem+
     ' Q'+(-hips)+' 452 '+(-waist)+' 370 Q'+(-c-6)+' 265 '+(-shoulder)+' 178 Z';
   panel(ctx, path,-w,154,2*w,hem-134,piece);
-  if (piece && pose && !short && !/\b(tank|sleeveless|cami)\b/i.test(piece.item.name)) {
+  if (piece && pose && !short && shoulderPanel(piece.item.name)) {
     for (const arm of pose.arms) if (arm.wrist) sleeve(ctx,piece,arm.elbow,arm.wrist,pose.span*.265);
   }
   if (piece?.kind === "outerwear") {

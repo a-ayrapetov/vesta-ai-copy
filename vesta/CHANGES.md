@@ -1,5 +1,11 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | A local camera preview for shoulders-up photos
+
+- Use both visible shoulders, face position and the actual silhouette to sketch a top or jacket when the hips are below the frame. Never infer a whole outfit from a headshot. Keep the full-body rules for other pieces.
+- Anchor a cropped snapshot in the visible chest when hidden hip estimates would place it outside the picture. Leave obscured and incomplete subjects blocked. Do not change the separate upload confirmation or AI checks.
+- Two real photos used as local simulated video both produced a shirt overlay and a separate snapshot review without an upload. These are rough sketches. A physical phone and motion in poor lighting still need testing.
+
 ## 2027-01-01 UTC | Cropped photos with a plain shirt
 
 - Permit a visible neckline and unobstructed upper chest for one plain shirt when the waist is out of frame. Independently inspect the person and the garment. Keep the full-front requirement for unclear or patterned products and the existing dedicated checks for chest details.

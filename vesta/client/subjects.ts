@@ -1,5 +1,23 @@
 /** Coordinates and confidence masks are in the detector's pixel grid, never in CSS pixels. */
 export interface Person { x: number; y: number; mask: Uint8Array }
+/** A close snapshot can have both inferred hips a full frame below the camera.
+ * Use a point just below the shoulders in that case. Never clamp a missing torso to an edge. */
+export function torsoPoint(points: {x:number; y:number; visibility:number}[], width: number, height: number) {
+  const [a,b,l,r] = [11,12,23,24].map(i => points[i]);
+  const chest = (k: "x" | "y") => .35 * (a[k] + b[k]) + .15 * (l[k] + r[k]);
+  let x = Math.round(chest("x") * width), y = Math.round(chest("y") * height);
+  if (y >= height && l.y >= 1 && r.y >= 1 && [a,b].every(p =>
+    p.visibility >= .8 && p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1)) {
+    const span = Math.abs(a.x-b.x) * width;
+    const room = (1 - Math.max(a.y,b.y)) * height;
+    if (span >= 20 && room >= span * .22 && Math.abs(a.y-b.y) * height < span * .5) {
+      x = Math.round((a.x+b.x) * width / 2);
+      y = Math.round((a.y+b.y) * height / 2 + span * .17);
+    }
+  }
+  if (!(x >= 0 && x < width && y >= 0 && y < height)) throw new Error("Person out of frame");
+  return {x,y};
+}
 export const orderedPeople = (people: Person[]) => [...people].sort((a, b) => a.x - b.x || a.y - b.y);
 
 /** Check the actual displayed photo and tap size. The detection grid stays unchanged. */

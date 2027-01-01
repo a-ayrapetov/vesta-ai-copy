@@ -1,6 +1,6 @@
 import { drawPhoto } from "./photoCanvas";
 import { readPoses } from "./bodyPhoto";
-import { closerView, isolate, orderedPeople, personAt, type Person } from "./subjects";
+import { closerView, isolate, orderedPeople, personAt, torsoPoint, type Person } from "./subjects";
 
 function canvas(width: number, height: number) {
   const c = document.createElement("canvas");
@@ -25,10 +25,7 @@ async function detect(source: HTMLCanvasElement, signal?: AbortSignal) {
       if (!Number.isFinite(raw[i])) throw new Error("Incomplete outline");
       mask[i] = Math.max(0, Math.min(255, raw[i] * 255));
     }
-    // A chest point works for partial portraits as well as standing people.
-    const chest = (k: "x" | "y") => .35 * (points[11][k] + points[12][k]) + .15 * (points[23][k] + points[24][k]);
-    const x = Math.round(chest("x") * grid.width), y = Math.round(chest("y") * grid.height);
-    if (!(x >= 0 && x < grid.width && y >= 0 && y < grid.height)) throw new Error("Person out of frame");
+    const {x,y} = torsoPoint(points, grid.width, grid.height);
     return { x, y, mask };
   })), signal);
   return { people, width: grid.width, height: grid.height };

@@ -2395,6 +2395,66 @@ test("private selection: live sleeves follow visible elbows and wrists and omit 
   expect(arms?.[0].elbow.x).toBeCloseTo(.78*320);
 });
 
+test("live selfie: cropped sleeve coverage follows the silhouette beyond both shoulder joints",async()=>{
+  const { shoulderPanel }=await import("../client/fittingShape");
+  expect(shoulderPanel("Button-down Oxford shirt")).toBe(true);
+  expect(shoulderPanel("Leather jacket")).toBe(true);
+  expect(shoulderPanel("Sleeveless shirt")).toBe(false);
+  expect(shoulderPanel("Silk cami")).toBe(false);
+  expect(shoulderPanel("Tank top")).toBe(false);
+  const {default:sketch}=await import("../client/fittingSketch.ts?raw");
+  expect(sketch).toContain("pose?.cropped");
+});
+test("live selfie: place the review marker inside the visible torso when the hips are out of frame",async()=>{
+  const { torsoPoint }=await import("../client/subjects");
+  const pts=Array.from({length:33},()=>({x:.5,y:1.75,visibility:.01}));
+  pts[11]={x:.8,y:.76,visibility:.97};
+  pts[12]={x:.2,y:.74,visibility:.99};
+  const {x,y}=torsoPoint(pts,400,320);
+  expect(x).toBe(200);
+  expect(y).toBeGreaterThan(244);
+  expect(y).toBeLessThan(319);
+  pts[12].visibility=.1;
+  expect(()=>torsoPoint(pts,400,320)).toThrow("Person out of frame");
+  pts[12].visibility=.99;
+  pts[11].y=pts[12].y=.99;
+  expect(()=>torsoPoint(pts,400,320)).toThrow("Person out of frame");
+  pts[11].y=pts[12].y=.3;
+  pts[23]=pts[24]={x:.5,y:.8,visibility:.99};
+  expect(torsoPoint(pts,400,320)).toEqual({x:200,y:144});
+});
+test("live selfie: a shirt follows visible shoulders when the hips are below the camera", async () => {
+  const { cameraPose, tracked } = await import("../client/fittingShape");
+  const model = Array.from({length:33},()=>({x:.5, y:1.2, visibility:.1}));
+  model[0]={x:.59,y:.39,visibility:.99};
+  model[11]={x:.79,y:.76,visibility:.99};
+  model[12]={x:.22,y:.72,visibility:.99};
+  const pose = cameraPose([model],480,416,["top"]);
+  expect(pose?.cropped).toBe(true);
+  expect(pose?.span).toBeCloseTo(Math.hypot(480*.57,416*.04));
+  expect(pose?.arms).toEqual([]);
+  expect(pose?.length).toBeGreaterThan(416-pose!.y);
+  expect(cameraPose([model],480,416,["top","outerwear"])?.cropped).toBe(true);
+  expect(tracked([model],480,416)).toBeUndefined();
+  for (const kinds of [[],["dress"],["bottom"],["hosiery"],["outerwear","shoes"],["top","bottom"]])
+    expect(cameraPose([model],480,416,kinds)).toBeUndefined();
+  expect(cameraPose([model,model],480,416,["top"])).toBeUndefined();
+  expect(cameraPose([],480,416,["top"])).toBeUndefined();
+  for (const [i,patch] of [[11,{visibility:.4}],[12,{x:0}],[0,{visibility:.3}],[0,{y:.75}],
+    [0,{x:.03}],[12,{y:.15}],[11,{x:.19}],[0,{x:NaN}],[11,{y:NaN}],[23,{y:.9,visibility:.94}]] as const) {
+    const uncertain=model.map((p,n)=>n===i?{...p,...patch}:p);
+    expect(cameraPose([uncertain],480,416,["top"])).toBeUndefined();
+  }
+});
+test("live selfie: keep full tracking for outfits and require a silhouette for a cropped shirt", async () => {
+  const {cameraPose}=await import("../client/fittingShape");
+  const pose=Array.from({length:33}, (_,i) => ({x:i%2 ? .65 : .35,y:i<20 ? .23 : .5,visibility:.9}));
+  expect(cameraPose([pose],320,480,["top","bottom"])?.cropped).toBe(false);
+  const {default:ui}=await import("../client/LocalFitting.tsx?raw");
+  expect(ui).toContain("segmentationMasks");
+  expect(ui).toContain("destination-in");
+  expect(ui).toContain("Upper-body sketch");
+});
 test("simpler fitting: the private avatar follows height and each My Fit measurement independently", async () => {
   const { proportions, tracked } = await import("../client/fittingShape");
   const a = proportions(170, 90, 75, 98);
