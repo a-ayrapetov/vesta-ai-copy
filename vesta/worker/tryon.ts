@@ -1031,9 +1031,12 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
           why = "I couldn't check the shirt details. Your photo is unchanged.";
           break;
         }
-        // A folded or open collar can show just one tip. Require the pair only
-        // when both are confirmed on the store shirt. Do not buy a collar retry.
-        if (construction.collarPoints === "both" && (actual === "unclear" || actual.collarPoints !== "both")) {
+        // Enforce both confirmed buttons and confirmed plain tips. One
+        // visible tip cannot establish the construction of the other.
+        // The pocket check below still handles unreadable shirt fronts.
+        const tips = construction.collarPoints;
+        if ((tips === "both" && (actual === "unclear" || actual.collarPoints !== "both")) ||
+            (tips === "neither" && actual !== "unclear" && actual.collarPoints !== "neither")) {
           stage = "collar";
           why = "I couldn't match the collar buttons on the store shirt. Your photo is unchanged.";
           canReview = true;

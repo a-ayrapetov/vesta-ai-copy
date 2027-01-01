@@ -1,5 +1,10 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Protect plain collar tips as well as button-downs
+
+- Vesta could accept added buttons on a shirt with two confirmed plain tips. Ask for plain tips and require them again on the preview, including after a permitted pocket retry. Do not pay for a new drawing on a collar failure. A store image that shows only one tip or obscures the tips still cannot establish the pair. Keep unreadable pocket handling, adult, coverage, pose and identity checks unchanged.
+- Six of sixteen controls first failed, including five incorrect approvals and a missing prompt instruction. All 64 focused checks passed after the fix. No extra inference step. Fourteen separate Clef checks on two views of seven prior previews used $0.002301 in the private test counter. All five plain collars scored above 0.92 on both views. Both buttoned collars scored below 0.86 for buttons. Keep the existing Qwen inspection. No new fitting was drawn in this test, and this small comparison does not establish the real approval rate.
+
 ## 2027-01-01 UTC | One drawing per confirmed close shirt portrait
 
 - A tight plain-shirt portrait could pay for a switch from Pruna to the general editor, including when the first preview failed a pocket check. If the second reservation was declined, the refusal could hide the photo review option. Use the existing tight framing test on the original regardless of whether the browser has a store image hint. End that request after one drawing. Keep the same inspection of a potentially usable preview. A rejected adult or coverage check never enables photo review.

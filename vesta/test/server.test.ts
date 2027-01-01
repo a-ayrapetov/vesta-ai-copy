@@ -3412,6 +3412,8 @@ test.each([
   ["both", "neither", 503], ["both", "one", 503], ["both", "unclear", 503],
   ["both", "both", 200], ["one", "neither", 200], ["neither", "neither", 200],
   ["unclear", "neither", 200], ["both", "invalid", 503],
+  ["neither", "both", 503], ["neither", "one", 503], ["neither", "unclear", 503],
+  ["one", "both", 200], ["unclear", "both", 200],
 ] as const)("shirt collar: store %s and preview %s, keep one draw and two inspections",async(sold,shown,status)=>{
   const image=await changedShirt();
   const readings=[sold,shown];
@@ -3430,6 +3432,7 @@ test.each([
   expect(dedicated).toHaveLength(1);
   expect(dedicated[0].input.prompt).not.toContain("This evidence");
   expect(dedicated[0].input.prompt.includes("button on each collar tip")).toBe(sold==="both");
+  if(sold==="neither")expect(dedicated[0].input.prompt).toContain("plain collar tips");
   if(status===503 && shown!=="invalid")expect(r.text).toMatch(/collar buttons/i);
 });
 
@@ -3456,9 +3459,10 @@ test("shirt inspection: temperature zero only for construction and head measurem
   expect(other.every(c=>c.input.temperature===undefined)).toBe(true);
 });
 
-test("shirt collar: keep the store collar requirement after a pocket retry",async()=>{
+test.each([["both","neither"],["neither","both"],["neither","one"]] as const)(
+  "shirt collar: keep the store collar requirement after a pocket retry, %s to %s",async(sold,shown)=>{
   const image=await changedShirt();
-  const readings=[["zero","both"],["one","both"],["zero","neither"]];
+  const readings=[["zero",sold],["one",sold],["zero",shown]];
   let inspections=0;
   const {browser,aiCalls}=await server({env:{AI_GATEWAY:"vesta"},ai:c=>{
     if(c.model==="pruna/p-image-try-on")return {result:{image}};

@@ -37,7 +37,9 @@ export function shirtConstruction(env: Env, photo: Photo) {
 export function shirtDetails({pockets:count, collarPoints}: Construction) {
   const tips = collarPoints === "both"
     ? " Fasten the button-down collar with one visible button on each collar tip, separate from the center row of buttons."
-    : "";
+    : collarPoints === "neither"
+      ? " Keep both plain collar tips free of buttons. Copy any center buttons separately."
+      : "";
   const chest = count === "zero"
     ? "The shirt has zero chest pockets. Keep continuous fabric on each side of the front opening, without added patch edges or openings."
     : "The shirt has " + count + " chest pocket" + (count === "one" ? "" : "s") + ". Copy the exact pocket placement.";
