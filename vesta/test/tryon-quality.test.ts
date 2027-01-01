@@ -361,7 +361,7 @@ test.each([
     const prompt = String(form.get("prompt"));
     const { preserved, rest } = checks[attempt].questions;
     const { match3 } = productChecks[attempt].questions;
-    const source = kind === "top" ? 2 : 3;
+    const source = kind === "top" || kind === "bottom" ? 2 : 3;
     expect(match3.instructions).toContain("exact " + kind + " for sale in image " + source);
     if (kind === "dress") {
       expect(rest).toBeUndefined();
@@ -387,10 +387,11 @@ test.each([
 });
 
 test("a corrected second attempt is checked against the same original product", async () => {
-  const { answer, checks, drawn } = await preview(["Denim shorts"], [{ match3: 0.02 }, { match3: 0.95 }]);
+  const { answer, checks, productChecks, drawn } = await preview(["Denim shorts"], [{ match3: 0.02 }, { match3: 0.95 }]);
   expect(answer.status).toBe(200);
   expect(drawn).toBe(2);
-  expect(checks[1].images[2]).toEqual(checks[0].images[2]);
+  expect(productChecks[0].images[1]).toBeDefined();
+  expect(productChecks[1].images[1]).toEqual(productChecks[0].images[1]);
   expect(checks[1].questions.preserved.instructions).toMatch(/top/i);
 });
 

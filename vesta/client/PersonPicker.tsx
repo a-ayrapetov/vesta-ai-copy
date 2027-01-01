@@ -28,14 +28,19 @@ function StylingChoices({ choose, disabled }: { choose: (intent: "me" | "look") 
   </div>;
 }
 
-export function PersonPicker({ mode, file, close, onSolo }: {
+export function PersonPicker({ mode, file, close, onSolo, onCrop }: {
   mode: "ask" | "tryon"; file: File; close: () => void;
   onSolo: (intent?: "look" | "me", allowBasics?: boolean) => void;
+  onCrop?: (file: File) => void;
 }) {
   const [allowBasics, setAllowBasics] = useState(false);
   const dialog = useRef<HTMLDialogElement>(null);
   const [photo, setPhoto] = useState<GroupPhoto>();
   const [problem, setProblem] = useState("");
+  const [choices, setChoices] = useState<{ index: number; file: File; url: string }[]>([]);
+  const [separating, setSeparating] = useState(false);
+  const picked = useRef(false);
+  const [ready, setReady] = useState<number[]>([]);
   const frame = useRef<HTMLDivElement>(null);
   const styling = mode === "ask" && photo?.people.length === 1;
 
@@ -44,15 +49,44 @@ export function PersonPicker({ mode, file, close, onSolo }: {
     sheet.showModal();
     const job = new AbortController();
     const { signal } = job;
-    void import("./groupPhoto").then(m => m.groupPhoto(file, signal)).then(data => {
+    const urls: string[] = [];
+    void import("./groupPhoto").then(async m => {
+      const data = await m.groupPhoto(file, signal);
       if (signal.aborted) return;
-      if (data.people.length > 1) setProblem("Choose a solo photo or crop it first. Nothing was sent.");
-      else setPhoto(data);
+      if (data.people.length > 1) {
+        // A group never enters the submit-ready state. The shopper chooses a
+        // specific image, not a position that can shift as the layout changes.
+        if (mode === "tryon" && onCrop) {
+          setSeparating(true);
+          const options = [];
+          for (let index = 0; index < data.people.length; index++) {
+            if (signal.aborted) return;
+            const isolated = await m.cutout(data, index).catch(() => null);
+            if (!isolated || signal.aborted) continue;
+            const url = URL.createObjectURL(isolated);
+            urls.push(url);
+            options.push({ index, file: isolated, url });
+          }
+          if (signal.aborted) return;
+          setSeparating(false);
+          if (options.length) {
+            setChoices(options);
+            return;
+          }
+        }
+        setProblem("Choose a solo photo or crop it first. Nothing was sent.");
+        return;
+      }
+      setPhoto(data);
     }).catch(error => {
       if (!signal.aborted) setProblem(pickerProblem(error));
     });
-    return () => { job.abort(); sheet.close(); };
-  }, [file]);
+    return () => {
+      job.abort();
+      for (const url of urls) URL.revokeObjectURL(url);
+      sheet.close();
+    };
+  }, [file, mode]);
 
   useEffect(() => {
     if (photo && frame.current) {
@@ -72,8 +106,22 @@ export function PersonPicker({ mode, file, close, onSolo }: {
     onCancel={e => { e.preventDefault(); close(); }}>
     <div className="sheet-in">
       <button type="button" className="round sheet-close" onClick={close} aria-label="Cancel selection"><Icon name="close" /></button>
-      <h2 id="pick-name">{styling ? "How should I use this photo?" : "Check your photo"}</h2>
-      {photo ? <>
+      <h2 id="pick-name">{choices.length ? "Which one is you?" : styling ? "How should I use this photo?" : "Check your photo"}</h2>
+      {choices.length && onCrop ? <>
+        <p>Choose your preview to review it alone. Choose a solo photo instead if yours is missing or incomplete.</p>
+        <div className="solo-options" onTouchEnd={guardMarkerGap}>
+          {choices.map(option => <button type="button" disabled={!ready.includes(option.index)} key={option.index} onClick={() => {
+            if (picked.current) return;
+            picked.current = true;
+            onCrop(option.file);
+          }}>
+            <img alt="" src={option.url} onLoad={() => setReady(current => [...current, option.index])} />
+            Review person {option.index + 1}
+          </button>)}
+        </div>
+        <p className="photo-notice">The group stays on this device. Only the preview you confirm goes to Cloudflare AI.</p>
+        <button type="button" className="button" onClick={close}>Back to photos</button>
+      </> : photo ? <>
         <p>{mode === "ask" ? "Make sure you have permission to share this photo and no one else is visible." :
           "Continue only if you’re 18 or older and this shows just you."}</p>
         <div ref={frame} className="person-frame" style={{ aspectRatio: photo.source.width / photo.source.height,
@@ -89,7 +137,7 @@ export function PersonPicker({ mode, file, close, onSolo }: {
       </> : problem ? <>
         <p role="alert" className="problem">{problem}</p>
         <button type="button" className="button" onClick={close}>Back to photos</button>
-      </> : <p role="status">Checking your photo on this device…</p>}
+      </> : <p role="status">{separating ? "Making individual previews on this device…" : "Checking your photo on this device…"}</p>}
     </div>
   </dialog>, document.body);
 }

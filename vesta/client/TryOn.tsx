@@ -85,7 +85,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     if (problem) refusal.current?.focus();
   }, [problem]);
   const [retry, setRetry] = useState<"offline" | "review" | "selection" | "isolate" | "front">();
-  const [solo, setSolo] = useState<{ original: File; preview: string }>();
+  const [solo, setSolo] = useState<{ original: File; preview: string; prior?: string }>();
   const [reading, setReading] = useState(false);
   const version = useRef(0);
   useEffect(() => () => { version.current++; }, []);
@@ -200,7 +200,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
 
   const startChoice = () => { if (!picture) retirePhoto(); };
 
-  const choose = async (file?: File) => {
+  const choose = async (file?: File, prior?: string) => {
     if (!file) return;
     startChoice();
     const current = ++version.current;
@@ -208,7 +208,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     try {
       const preview = await shrink(file);
       if (version.current !== current) return;
-      setSolo({ original: file, preview });
+      setSolo({ original: file, preview, prior });
     } catch (e) {
       if (version.current !== current) return;
       retirePhoto();
@@ -268,7 +268,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     const current = ++version.current;
     setReading(true);
     try {
-      if (!await currentPhoto(solo.preview, current)) return;
+      if (!await currentPhoto(solo.prior ?? solo.preview, current)) return;
       usePhoto(solo.preview, basics);
     } catch {
       if (version.current === current) setStorageIssue("I couldn't check this photo. Choose a photo again.");
@@ -356,6 +356,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
           </button>
         </>}
         {solo && <PersonPicker mode="tryon" file={solo.original} close={() => setSolo(undefined)}
+          onCrop={solo.prior ? undefined : file => { setSolo(undefined); void choose(file, solo.preview); }}
           onSolo={(_, basics) => void confirmReview(basics)} />}
         {onBack && <button className="button" onClick={onBack}>Back to the item</button>}
       </div>

@@ -71,7 +71,7 @@ function Live({ pieces, snapshot }: { pieces: Pieces; snapshot: Snapshot }) {
             ctx.rotate(pose.angle);
             ctx.scale(pose.span / 203, pose.length / 315);
             ctx.translate(0,-175);
-            dress(ctx, proportions(170, 95, 80, 99), pieces);
+            dress(ctx, proportions(170, 95, 80, 99), pieces, pose);
             ctx.restore();
           }
           setMessage(pose ? "Live sketch · Video stays on this device." : "Face the camera alone. Show your shoulders and hips.");

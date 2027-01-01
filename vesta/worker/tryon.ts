@@ -287,7 +287,7 @@ export function arrange(person: Picture, head: Box, garments: ({ name: string; p
   const pair = parts.includes("top") && parts.includes("bottom");
   const one = !undressed && kinds.length === 1 ? kinds[0] : undefined;
   const change = one === "top" || one === "bottom" ? one : undefined;
-  const scope = change === "bottom" ? "Replace only the garment below the waist. Keep the original top exactly as in image 0, including a swim top. Add no layers."
+  const scope = change === "bottom" ? "Replace only the garment below the waist. Keep the original top exactly as in image 0, including a swim top. Keep every visible detail above the waistband, skin tone, hair, hands and held objects identical to image 0. Add no layers."
     : change === "top" && !cropped ? "Replace only the garment above the waist. Keep the original bottoms exactly as in image 0. Add no layers."
     : "Preserve all unselected clothing. Add no other garments.";
   const missing = kinds.includes("dress") || kinds.includes("swimsuit") || kinds.includes("suit") ? [] : [...(kinds.includes("top") ? [] : ["a plain white t-shirt"]), ...(kinds.includes("bottom") || cropped ? [] : ["plain straight blue jeans"])];

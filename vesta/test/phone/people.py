@@ -195,7 +195,7 @@ def exercise(browser, case="ordinary"):
                 assert [path for path, _ in writes] == ["/api/chat"] + ["/api/tryon"] * n
                 if group:
                     solo.set_input_files(duo)
-                    page.locator(".people [role=alert]").wait_for()
+                    button("Review person 1").wait_for()
                     button("Back to photos").tap()
                 else:
                     solo.set_input_files(broken)

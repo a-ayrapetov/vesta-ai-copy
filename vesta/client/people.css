@@ -4,6 +4,14 @@
 .people .sheet-in { gap: .65rem; padding-bottom: max(1.2rem, env(safe-area-inset-bottom)); }
 .people .person-frame { position: relative; justify-self: center; }
 .person-frame canvas { display: block; width: 100%; height: 100%; border-radius: var(--product-radius); }
+.people .solo-options { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .75rem; }
+.people .solo-options button {
+  display: grid; gap: .45rem; min-width: 0; padding: .45rem .45rem .7rem;
+  font-weight: 600; font-size: .94rem; color: var(--wine); background: var(--white);
+  border: 1px solid #c19b95; border-radius: 16px; overflow-wrap: anywhere;
+}
+.people .solo-options button:hover, .people .solo-options button:focus-visible { border-color: var(--wine); background: var(--blush); }
+.people .solo-options img { width: 100%; height: min(25dvh, 14rem); object-fit: contain; border-radius: 12px; background: white; }
 .people .coverage { line-height: 1.35; font-size: .94rem; }
 .people .coverage input { flex: none; }
 .people .button { white-space: normal; overflow-wrap: anywhere; }

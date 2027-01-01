@@ -59,7 +59,7 @@ def run(browser):
         shot("modes")
         button("Use an avatar").tap()
         waist = page.get_by_label("Waist in centimetres")
-        expect(waist).to_have_value("82")
+        expect(waist).to_have_value("82", timeout=20000)
         canvas = page.locator(".sketch canvas")
         canvas.wait_for()
         page.wait_for_timeout(200)
@@ -72,9 +72,29 @@ def run(browser):
         button("Back to try-on").tap()
         room = page.locator(".tryon")
         room.locator("input[type=file]").first.set_input_files(fixture(page))
-        expect(page.locator(".people")).to_contain_text("Choose a solo photo")
-        assert not button("Use my solo photo").count()
-        button("Back to photos").tap()
+        for index in (1, 2):
+            if index == 2:
+                room.locator("input[type=file]").first.set_input_files(fixture(page))
+            expect(button("Review person 1")).to_be_enabled(timeout=20000)
+            expect(button("Review person 2")).to_be_enabled(timeout=20000)
+            assert not button("Use my solo photo").count()
+            shot("choices")
+            button("Review person "+str(index)).tap()
+            button("Use my solo photo").wait_for()
+            solo = page.locator(".person-frame canvas")
+            markers = solo.evaluate("""c => {
+              const data = c.getContext('2d').getImageData(0,0,c.width,c.height).data;
+              let red=0,blue=0;
+              for(let i=0;i<data.length;i+=4){
+                if(data[i]>210 && data[i+1]<35 && data[i+2]<35) red++;
+                if(data[i+2]>210 && data[i+1]<35 && data[i]<35) blue++;
+              }
+              return [blue,red];
+            }""")
+            assert markers[index-1] > 200 and markers[2-index] == 0, markers
+            shot("review-"+str(index))
+            assert posts == ["/api/chat"]
+            button("Cancel photo").tap()
         assert posts == ["/api/chat"]
         button("Use my camera").tap()
         page.evaluate("""() => {
@@ -102,7 +122,7 @@ def run(browser):
             expect(room.get_by_role("alert")).to_contain_text("camera access")
             expect(room.locator('input[capture="user"]')).to_have_count(1)
             assert posts == ["/api/chat"] and not errors
-            print(engine, "PASS avatar, group rejection, camera fallback. No captureStream in test browser.", flush=True)
+            print(engine, "PASS avatar, isolated previews for both people, camera fallback. No captureStream in test browser.", flush=True)
             return
         button("Start live preview").tap()
         expect(button("Review a snapshot for AI")).to_be_enabled()
@@ -124,7 +144,7 @@ def run(browser):
         button("Start live preview").tap()
         expect(room.get_by_role("alert")).to_contain_text("camera access")
         assert posts == ["/api/chat"] and not errors, (posts, errors)
-        print(engine, "PASS measurements, group rejection, private camera, snapshot, cancellation, page hide, denial", flush=True)
+        print(engine, "PASS measurements, isolated previews for both people, private camera, snapshot, cancellation, page hide, denial", flush=True)
     except Exception:
         shot("local-failure")
         print(engine, errors, posts, page.locator(".tryon").inner_text()[-400:] if page.locator(".tryon").count() else "", flush=True)

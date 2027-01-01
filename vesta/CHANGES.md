@@ -1,5 +1,11 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Local portrait choices, live sleeves and trousers
+
+- Only Try On offers individual previews after a group is detected. Use the checked isolated image as the button and the review source. Open a new solo review, require explicit consent again and discard the original on exit. Keep group actions off the main screen, chat and My Fit. Ambiguous or overlapping people may be missing and require a solo photo.
+- Follow visible shoulder, elbow and wrist positions for camera sleeves. Skip unseen joints. Live sketches remain approximate.
+- An ordinary pair of navy chinos failed the skin check on a fictional shopper. As for shirts, exclude the seller's model from shopper review and verify the exact garment separately. Preserve all existing thresholds and the two-drawing bound. Keep swimwear and multi-piece review unchanged.
+
 ## 2027-01-01 UTC | Shop, fitting options and AI spending
 
 - Make Shop the installed web app start page. Open the existing stylist from Ask my stylist, including early taps. Keep direct search, the separate photo shortcut, Saved and Build a look.

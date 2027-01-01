@@ -14,5 +14,13 @@ export function tracked(poses: Point[][], width: number, height: number) {
   const span = Math.abs(a.x - b.x) * width;
   const length = (l.y + r.y) * height / 2 - y;
   if (span < width * .08 || length < span * .65 || length > span * 3) return;
-  return { x, y, span, length, angle: Math.atan((a.y - b.y) * height / ((a.x - b.x) * width)) };
+  const visible = (p?: Point) => p && p.visibility >= .55 && p.x >= 0 && p.x <= 1 && p.y >= 0 && p.y <= 1
+    ? { x: p.x * width, y: p.y * height } : undefined;
+  const arms = [11,12].flatMap(i => {
+    const shoulder = visible(poses[0][i]), elbow = visible(poses[0][i+2]);
+    const wrist = visible(poses[0][i+4]);
+    if (!shoulder || !elbow || Math.hypot(shoulder.x - elbow.x, shoulder.y - elbow.y) > span * 1.6) return [];
+    return [{ shoulder, elbow, wrist: wrist && Math.hypot(elbow.x - wrist.x, elbow.y - wrist.y) < span * 1.6 ? wrist : undefined }];
+  });
+  return { x, y, span, length, arms, angle: Math.atan((a.y - b.y) * height / ((a.x - b.x) * width)) };
 }

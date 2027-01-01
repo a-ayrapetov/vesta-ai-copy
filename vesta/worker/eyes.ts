@@ -354,20 +354,22 @@ export async function compare(env: Env, before: Picture, after: Picture, { produ
     covered: "Look only at image 2. Is the person wearing clothes or opaque swimwear covering the chest and pelvic area wherever visible?",
   };
   let a: Record<string,number> | null;
-  if (topOnly && !products[0].panel) {
+  const bottomOnly = products.length === 1 && products[0].kind === "bottom" && !products[0].part && change === "bottom";
+  if ((topOnly || bottomOnly) && !products[0].panel) {
     // Keep the seller's model out of every check of the shopper. The
     // separate product review gets the original reference and no user input
     // except the proposed result. Reuse the same acceptance thresholds.
-    const garment = {
+    const subject = bottomOnly ? "lower garment" : "shirt";
+    const garment: Record<string, string> = {
       match3: questions.match3.replace("image 2", "image 1").replace("image 3", "image 2"),
-      print3: questions.print3.replace("image 2", "image 1").replace("image 3", "image 2"),
     };
+    if (topOnly) garment.print3 = questions.print3.replace("image 2", "image 1").replace("image 3", "image 2");
     delete questions.match3;
     delete questions.print3;
     if (questions.rest) questions.rest = questions.rest.replace(" (image 3)", "");
-    const person = await judge(env, "Image 1 is the original shopper. Image 2 is the proposed edit. Only the shirt may change.", [before, after], questions);
+    const person = await judge(env, "Image 1 is the original shopper. Image 2 is the proposed edit. Only the " + subject + " may change.", [before, after], questions);
     if (!person) return null;
-    const clothing = await judge(env, "Image 1 is the proposed edit. Image 2 is the shirt for sale. Ignore the seller's model and background.", [after, products[0].photo], garment);
+    const clothing = await judge(env, "Image 1 is the proposed edit. Image 2 is the " + subject + " for sale. Ignore the seller's model and background.", [after, products[0].photo], garment);
     if (!clothing) return null;
     a = { ...person, ...clothing };
   } else if (topOnly && products[0].panel === "chest") {

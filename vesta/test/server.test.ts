@@ -2252,6 +2252,48 @@ test("cheaper means cheaper: the stylist sees the old prices and can cap one gar
   expect(String(aiCalls.filter(isPlan)[1].input.messages[1].content)).toContain(`${first.name} $${first.priceCents / 100}`);
 });
 
+test("private selection: offer isolated previews only when Try On detects a group", async () => {
+  const { default: picker } = await import("../client/PersonPicker.tsx?raw");
+  const { default: room } = await import("../client/TryOn.tsx?raw");
+  const { default: chat } = await import("../client/Ask.tsx?raw");
+  expect(picker).toContain("Only the preview you confirm");
+  expect(picker).toContain("cutout(");
+  expect(room).toContain("onCrop=");
+  expect(chat).not.toContain("onCrop=");
+});
+test("private selection: a seller model in chinos cannot affect the shopper skin review", async () => {
+  const { browser, aiCalls } = await server({ ai: dresser() });
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment("Chino Pants - Navy")] }));
+  expect(res.status).toBe(200);
+  const scene = aiCalls.find(c => isEyes(c) && c.input.questions.same)!.input;
+  const sale = aiCalls.find(c => isEyes(c) && c.input.questions.match3)!.input;
+  expect(scene.images).toHaveLength(2);
+  expect(scene.questions.preserved.instructions).toContain("original top");
+  expect(scene.questions.skin).toBeDefined();
+  expect(scene.questions.covered).toBeDefined();
+  expect(sale.images).toHaveLength(2);
+  expect(sale.questions.match3.instructions).toContain("exact bottom for sale in image 2");
+  expect(sale.images[0]).toEqual(scene.images[1]);
+});
+test.each(["skin","covered","foreground","preserved","match3"])("private selection: chinos still require %s", async key => {
+  const { browser } = await server({ ai: dresser({ [key]: .80 }) });
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment("Chino Pants - Navy")] }));
+  expect(res.status).toBe(503);
+  expect(res.headers.get("content-type")).toContain("json");
+});
+test("private selection: live sleeves follow visible elbows and wrists and omit missing joints", async () => {
+  const { tracked } = await import("../client/fittingShape");
+  const pose = Array.from({length:33}, (_,i) => ({x:i%2 ? .65 : .35, y:i<20 ? .23 : .5, visibility:.9}));
+  pose[13].x = .78;
+  pose[13].y = .36;
+  pose[15].y = .47;
+  pose[14].visibility = .05;
+  const arms = tracked([pose], 320, 480)?.arms;
+  expect(arms).toHaveLength(1);
+  expect(arms?.[0].wrist?.y).toBeCloseTo(.47*480);
+  expect(arms?.[0].elbow.x).toBeCloseTo(.78*320);
+});
+
 test("simpler fitting: the private avatar follows height and each My Fit measurement independently", async () => {
   const { proportions, tracked } = await import("../client/fittingShape");
   const a = proportions(170, 90, 75, 98);
@@ -2588,7 +2630,7 @@ test.each([
   const prompt = (await sentForm(aiCalls.find(isTryOn)!)).get("prompt");
   const { preserved, rest } = aiCalls.find(c => isEyes(c) && c.input.questions.same)!.input.questions;
   const { match3 } = aiCalls.find(c => isEyes(c) && c.input.questions.match3)!.input.questions;
-  expect(match3.instructions).toContain("exact " + kind + " for sale in image " + (name === "Trunks T-shirt" ? 2 : 3));
+  expect(match3.instructions).toContain("exact " + kind + " for sale in image " + (["Trunks T-shirt","Denim shorts"].includes(name) ? 2 : 3));
   expect(/both.*top.*bottom/i.test(match3.instructions)).toBe(swimSets.includes(name));
   if (kind === "swimsuit") {
     expect(rest).toBeUndefined();
@@ -3230,8 +3272,14 @@ test("requested garment: changing clothes is not enough if the selected shorts n
   const checks = aiCalls.filter(c => isEyes(c) && c.input.questions.same);
   expect(checks).toHaveLength(2);
   for (const c of checks) {
-    expect(c.input.images).toHaveLength(3);
-    expect(c.input.questions.match3.instructions).toMatch(/image 3/i);
+    expect(c.input.images).toHaveLength(2);
+    expect(c.input.questions.match3).toBeUndefined();
+  }
+  const sales = aiCalls.filter(c => isEyes(c) && c.input.questions.match3);
+  expect(sales).toHaveLength(2);
+  for (const c of sales) {
+    expect(c.input.images).toHaveLength(2);
+    expect(c.input.questions.match3.instructions).toMatch(/image 2/i);
   }
 });
 

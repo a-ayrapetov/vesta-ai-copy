@@ -92,7 +92,24 @@ function panel(ctx: Canvas, path: string, x: number, y: number, w: number, h: nu
   ctx.stroke(shape);
 }
 
-function upper(ctx: Canvas, shape: Shape, piece?: Piece) {
+type Pose = NonNullable<ReturnType<typeof tracked>>;
+type Joint = { x: number; y: number };
+
+// Draw camera sleeves along actual joints. Never extrapolate a hidden limb.
+function sleeve(ctx: Canvas, piece: Piece, from: Joint, to: Joint, width: number, short = false) {
+  const length = Math.hypot(to.x - from.x, to.y - from.y) * (short ? .58 : 1);
+  if (length < width * .15) return;
+  ctx.save();
+  ctx.resetTransform();
+  ctx.translate(from.x, from.y);
+  ctx.rotate(Math.atan2(to.y - from.y, to.x - from.x) - Math.PI / 2);
+  ctx.scale(width/60, width/60);
+  const h = length * 60 / width;
+  panel(ctx, "M-30 0 Q0 -32 30 0 L25 "+h+" Q0 "+(h+6)+" -25 "+h+" Z", -30,-17,60,h+21,piece);
+  ctx.restore();
+}
+
+function upper(ctx: Canvas, shape: Shape, piece?: Piece, pose?: Pose) {
   const c = shape.chest / 2 + 9, waist = shape.waist / 2 + 12, hips = shape.hips / 2 + 13;
   const shoulder = c * .86 + 22;
   const dress = piece?.kind === "dress";
@@ -103,7 +120,9 @@ function upper(ctx: Canvas, shape: Shape, piece?: Piece) {
   const end = short ? 295 : 495;
   const cuff = shoulder + (short ? 57 : 100);
   if (!/\b(tank|sleeveless|cami)\b/i.test(piece?.item.name ?? "")) {
-    for (const dir of [1,-1]) {
+    if (pose && piece) {
+      for (const arm of pose.arms) sleeve(ctx,piece,arm.shoulder,arm.elbow,pose.span*.33,short);
+    } else for (const dir of [1,-1]) {
       ctx.save();
       ctx.scale(dir,1);
       panel(ctx, 'M'+(shoulder-16)+' 177 Q'+(shoulder+26)+' 175 '+(shoulder+37)+' 238 L'+cuff+' '+end+
@@ -115,6 +134,9 @@ function upper(ctx: Canvas, shape: Shape, piece?: Piece) {
   const path = 'M-36 157 Q0 213 36 157 L'+shoulder+' 178 '+side+' Q0 '+(hem+22)+' '+(-edge)+' '+hem+
     ' Q'+(-hips)+' 452 '+(-waist)+' 370 Q'+(-c-6)+' 265 '+(-shoulder)+' 178 Z';
   panel(ctx, path,-w,154,2*w,hem-134,piece);
+  if (piece && pose && !short && !/\b(tank|sleeveless|cami)\b/i.test(piece.item.name)) {
+    for (const arm of pose.arms) if (arm.wrist) sleeve(ctx,piece,arm.elbow,arm.wrist,pose.span*.265);
+  }
   if (piece?.kind === "outerwear") {
     ctx.strokeStyle = "#20121688";
     ctx.stroke(new Path2D("M0 190V486 M-36 157 L-62 215 L-44 217 L-59 228 L0 315 L59 228 L44 217 L62 215 L36 157"));
@@ -149,11 +171,11 @@ function shoes(ctx: Canvas, shape: Shape, piece?: Piece) {
   }
 }
 
-export function dress(ctx: Canvas, shape: Shape, pieces: Piece[]) {
+export function dress(ctx: Canvas, shape: Shape, pieces: Piece[], pose?: Pose) {
   for (const p of pieces) {
     if (p.kind === "shoes") shoes(ctx,shape,p);
     else if (p.kind === "bottom" || p.kind === "hosiery") lower(ctx,shape,p);
-    else upper(ctx,shape,p);
+    else upper(ctx,shape,p,pose);
   }
 }
 

@@ -1,5 +1,8 @@
 """A failed fitting can be reviewed again without resending anything until confirmed."""
 import json
+from base64 import b64decode
+from io import BytesIO
+from PIL import Image
 import os
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -227,11 +230,14 @@ def check(browser, case):
         elif case in ("solo", "isolated"):
             if case == "isolated":
                 solo.set_input_files(fixture(page, 2))
-                expect(review).to_contain_text("Choose a solo photo")
+                expect(button("Review person 2")).to_be_enabled(timeout=20000)
                 expect(confirm).to_have_count(0)
-                button("Back to photos").tap()
+                button("Review person 2").tap()
+                confirm.wait_for()
                 assert not attempts
-            send()
+                confirm.tap()
+            else:
+                send()
             expect(alert).to_have_text("Preview unavailable")
             shot("failed")
             expect(again).to_be_visible()
@@ -256,6 +262,13 @@ def check(browser, case):
             button("Hide comparison").tap()
             expect(panel).to_have_count(0)
             assert len(attempts) == 1
+            if case == "isolated":
+                # Verify the actual outbound bytes contain the red target and no blue neighbour.
+                shown = Image.open(BytesIO(b64decode(attempts[0]["photo"].split(",")[1]))).convert("RGB")
+                colors = list(shown.get_flattened_data()) if hasattr(shown, "get_flattened_data") else list(shown.getdata())
+                assert sum(r > 210 and g < 35 and b < 35 for r,g,b in colors) > 200
+                assert not any(b > 210 and g < 35 and r < 35 for r,g,b in colors)
+                assert shown.width < 390
             again.tap()
             expect(panel).to_have_count(0)
             confirm.wait_for()
