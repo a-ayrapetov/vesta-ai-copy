@@ -1,5 +1,10 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Reject invented shirt pockets
+
+- A new Pruna output added a pocket to the plain white store shirt despite passing the visual comparison. In a private trial, reviewing each shirt separately distinguished that invented pocket from the store photo and three other previews. A side-by-side reader sometimes placed a pocket on the wrong shirt.
+- On eligible Pruna requests count visible chest pockets from the store image before dispatch. Use only the validated count in the editing instructions. Check the finished preview independently before showing it, including any FLUX retry. Stop if a count cannot be verified. This checks one construction detail. Sleeve position, drape and sizing remain approximate.
+
 ## 2027-01-01 UTC | Check shirt previews against the shopper's actual framing
 
 - A patterned top with a visible front could include the seller's model in the shopper review. Compare only the original and the edited photo when checking the shopper. Compare the garment separately. A photo ending above the hips must still show one person with no invented hips or feet. Keep the original eligibility criteria and quality thresholds.

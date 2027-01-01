@@ -2253,6 +2253,8 @@ test("cheaper means cheaper: the stylist sees the old prices and can cap one gar
 });
 
 const closeShirt = (scores: Record<string,number> = {}, view: Record<string,unknown> = {}) => (call:AiCall) =>
+  call.input.messages?.[0].content.startsWith("Inspect the construction of one shirt")
+    ? says({evidence:"Both sides of the shirt are plain.",pockets:"zero"}) :
   !isEyes(call) && !isTryOn(call) && /Compare two photographs/i.test(call.input.messages[0].content)
     ? says({evidence:"Same visible face and hands in the cropped view.",verdict:"consistent",a:scores.skin ?? .97,b:scores.foreground ?? .97})
     :
@@ -2669,6 +2671,33 @@ test("image envelope: a normal provider response with empty errors still gets re
   expect(r.status).toBe(200);
   expect(r.headers.get("x-vesta-editor")).toBe("pruna");
   expect(aiCalls.some(c=>isEyes(c)&&c.input.questions.same)).toBe(true);
+});
+
+test.each([
+  ["zero","one","one",503],["two","one","zero",503],["one","zero","one",200],
+  ["zero","unclear","unclear",503],["one","one","one",200],["two","two","two",200],
+  ["unclear","zero","zero",422],["invalid","zero","zero",503],
+] as const)("shirt details: compare the store %s with Pruna %s then any retry %s",async (sold,first,retry,status)=>{
+  const image=await changedShirt();
+  const counts=[sold,first,retry];
+  let checked=0;
+  const {browser,aiCalls}=await server({env:{AI_GATEWAY:"vesta"},ai:c=>{
+    if (c.model==="pruna/p-image-try-on") return {result:{image}};
+    if (c.input.messages?.[0].content.startsWith("Inspect the construction of one shirt"))
+      return says({evidence:"Checked the pocket seams on both sides.",pockets:counts[checked++]});
+    return closeShirt()(c);
+  }});
+  const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));
+  expect(r.status).toBe(status);
+  if (sold==="unclear" || sold==="invalid") {
+    expect(aiCalls.some(c=>isTryOn(c)||c.model.includes("pruna"))).toBe(false);
+    return;
+  }
+  const provider=aiCalls.find(c=>c.model==="pruna/p-image-try-on")!;
+  expect(provider.input.prompt).toContain(sold+" chest pocket");
+  expect(checked).toBe(first===sold?2:3);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(first===sold?0:1);
+  if(status===200)expect(r.headers.get("x-vesta-editor")).toBe(first===sold?"pruna":"flux");
 });
 
 test("dedicated fitting: use Pruna only after explicit one-time permission and full checks",async()=>{
