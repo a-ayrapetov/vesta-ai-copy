@@ -2700,6 +2700,44 @@ test.each([
   if(status===200)expect(r.headers.get("x-vesta-editor")).toBe(first===sold?"pruna":"flux");
 });
 
+test("last fitting: only the identical complete look can be reopened, only in memory", async () => {
+  const { recentFitting } = await import("../client/recentFitting");
+  const item = {id:"13",variantId:"10",image:JACKET,images:[JACKET],listedColor:"White",listedSize:"M",name:"Linen shirt",sizes:["M"],about:"",store:"Seller A"};
+  const other = {...item, id:"14",name:"Jeans"};
+  const done = {picture:new Blob(["preview"],{type:"image/jpeg"}),note:"Coverage added",included:[item,other]};
+  const last=recentFitting();
+  expect(last.get([item,other])).toBeUndefined();
+  last.keep([item,other],done);
+  expect(last.get([{...item},other])).toEqual({picture:done.picture,note:done.note});
+  expect(last.get([other,item])).toBeUndefined();
+  expect(last.get([item])).toBeUndefined();
+  for(const change of [{image:"elsewhere"},{name:"Oxford shirt"},{variantId:"12"},{listedColor:"Red"},{listedSize:"S"},{store:"Seller B"}])
+    expect(last.get([{...item,...change},other])).toBeUndefined();
+  last.clear();
+  expect(last.get([item,other])).toBeUndefined();
+  last.keep([item,other],{...done,included:[item]});
+  expect(last.get([item,other])).toBeUndefined();
+  last.keep([item,other],done);
+  last.keep([item],{...done,included:[item]});
+  expect(last.get([item,other])).toBeUndefined();
+  expect(last.get([item])).toBeDefined();
+  last.clear();
+});
+test("last fitting: drop the preview after ten minutes and never persist it",async()=>{
+  const { recentFitting }=await import("../client/recentFitting");
+  const { default:source }=await import("../client/recentFitting.ts?raw");
+  expect(source).not.toMatch(/localStorage|sessionStorage|indexedDB|fetch\(/);
+  const item={id:"23",image:JACKET,images:[JACKET],name:"Shirt",sizes:[],about:""};
+  vi.useFakeTimers();
+  try {
+    const last=recentFitting();
+    last.keep([item],{picture:new Blob(["preview"],{type:"image/jpeg"}),note:"",included:[item]});
+    expect(last.get([item])).toBeDefined();
+    vi.advanceTimersByTime(600001);
+    expect(last.get([item])).toBeUndefined();
+  } finally {vi.useRealTimers()}
+});
+
 test("dedicated fitting: use Pruna only after explicit one-time permission and full checks",async()=>{
   const image=await changedShirt();
   const {browser,aiCalls,env}=await server({ai:c=>c.model==="pruna/p-image-try-on"?{result:{image}}:closeShirt()(c),env:{AI_GATEWAY:"vesta"}});

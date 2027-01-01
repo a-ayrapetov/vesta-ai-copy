@@ -7,6 +7,7 @@ import { PhotoButton } from "./PhotoButton";
 import { garmentOf } from "../worker/words";
 import { canSketch } from "./fittingShape";
 import { LocalFitting } from "./LocalFitting";
+import { recentFitting, type Preview } from "./recentFitting";
 import { PersonPicker } from "./PersonPicker";
 import { ANDROID_APP, fileFrom, IPHONE, Offline, photoAt, PhotoReviewRequired, shrink, wear } from "./api";
 import * as store from "./store";
@@ -14,7 +15,12 @@ import * as store from "./store";
 /** The shopper's photo as a data URL, kept until the page closes, so nobody has to choose it twice. On the phone for longer only if they say so. */
 // Once kept, the device store owns the photo. Never resurrect it from tab memory.
 let me: string | undefined;
-export const rememberMe = (photo: string) => { me = photo; };
+const recent = recentFitting();
+if (typeof window !== "undefined") window.addEventListener("pagehide", recent.clear);
+export const rememberMe = (photo: string | undefined) => {
+  if (photo !== me) recent.clear();
+  me = photo;
+};
 
 export function sellerFor(item: Item) {
   if (item.owned || !item.url) return;
@@ -75,7 +81,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
   const rows = items.flatMap((_, index) => excluded.includes(index) ? [] : [index + 1]);
   const selected = rows.map(row => items[row - 1]);
   // A send belongs to one confirmed photo and piece list. Editing the list cannot trigger it.
-  const [request, setRequest] = useState<{ photo: string; items: Item[]; rows: number[]; allowBasics: boolean; allowPruna: boolean }>();
+  const [request, setRequest] = useState<{ photo: string; items: Item[]; rows: number[]; allowBasics: boolean; allowPruna: boolean; local?: Preview }>();
   const photo = request?.photo;
   const [picture, setPicture] = useState<string>();
   const [made, setMade] = useState<File>();
@@ -102,7 +108,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
       if (!active) return;
       setCanSave(!temporary);
       setSaved(prior);
-      if (prior === me) me = undefined;
+      if (prior === me) rememberMe(undefined);
       if (!version.current) setLast(me ?? prior);
     }, () => {
       if (active) setStorageIssue("I couldn't check for a saved photo. Reopen the fitting room to try again.");
@@ -111,7 +117,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
   }, []);
 
   const forgetSaved = (latest?: string) => {
-    if (me === saved) me = undefined;
+    if (me === saved) rememberMe(undefined);
     if (saved && photo === saved && !picture) retirePhoto();
     if (latest || last === saved) setLast(latest);
     setSaved(latest);
@@ -129,7 +135,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
         return;
       }
       if (next) {
-        if (me === next) me = undefined;
+        if (me === next) rememberMe(undefined);
         setLast(next);
         setSaved(next);
       } else forgetSaved();
@@ -148,10 +154,14 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     setPicture(undefined);
     setProblem("");
     setRetry(undefined);
-    wear(request.photo, request.items, request.allowBasics, stop.signal, request.allowPruna).then(
+    const result = request.local
+      ? Promise.resolve({ ...request.local, address: URL.createObjectURL(request.local.picture), included: request.items })
+      : wear(request.photo, request.items, request.allowBasics, stop.signal, request.allowPruna);
+    result.then(
       (done) => {
         address = done.address;
         if (gone) return URL.revokeObjectURL(address);
+        if (!request.local && request.photo === me) recent.keep(request.items, done);
         setMade(new File([done.picture], done.picture.type === "image/png" ? "Vesta look.png" : "Vesta look.jpg", { type: done.picture.type }));
         setIncludedItems(done.included);
         setNote(done.note);
@@ -235,6 +245,22 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     return version.current === current;
   };
 
+  const reopen = async () => {
+    if (!last || last !== me || reading || writing || photo) return;
+    const current = ++version.current;
+    setReading(true);
+    try {
+      if (!await currentPhoto(last, current) || me !== last) return;
+      const local = recent.get(selected);
+      if (local) setRequest({photo:last, items:selected, rows, local, allowBasics:false, allowPruna:false});
+      else setStorageIssue("This preview expired. No photo was sent.");
+    } catch {
+      setStorageIssue("I couldn't reopen the preview. No photo was sent.");
+    } finally {
+      if (version.current === current) setReading(false);
+    }
+  };
+
   const retryOffline = async () => {
     if (!request || retry !== "offline" || reading || writing) return;
     if (request.allowPruna) return reviewPhoto(request.photo);
@@ -289,6 +315,9 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
   const offerAvatar = !!problem && (retry === "review" || retry === "front") && selected.some(item => canSketch(item.name));
   const photoAction = (
     <>
+      {!photo && last && last === me && recent.get(selected) && <button type="button" className="button main" disabled={reading || writing} onClick={() => void reopen()}>
+        View last try-on
+      </button>}
       {!photo && last && <button type="button" className="button last-photo" disabled={reading || writing} onClick={() => void reviewPhoto(last)}>
         <img src={last} alt="" />Review last photo
       </button>}
@@ -318,6 +347,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
           <div className="dressing-photo"><img src={photo} alt="Your photo" /></div>
         </div>
       )}
+      {picture && request?.local && <p role="status">Reopened on this device. No new upload or AI request.</p>}
       {picture && note && <p>{note}</p>}
       {picture && <p className="quiet">Made by AI. It shows the style and color, not your size.</p>}
       {finishedLook && <h3>{pieces.length > 1 ? "Shop this look" : "Shop this piece"}</h3>}

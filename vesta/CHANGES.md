@@ -1,5 +1,10 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Reopen an approved fitting without another paid edit
+
+- Add View last try-on when the current tab still has the same unsaved photo and exactly the same items in order. Retain at most one complete, checked preview in tab memory for ten minutes. Changing the current photo, saving it or leaving the page clears the shortcut. Never reuse consent, send another upload or renew the timer on playback.
+- With one approved image replayed in a 384 by 740 test, three local reopens required one initial request and no additional fitting requests. In separate real model comparisons the three matching indoor Pruna attempts passed and the three matching street attempts failed. The model remains opt-in. No cross-shopper storage or change to review thresholds.
+
 ## 2027-01-01 UTC | Reject invented shirt pockets
 
 - A new Pruna output added a pocket to the plain white store shirt despite passing the visual comparison. In a private trial, reviewing each shirt separately distinguished that invented pocket from the store photo and three other previews. A side-by-side reader sometimes placed a pocket on the wrong shirt.
