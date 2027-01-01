@@ -33,7 +33,7 @@ export async function sellerFrame(address: string, signal?: AbortSignal) {
     url.searchParams.set("height","510");
     const timeout = AbortSignal.timeout(2500);
     const stop = signal ? AbortSignal.any([timeout,signal]) : timeout;
-    const response = await fetch(url.href,{ signal:stop,credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",headers:{accept:"image/jpeg,image/png"} });
+    const response = await fetch(url.href,{ method:"GET",signal:stop,credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",headers:{accept:"image/jpeg,image/png"} });
     const type = response.headers.get("content-type")?.split(";")[0];
     const size = Number(response.headers.get("content-length"));
     if (response.status !== 200 || response.redirected || !type || !["image/jpeg","image/png"].includes(type) ||

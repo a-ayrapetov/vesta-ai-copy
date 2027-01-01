@@ -8,7 +8,7 @@ type Canvas = CanvasRenderingContext2D;
 type Piece = { item: Item; kind: ReturnType<typeof garmentOf>; swatch: HTMLCanvasElement; side?: HTMLCanvasElement };
 
 // Sample fabric, never paste a retailer's model onto the shopper. Pose detection on
-// the product runs locally. Flat lays use the centre. Keep video and product canvases
+// the product runs locally. Keep video and product canvases
 // separate so a store image can never be included in a snapshot.
 async function swatch(item: Item, signal: AbortSignal): Promise<Piece | undefined> {
   const kind = garmentOf(item.name);
@@ -34,6 +34,16 @@ async function swatch(item: Item, signal: AbortSignal): Promise<Piece | undefine
   const h = grid.height = Math.max(8, Math.round(image.naturalHeight * scale / 8) * 8);
   grid.getContext("2d")!.drawImage(image, 0, 0, w, h);
   let x = w / 2, y = h * .48, width = w * .3, height = h * .32;
+  // A crop from the waist down often has no usable pose. The middle of a
+  // pair of trousers can be the gap between the legs. Sample the thigh above
+  // the gap instead. A visible model's measured position still takes priority.
+  if (kind === "bottom" && /\b(?:jeans|trousers|pants|leggings|joggers?|chinos?)\b/i.test(item.name) &&
+      !/\b(?:shorts?|skirts?|skorts?|capris?)\b/i.test(item.name)) {
+    x = w * .365;
+    y = h * .335;
+    width = w * .09;
+    height = h * .15;
+  }
   if (readable && kind !== "shoes") {
     const { readPoses } = await import("./bodyPhoto");
     const pose = await readPoses(grid, r => tracked(r.landmarks, w, h), signal).catch(() => undefined);

@@ -2474,6 +2474,54 @@ test("real groups: a second face prevents an original from reaching the solo for
   expect(picker).toContain("data.group");
   expect(picker).toContain("separatePortraits");
 });
+test.each([
+  ["Straight Leg Denim Jeans in Light Blue",true],["Dark wide leg trousers",true],["Skinny chinos",true],["Linen pants",true],["Cotton joggers",true],["Navy leggings",true],
+  ["Pleated denim skirt",false],["Denim skort",false],["Cotton shorts",false],["Denim jacket",false],["White linen shirt",false],
+] as const)("local swatch: a cropped listing for %s takes the correct fabric area",async(name,leg)=>{
+  vi.resetModules();
+  vi.stubGlobal("matchMedia",()=>({matches:false}));
+  vi.doMock("../client/bodyPhoto",()=>({readPoses:async()=>undefined}));
+  const {fabrics}=await import("../client/fittingSketch");
+  const drawImage=vi.fn();
+  vi.stubGlobal("Image",class{naturalWidth=384;naturalHeight=512;decode=async()=>{}});
+  vi.stubGlobal("document",{createElement:()=>({getContext:()=>({drawImage})})});
+  try{
+    const item={id:"13",image:JACKET,images:[JACKET],name,sizes:["M"],about:"",store:"Seller A"};
+    const pieces=await fabrics([item],new AbortController().signal);
+    expect(pieces).toHaveLength(1);
+    const [,x,y,w,h]=drawImage.mock.calls.at(-1)!;
+    if(leg){
+      // On two real waist-down listings, the common inner panel of denim is
+      // between 31% and 42% of the width and 24% and 43% of the height.
+      expect(x).toBeGreaterThanOrEqual(384*.31);
+      expect(x+w).toBeLessThanOrEqual(384*.42);
+      expect(y).toBeGreaterThanOrEqual(512*.24);
+      expect(y+h).toBeLessThanOrEqual(512*.43);
+      expect(w*h).toBeGreaterThan(1200);
+    }else{
+      expect(x+w/2).toBeCloseTo(192);
+      expect(w).toBeCloseTo(384*.3);
+    }
+  }finally{vi.doUnmock("../client/bodyPhoto");vi.resetModules()}
+});
+
+test("local swatch: a reliable store pose still locates the jeans below the model's waist",async()=>{
+  vi.resetModules();
+  vi.stubGlobal("matchMedia",()=>({matches:false}));
+  vi.doMock("../client/bodyPhoto",()=>({readPoses:async()=>({x:180,y:110,span:120,length:185})}));
+  const {fabrics}=await import("../client/fittingSketch");
+  const drawImage=vi.fn();
+  vi.stubGlobal("Image",class{naturalWidth=384;naturalHeight=512;decode=async()=>{}});
+  vi.stubGlobal("document",{createElement:()=>({getContext:()=>({drawImage})})});
+  try {
+    const item={id:"14",image:JACKET,images:[JACKET],name:"Straight leg jeans",sizes:["M"],about:"",store:"Seller B"};
+    const pieces=await fabrics([item],new AbortController().signal);
+    expect(pieces).toHaveLength(1);
+    const [,x,y,w,h]=drawImage.mock.calls.at(-1)!;
+    expect(x+w/2).toBeCloseTo(180+120*.21);
+    expect(y+h/2).toBeCloseTo(110+185*1.14);
+  } finally {vi.doUnmock("../client/bodyPhoto");vi.resetModules()}
+});
 test("live selfie: sample the inner side of a collared shirt away from skin, edges and buttons",async()=>{
   vi.stubGlobal("matchMedia", () => ({matches:false}));
   const {dress}=await import("../client/fittingSketch");
@@ -5481,7 +5529,7 @@ test.each(["site","visitor","address","picture"])("fitting allowance: %s exhaust
   expect(r.data).toEqual({available:false});
   expect(aiCalls).toHaveLength(before);
 });
-test.each(["unavailable","invalid","partial","cacheable","aborted","ready","late-limit"])("fitting allowance: visitor client %s",async state=>{
+test.each(["unavailable","invalid","partial","cacheable","aborted","cancel during listing","ready","late-limit"])("fitting allowance: visitor client %s",async state=>{
   vi.resetModules();
   vi.stubGlobal("matchMedia",()=>({matches:false}));
   vi.doMock("../client/workspace",()=>({visitorScope:"a".repeat(32),localKey:(s:string)=>s}));
@@ -5490,6 +5538,7 @@ test.each(["unavailable","invalid","partial","cacheable","aborted","ready","late
     const item={id:"13",image:JACKET,images:[JACKET],name:"Linen shirt",sizes:["M"],about:"",store:"Seller A"};
     const stop=new AbortController();
     const calls:{path:string;method:string;body?:unknown}[]=[];
+    let productRead:RequestInit|undefined;
     vi.stubGlobal("fetch",async(path:string,init:RequestInit)=>{
       calls.push({path,method:init.method!,body:init.body});
       if(path==="/api/tryon-ready"){
@@ -5497,6 +5546,11 @@ test.each(["unavailable","invalid","partial","cacheable","aborted","ready","late
         return Response.json({available:state==="invalid"?"yes":state!=="unavailable"},{
           status:state==="partial"?206:200,headers:{"cache-control":state==="cacheable"?"public":"private, no-store"}
         });
+      }
+      if(path===JACKET+"?width=510&height=510"){
+        productRead=init;
+        if(state==="cancel during listing")stop.abort();
+        return new Response(null,{status:404});
       }
       if(state==="late-limit")return Response.json({message:"No more drawings",localOnly:true},{status:503});
       return new Response("image",{headers:{"content-type":"image/jpeg","x-vesta-editor":"pruna","x-vesta-included":"0","cache-control":"no-store"}});
@@ -5506,12 +5560,20 @@ test.each(["unavailable","invalid","partial","cacheable","aborted","ready","late
       const result=await run;
       URL.revokeObjectURL(result.address);
       expect(result.canReplay).toBe(true);
-    }else if(state==="aborted")await expect(run).rejects.toThrow();
+    }else if(state==="aborted"||state==="cancel during listing")await expect(run).rejects.toThrow();
     else await expect(run).rejects.toMatchObject({recovery:"local"});
     expect(calls[0]).toEqual({path:"/api/tryon-ready",method:"GET",body:undefined});
     const posted=state==="ready"||state==="late-limit";
-    expect(calls).toHaveLength(posted?2:1);
-    if(posted)expect(calls[1]).toMatchObject({path:"/api/tryon",method:"POST"});
+    const readsProduct=posted||state==="cancel during listing";
+    expect(calls).toHaveLength(posted?3:readsProduct?2:1);
+    if(readsProduct){
+      expect(calls[1]).toEqual({path:JACKET+"?width=510&height=510",method:"GET",body:undefined});
+      expect(productRead).toMatchObject({credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",headers:{accept:"image/jpeg,image/png"}});
+    }
+    if(posted){
+      expect(calls[2]).toMatchObject({path:"/api/tryon",method:"POST"});
+      expect(JSON.parse(calls[2].body as string)).not.toHaveProperty("sellerFrame");
+    }
   }finally{vi.doUnmock("../client/workspace");vi.resetModules()}
 });
 test("visitor mode enforces a daily limit by device and address before paid work, keeping store searches available", async () => {

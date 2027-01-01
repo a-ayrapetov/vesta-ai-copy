@@ -1,5 +1,10 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Check the public shirt request and sample the fabric of long pants
+
+- The full suite caught two routes where the expected request sequence omitted the new store read. Verify the initial availability check, one public image GET with omitted credentials, no referrer or body, and the confirmed fitting POST. Refuse to send after cancellation during the read. Unavailable and invalid allowance replies still make no store request. A missing product hint leaves the original fitting inputs unchanged.
+- A waist-down store photo could stretch the gap between the legs across the jeans on the avatar. Sample a smaller panel inside a thigh on long pants when a pose is unavailable. Keep the existing pose-based locations, skirts, shorts and other garments. Six placement tests failed before the adjustment. All 28 focused controls passed after the two changes.
+
 ## 2027-01-01 UTC | Reduce the store model's influence on close shirt selfies
 
 - The same linen listing produced strong clothing scores but very low likeness and pose scores in three street trials. A competing face is one possible cause. Only on the single-top Pruna route after confirmation, use the existing on-device pose reader on the public Shopify image. The optional hint contains a bounded top edge and the public image digest. Default to the unmodified reference if the product is unavailable, has changed or lacks one clear pose.
