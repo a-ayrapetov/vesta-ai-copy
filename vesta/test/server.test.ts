@@ -2841,6 +2841,33 @@ test("dedicated fitting: keep declined or ambiguous uploads away from external e
   expect(reply.status).toBe(422);
   expect(aiCalls.some(c=>c.model.includes("pruna"))).toBe(false);
 });
+test.each([200, 206, 301, 302, 307, 308, 403, 500])("dedicated download: Worker fetch mode and signed output HTTP %i",async status=>{
+  const signed="https://ai-gateway-outputs."+"a".repeat(32)+".r2.cloudflarestorage.com/result.jpg?sig=test-only";
+  const image=await changedShirt();
+  const bytes=Uint8Array.from(atob(image.split(",")[1]),c=>c.charCodeAt(0));
+  const {browser,aiCalls}=await server({env:{AI_GATEWAY:"vesta"},ai:c=>
+    c.model==="pruna/p-image-try-on"?{result:{image:signed}}:closeShirt()(c)});
+  const ordinary=globalThis.fetch;
+  const modes: (RequestRedirect | undefined)[]=[];
+  vi.stubGlobal("fetch",async (url:string|URL|Request,init?:RequestInit)=>{
+    const href=url instanceof Request?url.url:String(url);
+    if(href!==signed)return ordinary(url,init);
+    modes.push(init?.redirect);
+    expect(init?.cache).toBe("no-store");
+    // The deployed Worker rejects redirect: "error" before sending any request.
+    if(init?.redirect!=="manual")throw new TypeError("unsupported Worker request mode");
+    return new Response(bytes,{status,headers:{"content-type":"image/jpeg",...(status>=300&&status<400?{location:"https://example.invalid/other"}:{})}});
+  });
+  const reply=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));
+  expect(modes).toEqual(["manual"]);
+  expect(reply.status).toBe(status===200?200:503);
+  expect(aiCalls.filter(c=>c.model==="pruna/p-image-try-on")).toHaveLength(1);
+  expect(aiCalls.some(c=>isEyes(c)&&c.input.questions.same)).toBe(status===200);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(0);
+  if(status===200)expect(reply.headers.get("x-vesta-editor")).toBe("pruna");
+  else expect(reply.text).not.toContain("sig=test-only");
+});
+
 test("dedicated fitting: untrusted result hosts stop the request and never reach a store",async()=>{
   const {browser,aiCalls,env}=await server({ai:c=>c.model==="pruna/p-image-try-on"?{result:{image:"https://cdn.shopify.com/s/files/1/secret.jpg"}}:closeShirt()(c),env:{AI_GATEWAY:"vesta"}});
   const reply=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));

@@ -62,9 +62,11 @@ export async function fittedShirt(env: Env, photo: Photo, shirt: Picture, constr
   const link = new URL(url);
   if (link.protocol !== "https:" || link.username || link.password || link.port ||
       !/^ai-gateway-outputs\.[a-f0-9]{32}\.r2\.cloudflarestorage\.com$/.test(link.hostname)) throw invalid();
-  const res = await fetch(link.href, { redirect: "error", signal, cache: "no-store" });
+  // This Worker supports manual redirects. Inspect only the original signed
+  // response, never follow a Location or pass a partial file into review.
+  const res = await fetch(link.href, { redirect: "manual", signal, cache: "no-store" });
   const maximum = 4 * 1024 * 1024;
-  if (!res.ok || !res.body || Number(res.headers.get("content-length")) > maximum) {
+  if (res.status !== 200 || res.redirected || res.headers.has("content-range") || !res.body || Number(res.headers.get("content-length")) > maximum) {
     await res.body?.cancel();
     throw invalid();
   }

@@ -1,5 +1,11 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Retrieve signed fitting results in the deployed Worker runtime
+
+- A public fitting returned 503 after the Pruna call. The previous private trials used Node for signed retrieval. Running the same download function under workerd with Vesta's compatibility settings reproduced an unsupported redirect mode before any outbound request. Node accepted that mode.
+- Use manual redirect handling and require a complete HTTP 200 response from the original trusted host. Reject redirects, partial responses and errors. Preserve no-store, the byte limit, the JPEG check, review and one charge per dispatch.
+- Eight regression cases failed before the change. With the same Worker runtime and a local response fixture, a complete file now takes one fetch. Partial, redirect, forbidden and server-error responses stop without a follow-up request. This checks delivery independently from garment quality.
+
 ## 2027-01-01 UTC | Verify a button-down collar on an opt-in shirt fitting
 
 - The two previously accepted street previews missed the store shirt's collar buttons. Use the existing two separate construction inspections to look at both collar points as well as the pockets. Require both buttons in the edit if the store image visibly has both. A partial view of the store collar is insufficient evidence to request a pair. No untrusted evidence text enters a generation prompt. Stop on a collar mismatch without buying a retry. A retry for other reasons must still match the original.
