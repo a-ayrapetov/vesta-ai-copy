@@ -290,7 +290,7 @@ export interface TryOnSelection {
   keepRest: boolean;
   portrait?: boolean;
   croppedShirt?: boolean;
-  scene?: {a:number; b:number};
+  scene?: {a:number; b:number; rejected?:boolean};
   detail?: Picture;
   evidence?: {skin:number; foreground:number; match3:number; print3:number};
 }
@@ -387,6 +387,12 @@ export async function compare(env: Env, before: Picture, after: Picture, { produ
     }
     const person = await judge(env, "Image 1 is the original shopper. Image 2 is the proposed edit. Only the " + subject + " may change.", [before, after], questions);
     if (!person) return null;
+    // This editor cannot recover a failed scene. Return the shopper safety
+    // checks for the refusal, never a partial set of approval scores.
+    if (portrait && scene?.rejected) {
+      const { person: count, adult, minor, bare, covered } = person;
+      return { rejectedScene: true as const, person: count, adult, minor, bare, covered, skin: scene.a, foreground: scene.b };
+    }
     const clothing = await judge(env, "Image 1 is the proposed edit. Image 2 is the " + subject + " for sale. Ignore the seller's model and background.", [after, products[0].photo], garment);
     if (!clothing) return null;
     a = { ...person, ...clothing, ...(portrait && scene ? {skin:scene.a, foreground:scene.b} : {}) };

@@ -3021,6 +3021,37 @@ test.each(["valid","identity","coverage","adult","invented pocket"] as const)("s
   }
 });
 
+test.each(["skin","foreground","uncertain","adult","coverage","boundary","limited scene","limited pass"] as const)(
+  "portrait review costs: %s",async mode=>{
+    const image=await changedShirt();
+    let edited=false;
+    const pass=mode==="boundary"||mode==="limited pass";
+    const {browser,aiCalls,env}=await server({env:{AI_GATEWAY:"vesta",AI_MODELS:readConfig().vars.AI_MODELS},ai:c=>{
+      if(c.model==="pruna/p-image-try-on"){edited=true;return {result:{image}};}
+      if(!edited)return closeShirt()(c);
+      if(mode==="uncertain"&&c.input.messages?.[0].content.startsWith("Compare two photographs"))
+        return says({evidence:"Foreground is obscured.",verdict:"uncertain",a:.99,b:.99});
+      return closeShirt({skin:pass||mode==="foreground" ? .9:.89,foreground:mode==="foreground" ? .89:.9,
+        adult:mode==="adult" ? .1:.98,covered:mode==="coverage" ? .89:.98})(c);
+    }});
+    const before=mode.startsWith("limited")?4_000_000-173_000:0;
+    if(before)await seedSpend(env.DB,before);
+    const res=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));
+    const draws=aiCalls.filter(c=>isTryOn(c)||c.model==="pruna/p-image-try-on");
+    expect(draws).toHaveLength(1);
+    const checks=aiCalls.slice(aiCalls.indexOf(draws[0])+1);
+    expect(res.status).toBe(pass?200:503);
+    expect(checks.filter(c=>isEyes(c)&&c.input.questions.adult&&c.input.questions.covered)).toHaveLength(1);
+    expect(await balance(env.DB)).toBeGreaterThanOrEqual(before+31000);
+    if(mode==="adult"||mode==="coverage"){
+      expect(res.data.message).toContain(mode);
+      expect(res.headers.get("x-vesta-review")).toBeNull();
+    }else if(!pass)expect(res.headers.get("x-vesta-review")).toBe("photo");
+    expect(checks.filter(c=>isEyes(c)&&c.input.questions.match3)).toHaveLength(pass?1:0);
+    expect(checks.filter(c=>/every hand/i.test(c.input.messages?.[0].content))).toHaveLength(pass?1:0);
+    if(!pass)expect(checks).toHaveLength(2);
+  });
+
 test.each(["black and white","color","skin","foreground","uncertain"])("street shirt: %s uses the source treatment and never buys a repair for an unverifiable scene",async mode=>{
   const image=await changedShirt();
   const data=new Uint8Array(200*400*3).fill(85);

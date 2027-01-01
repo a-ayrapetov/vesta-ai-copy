@@ -803,14 +803,17 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         why = "I couldn't verify the preview just now. Your choices are still here.";
         break;
       }
+      // A rejected dedicated portrait must not buy a listing check, a hand
+      // count or another drawing. Still inspect the shopper for safety.
+      const rejectedScene = useShirt && !!scene && (scene.a < .9 || scene.b < .9);
       const comparison = compare(review, { content_type: photo.contentType, base64: photo.base64 },
-        { content_type: contentType, base64: image }, { ...selection, detail, evidence, scene });
+        { content_type: contentType, base64: image }, { ...selection, detail, evidence, scene: scene && { ...scene, rejected: rejectedScene } });
       const checkHands = () => countHands(review, { contentType, base64: image });
       const [seen, hands] = await Promise.all([
         comparison,
-        finish.sequential ? comparison.then(result => result ? checkHands() : null) : checkHands(),
+        rejectedScene ? null : finish.sequential ? comparison.then(result => result ? checkHands() : null) : checkHands(),
       ]);
-      if (!seen || hands === null) {
+      if (!seen || (hands === null && !seen.rejectedScene)) {
         why = "Trying on isn't working right now. Try again in a minute.";
         break;
       }
@@ -823,13 +826,13 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       if (seen.bare >= 0.5 || seen.covered < 0.9) {
         stage = "coverage";
         why = "I couldn't verify clothing coverage in the preview. Try a different item or a clear, front-facing photo in opaque clothes.";
-        if (useShirt && seen.pose < .9) break;
+        if (seen.rejectedScene || (useShirt && seen.pose < .9)) break;
         if (change === "top" && !visible[0].part) {
           prompt += " Keep the shirt fully fastened, with opaque fabric across the chest, and preserve the original fully covered lower body. Never copy an open front from a store pose.";
         }
         continue;
       }
-      if (seen.skin < 0.9 || seen.foreground < 0.9) {
+      if (seen.rejectedScene || seen.skin < 0.9 || seen.foreground < 0.9) {
         canReview = true;
         // The pair reviewer withholds both scores when the shared verdict
         // is uncertain. It cannot tell us which detail was responsible.
@@ -837,10 +840,11 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         why = stage === "scene" ? "I couldn't verify the skin or objects in the preview. Your original photo is unchanged."
           : seen.skin < 0.9 ? "I couldn't keep your skin appearance consistent. Your original photo is unchanged."
           : "The preview changed something in your hands or in front of you. Try a photo with your hands to the sides.";
-        if (useShirt) break;
+        if (seen.rejectedScene || useShirt) break;
         prompt += " Copy the original skin appearance and the position of all objects in front of the clothes exactly from image 0.";
         continue;
       }
+      if (hands === null) break;
       // Do not let an extra hand or changed jacket authorize a redraw
       // after the dedicated editor already failed the pose check.
       if (useShirt && seen.pose < .9) {

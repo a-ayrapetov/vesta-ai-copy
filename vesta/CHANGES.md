@@ -1,5 +1,11 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Stop spending on a rejected shirt portrait
+
+- When the independent check of the shopper’s skin or foreground failed on a close Pruna portrait, the Worker still asked for a garment comparison and hand count. If coverage also failed it could pay for another drawing. Inspect the shopper for adult status and coverage, then end the request. A rejection carries no garment or identity approval. Keep every check on a potentially usable image and the existing behavior for the other editors.
+- Six of eight scripted cases failed first. Across those six refusals the number of reviews after drawing fell from 28 to 12 and drawings fell from seven to six. Both positive controls retained every check. All 75 focused tests passed. These are controlled call counts, not live savings or improved render quality.
+- In a separate private comparison using seven previously approved samples, Gemma 4 cost $0.000445 on the test meter against Qwen’s $0.003184 for the same seven full images. It reported neither collar button on both samples where Qwen found two and disagreed on one ambiguous pocket. No change to production models.
+
 ## 2027-01-01 UTC | Ask for a repeatable reading of the original frame
 
 - The same approved street selfie sent three times through the Qwen fallback had three different chin locations and one uncertain chest reading. That information controls eligibility and how much of a monochrome portrait can be kept unchanged. Use temperature zero whenever the existing reader measures a person, including the independent inspection of the finished picture. Keep the original resolution, model list, token limit and all refusal thresholds. Do not reuse an earlier answer.
