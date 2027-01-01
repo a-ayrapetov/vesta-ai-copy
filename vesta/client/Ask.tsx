@@ -10,7 +10,7 @@ import { useMine } from "./Mine";
 import * as store from "./store";
 import { Icon } from "./icons";
 import { PhotoButton } from "./PhotoButton";
-import { PersonButton, PersonPicker } from "./PersonPicker";
+import { PersonPicker } from "./PersonPicker";
 import { EmptyRail, Rail, useOpenItem, useWear } from "./Rail";
 import { offerName, offerPrice } from "./Offers";
 import "./PhotoDraft.css";
@@ -318,7 +318,6 @@ function Welcome({ busy, onAsk, onPhoto, onStart }: {
         </div>
         <div className="stylist-photos">
           <PhotoButton className="button main" onFiles={([file]) => onPhoto(file)}><Icon name="camera" />Choose a photo</PhotoButton>
-          <PersonButton mode="ask" onStart={() => onPhoto()} onPick={onPhoto} />
         </div>
         {onStart && <div className="style-start">
           <h2>What’s the mood?</h2>
@@ -327,7 +326,7 @@ function Welcome({ busy, onAsk, onPhoto, onStart }: {
         </div>}
         {/* Asked here, not only in My fit: a man who never opened that page was shown women's coats */}
         <Choice legend="I shop for" value={fit?.audience} options={SHOP_FOR} onChange={(audience) => void keepAudience(audience).catch(() => {})} />
-        <p className="quiet small-print">Review your photo before sending it to Vesta’s AI. <PhotoPrivacy /></p>
+        <p className="quiet small-print">Review first. Vesta doesn’t save your photo on our servers. <PhotoPrivacy /></p>
           {/Android/.test(navigator.userAgent) && !IN_APP && <a tabIndex={0} className="button" href="/download/Vesta.apk" download="Vesta-1.4.apk">Install the Android app</a>}
         <AppleGuide />
       </div>
@@ -348,7 +347,6 @@ interface ComposerProps {
   photo?: Attachment; problem: string; onPhoto: Attach; onDrop: () => void;
 }
 function Composer({ text, setText, busy, first, onAsk, box, photo, problem, onPhoto, onDrop }: ComposerProps) {
-  const [group, setGroup] = useState<File>();
   const [review, setReview] = useState<Attachment>();
   const look = photo?.photoIntent === "look";
   const heading = useRef<HTMLHeadingElement>(null);
@@ -357,16 +355,15 @@ function Composer({ text, setText, busy, first, onAsk, box, photo, problem, onPh
   const cancel = () => {
     restorePicker.current = true;
     setReview(undefined);
-    setGroup(undefined);
     onDrop();
   };
   useEffect(() => {
     if (photo) restorePicker.current = false;
-    if (busy || photo || group || review || (!restorePicker.current && !problem)) return;
+    if (busy || photo || review || (!restorePicker.current && !problem)) return;
     restorePicker.current = false;
     // Android has a button in front of its file inputs. Focus the visible control there.
     box.current?.form?.querySelector<HTMLElement>(".composer-row > button[title], .composer-row > label input")?.focus();
-  }, [photo, group, review, busy, problem]);
+  }, [photo, review, busy, problem]);
 
   // Start at the picture, without bringing a phone keyboard over the review.
   useLayoutEffect(() => {
@@ -396,7 +393,7 @@ function Composer({ text, setText, busy, first, onAsk, box, photo, problem, onPh
     onDrop();
   };
   const submit = (shopOnly = false) => {
-    if (busy || review || group) return;
+    if (busy || review) return;
     if (photo?.original) { setReview(photo); onDrop(); return; }
     send(photo, shopOnly);
   };
@@ -404,8 +401,7 @@ function Composer({ text, setText, busy, first, onAsk, box, photo, problem, onPh
   return (
     <form className={photo ? "composer photo-draft" : "composer"} onSubmit={(e) => { e.preventDefault(); submit(); }}>
       {problem && <p role="alert" className="problem">{problem}</p>}
-      {group && <PersonPicker file={group} mode="ask" close={cancel} onPick={onPhoto} />}
-      {review?.original && <PersonPicker file={review.original} mode="ask" close={cancel} onPick={onPhoto}
+      {review?.original && <PersonPicker file={review.original} mode="ask" close={cancel}
         onSolo={photoIntent => { send({ photo: review.photo, photoIntent }); setReview(undefined); }} />}
       <div className="composer-row">
         {photo ? <>
@@ -422,10 +418,6 @@ function Composer({ text, setText, busy, first, onAsk, box, photo, problem, onPh
               <PhotoButton className="draft-change" onFiles={([file]) => onPhoto(file)}>
                 <Icon name="photo" />Change photo
               </PhotoButton>
-              {photo.original && <button type="button" onClick={() => {
-                setGroup(photo.original);
-                onDrop();
-              }}>Group photo? Pick a person</button>}
             </div>
           </div>
           <label className="draft-note" htmlFor="stylist-note">What are you looking for? <span>Optional</span></label>
@@ -438,13 +430,12 @@ function Composer({ text, setText, busy, first, onAsk, box, photo, problem, onPh
           onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }}
         />
         {photo && <p className="draft-notice">
-          <span id="draft-privacy">{photo.original ? "Your photo stays here until you confirm." : "Only this selection goes to Vesta."}</span>{" "}
+          <span id="draft-privacy">Review first. We don’t keep photos on our servers.</span>{" "}
           <PhotoPrivacy short />
         </p>}
         <button className="round go" aria-label={action} aria-describedby={photo ? "draft-privacy" : undefined}
           disabled={busy || (!text.trim() && !photo)}>{photo && action}<Icon name="send" /></button>
       </div>
-      {!photo && !first && !text && <PersonButton mode="ask" compact onStart={onDrop} onPick={onPhoto} />}
       {!photo && <button type="button" className="store-search" disabled={busy || !text.trim()} onClick={() => submit(true)}>
         <Icon name="search" />Search stores directly without AI
       </button>}

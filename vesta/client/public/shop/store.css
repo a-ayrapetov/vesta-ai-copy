@@ -104,7 +104,9 @@ aside::after { content: ""; pointer-events: none;
 .look button::after { content: "↗"; }
 .look button:hover { text-decoration: underline; text-underline-offset: 4px; }
 .search-label, #search, .ideas { width: min(100%, 760px); margin-inline: auto; }
-.search-label { display: block; text-align: center; font: 2rem/1.13 var(--serif); letter-spacing: -.04em; margin-block: 28px 14px; }
+.search-label svg { display: inline-block; width: .76em; height: .76em; vertical-align: -.03em; margin-left: .16em; }
+.search-label:hover { text-decoration: underline; text-underline-offset: .15em; text-decoration-thickness: 1px; }
+.search-label { display: block; color: var(--wine); min-height: 44px; text-align: center; font: 2rem/1.13 var(--serif); letter-spacing: -.04em; margin-block: 28px 14px; }
 #search {
   display: flex; align-items: center; gap: 14px; border-radius: 99px; border: 1px solid #ded3c9;
   background: #fff; padding: 6px 6px 6px 22px; box-shadow: 0 6px 22px #3621160a;

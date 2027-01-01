@@ -56,10 +56,10 @@ export function pickerProblem(error: unknown) {
     case "Person out of frame":
       return "A person is cut off at the edge. Choose a photo that shows their torso, or crop the photo on your device and try again.";
     case "Photo too small":
-      return "This photo is too small to pick a person. Choose a larger copy with a clear face and shoulders.";
+      return "This photo is too small to review. Choose a larger copy with a clear face and shoulders.";
     case "No usable outline":
     case "Incomplete outline":
-      return "I couldn’t separate the people clearly. Choose a brighter photo with space between people.";
+      return "I couldn’t separate you from the background. Choose a brighter solo photo.";
     default:
       return "I couldn't open this photo here. Try a clear JPEG or PNG.";
   }

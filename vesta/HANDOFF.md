@@ -21,7 +21,7 @@ The current local code is based on vesta-cloud at `7d9371e`. The shop, workspace
 
 - Start with the clean shop link and a fresh browser. Check the price and seller link for the selected size through product review, Saved, a reload and the fitting room. Seller photos must belong to that offer. If they all fail, only the store link should work.
 - Run the local browser checks in [README.md](README.md). For visitor mode, also review the normal and restricted cases in [CLOUDFLARE.md](CLOUDFLARE.md). Use a separate browser context for each role. Never use a real customer record as a test fixture.
-- The current app keeps member and visitor records separately. The group picker checks the selected cutout locally. If numbers crowd together, they move below the picture. Verify the reviewed person manually before submitting. Deleting a workspace in another tab must stop pending imports, exports, stored retries and late replies.
+- The app keeps member and visitor records separately. Verify that a group photo stops locally, review is explicit, and a canceled photo cannot reach a request.
 - The fitting room asks permission before adding a plain layer. Existing clients that omit `allowBasics` can receive the old behavior with a notice. Keep all verification thresholds and existing spending limits. Simulated try-on checks cover prompt placement, decisions and retry behavior. A real model comparison requires separate spending approval.
 - The shop uses the bundled `campaign.webp`. The recovered source did not include the separate denim photo. Check the proposed artwork separately against the authorized handoff before changing the campaign.
 
@@ -29,21 +29,21 @@ The current local code is based on vesta-cloud at `7d9371e`. The shop, workspace
 
 Each open picker has a separate cancellation signal. Close a decoded bitmap even when the user leaves before the image loads. Check again after the shared model loads, before starting detection. A cancelled request must never reset the engine for the next one. A [MediaPipe detection](https://ai.google.dev/edge/api/mediapipe/js/tasks-vision.poselandmarker) already running is synchronous and can still finish. The picker reuses its source canvas. Read only the [pixel rectangle](https://developer.mozilla.org/en-US/docs/Web/API/CanvasRenderingContext2D/getImageData) around the selected outline, round outward and keep the original mask, sample positions and final single-person check.
 
-Run `test/photo-work.test.ts` for delayed decoding, shared engine reuse and exact pixels at odd dimensions. The group case in `test/phone/people.py` pauses a real decode, cancels, reopens, counts the pixels read and checks the submitted markers. Under a deliberately low CPU ceiling, a 15-second wait expired on a subsequent measurement screen. Both engines completed with additional time and the same assertions. The eight selection screenshots matched the prior build exactly. Pixel counts measure this operation only. Physical phone speed is unmeasured.
+Run `test/photo-work.test.ts` for delayed decoding, shared engine reuse and exact pixels at odd dimensions.
 
-## Private fitting room, phase one, 2026-12-27 UTC
+## Private fitting room, 2027-01-01 UTC
 
-Ask, Try on and My fit share a local person picker. Open **Pick a person in a photo** or **Pick me from a group**. Tap a number or tap an unmarked outfit to scan that area again. Check the cutout. In Ask, **Find this look** attaches an outfit reference and **This is me** attaches a shopper. Then press **Send**. In Try on, **Try it on me** sends the reviewed cutout. In My fit, **Measure me** uses the cutout locally. No new public route, key, storage service or package.
+Shop opens the existing chat through **Ask my stylist**. Direct store search stays on the Shop page. The web app launches on /shop. The Android native start screen has its own choices.
 
-The existing [MediaPipe pose model](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker/web_js) loads on demand. It looks for up to six people. The picker drops shared and disconnected pixels and checks the result again. If separation fails, reselect or use a clearer photo. On an ordinary attachment or a remembered try-on photo, multiple detections force selection. A solo confirmation sends the whole resized image. People can be missed, especially at a distance. Check the preview and choose **Pick a person instead** whenever anyone else appears. A photo of just a garment can still use the existing verified product search.
+Choose a solo photo for Ask, Try on and My Fit. [MediaPipe](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker/web_js) checks people on the device. Detection can miss people, so review is still required for an AI request. Ask also accepts a clothing-only photo. Keep the confirmed intent with the local queue. Never forward a shopper’s photo to stores.
 
-Keep the original group out of the picker output, local queue and storage. Keep `photoIntent` with the chosen cutout. Never use a reference as the remembered shopper or forward a selected person to a store. If the photo check is unavailable, discard the photo plan before labels or catalog requests. Store searches can still use explicit words. Never auto-submit a remembered photo when opening Try on.
+Camera and avatar modes are illustrative. The camera sketch needs permission and a secure browser capable of streaming video. Confirmed snapshots follow the normal AI review process. Never record or upload the stream. The local figure uses height, bust, waist and hips in cm, including visible defaults for missing fields. Clothing shapes and texture samples are approximate. Unsupported categories stay in the product list.
 
 Only an explicit shopper choice may supply a session selfie. A model flag alone cannot turn a garment or outfit reference into one. Long-term storage requires choosing to keep that exact photo. Replacing the stored copy is a separate choice. The shopper can remove it before requesting another preview. A failed write or removal keeps the prior checkbox state and reports the error. Clearing the saved photo also clears the matching session shortcut. Existing chat images in an open tab have a separate lifetime.
 
-The existing [Clef 2](https://developers.cloudflare.com/workers-ai/models/clef-2/) comparison now sees each eligible product photo alongside the input and proposed result. Require one adult on both sides, a matching face, a score of at least 0.85 for every visible requested product and at least 0.90 for other visible clothing when preservation applies. Keep the coverage, proportions, framing, hands and retry checks. Extra reference images can increase input tokens. Keep the same spending limits and give the laid-out items when the preview cannot pass.
+The existing [Clef 2](https://developers.cloudflare.com/workers-ai/models/clef-2/) comparison checks each proposed result against the original and the product. A single shirt gets separate shopper and product reviews. Require one adult on both sides, a matching face, a score of at least 0.85 for every visible requested product and at least 0.90 for other visible clothing when preservation applies. Keep the coverage, proportions, framing, hands and retry checks. Extra reference images can increase input tokens. Keep the same spending limits and give the laid-out items when the preview cannot pass.
 
-Run the normal checks, build and run `python -B test/phone/people.py` with Playwright, Pillow, Chromium and WebKit. Set `VESTA_PEOPLE_SHOTS` to an existing local folder to inspect screenshots. Both engines at 384 by 740 ran the local model, checked color markers in intercepted requests and blocked uploads on cancellation. Separate offline trials isolated three people in a spaced portrait and declined both people in an overlapping pair. Some edges and accessories were clipped. The 466 automated tests include simulated model replies, no live generation. Next, with permission and a consenting adult, check visual identity, item details, unrelated clothes and false refusals on real phones. Keep live inference off during automated testing.
+Run the normal checks, build and run `python -B test/phone/people.py` with Playwright, Pillow, Chromium and WebKit. Set `VESTA_PEOPLE_SHOTS` to an existing local folder to inspect screenshots. Run `test/phone/local_fitting.py` for the camera, avatar and unsupported-browser checks. Confirm on a phone before claiming hardware compatibility. Keep live inference off during automated testing.
 
 ## Upgrade and two-tab checks, 2026-12-27 UTC
 
@@ -154,7 +154,7 @@ A shopper opens the app on a phone, optionally adds a photo of themselves, and s
 | Her feedback | Not in yet. Expect it to become the next work list |
 | Deploys | From his laptop, any clean clone, section 14. Without the laptop: open job in the same section |
 | Next owner | Codex in the ChatGPT desktop app on his laptop, from 2026-12-26 evening. First job: `START HERE.md` in the handoff package |
-| Money | Hard stop $5 a day for all AI. Spent so far, nearly all by testing: 12-24 $4.26, 12-25 $1.63, 12-26 $2.14 (days are UTC) |
+| Money | Daily allowance of $2 for all AI. Spent so far, nearly all by testing: 12-24 $4.26, 12-25 $1.63, 12-26 $2.14 (days are UTC) |
 
 ## 3. How to work with Arkadiy
 
@@ -291,7 +291,7 @@ Routes under `/api` require private access except `health` and `store-search`. S
 |---|---|---|
 | `SITE_KEY`, `SESSION_SECRET` | Cloudflare secrets | Set. Never change |
 | `AI_MODELS` | `wrangler.jsonc` | DeepSeek V4.1 Flash 1214, 1017, GLM 5.3, Inkling 2 small |
-| `AI_DOLLARS_PER_DAY` | `wrangler.jsonc` | `5`. Counter: D1 table `counters`, name `ai_microdollars`, one row per UTC day |
+| `AI_DOLLARS_PER_DAY` | `wrangler.jsonc` | `2`. Counter: D1 table `counters`, name `ai_microdollars`, one row per UTC day |
 | `PICTURES_PER_ADDRESS` | optional | 40 |
 | Rate limit | `wrangler.jsonc` `ratelimits` | 20 questions a minute |
 

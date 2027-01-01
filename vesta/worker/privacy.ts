@@ -13,7 +13,8 @@ const notice = `<!doctype html>
     <h1>Photos and privacy</h1>
     <p>Shop without a photo. A text search sends your words to Shop by Shopify, so leave out personal details. Stores serve product images and handle purchases on their own sites.</p>
     <h2>Before you send a photo</h2>
-    <p>Choose a photo you have permission to use. For a group, pick one person on your device and check the preview. Cancel if anyone else is visible.</p>
+    <p>Choose a photo you have permission to use. Choose a solo photo and check the preview. Cancel if anyone else is visible.</p>
+    <p>The live camera preview and My Fit avatar run on your device. We don’t record or upload the video. If you take a snapshot, you can review or cancel it before sending. Vesta doesn’t keep the photos you send on our servers.</p>
     <p>When you send a photo in chat or confirm a try-on, Vesta uses Cloudflare AI to process the image. The store doesn't get your photo. Vesta may send a clothing description to Shop to find matches.</p>
     <p>For fit measurements, the photo stays on this device. Adding a Closet photo keeps a copy in this browser. You can type a name locally. Choosing <strong>Suggest name with AI</strong> or <strong>What goes with it?</strong> sends that piece’s photo to Cloudflare AI. Your local copy stays here.</p>
     <h2>What stays on this device</h2>

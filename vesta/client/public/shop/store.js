@@ -651,7 +651,7 @@ byId("member").addEventListener("click", () => {
   signInIssue.hidden = true;
   access.showModal();
 });
-for (const button of document.querySelectorAll("#studio, #photo-start")) {
+for (const button of document.querySelectorAll("#studio, #photo-start, #ask-stylist")) {
   button.addEventListener("click", event => enter(event.currentTarget));
 }
 // Clear the app shortcut before an early search can push a new history entry.

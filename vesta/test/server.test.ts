@@ -2252,7 +2252,82 @@ test("cheaper means cheaper: the stylist sees the old prices and can cap one gar
   expect(String(aiCalls.filter(isPlan)[1].input.messages[1].content)).toContain(`${first.name} $${first.priceCents / 100}`);
 });
 
+test("simpler fitting: the private avatar follows height and each My Fit measurement independently", async () => {
+  const { proportions, tracked } = await import("../client/fittingShape");
+  const a = proportions(170, 90, 75, 98);
+  expect(proportions(170, 105, 75, 98).chest).toBeGreaterThan(a.chest);
+  expect(proportions(170, 90, 90, 98).waist).toBeGreaterThan(a.waist);
+  expect(proportions(170, 90, 75, 110).hips).toBeGreaterThan(a.hips);
+  expect(proportions(190, 90, 75, 98).hips).toBeLessThan(a.hips);
+  expect(proportions(170, 90, 90, 98).hips).toBe(a.hips);
+  const pose = Array.from({length:33}, (_,i) => ({x:i%2 ? .65 : .35,y:i<20 ? .23 : .5, visibility:.9}));
+  expect(tracked([], 320, 480)).toBeUndefined();
+  expect(tracked([pose,pose], 320, 480)).toBeUndefined();
+  expect(tracked([pose], 320, 480)?.x).toBeCloseTo(160);
+  pose[11].visibility = .05;
+  expect(tracked([pose], 320, 480)).toBeUndefined();
+});
+
+test("simpler fitting: keep the fast shop search and open the existing stylist from the main action", async () => {
+  const { default: html } = await import("../client/public/shop/index.html?raw");
+  const { default: script } = await import("../client/public/shop/store.js?raw");
+  const { default: start } = await import("../client/public/shop/start.js?raw");
+  expect(html).toMatch(/<button[^>]+id="ask-stylist"[^>]*>\s*Ask my stylist/);
+  expect(html).toContain('id="query" type="search"');
+  expect(html).not.toContain(">Shop by item<");
+  for (const src of [script, start]) expect(src).toContain("#ask-stylist");
+});
+test("simpler fitting: three options, private photo notices and no group picker", async () => {
+  const [fit, ask, tryon, picker, privacy] = await Promise.all([
+    import("../client/Fit.tsx?raw"), import("../client/Ask.tsx?raw"), import("../client/TryOn.tsx?raw"),
+    import("../client/PersonPicker.tsx?raw"), import("../worker/privacy.ts?raw"),
+  ]);
+  for (const src of [fit, ask, tryon, picker, privacy]) {
+    expect(src.default).not.toMatch(/PersonButton|pick a person|pick me from a group|pick yourself from a group|Select myself/i);
+  }
+  for (const label of ["Upload my photo", "Use my camera", "Use an avatar"]) expect(tryon.default).toContain(label);
+  expect(tryon.default).toContain("on our servers");
+  expect(picker.default).toContain("on our servers");
+  expect(privacy.default).toContain("camera");
+});
+
 // ---------- try it on ----------
+
+test("fitting room release: the approved daily ceiling is two dollars", async () => {
+  const { default: config } = await import("../wrangler.jsonc?raw");
+  expect(config).toMatch(/"AI_DOLLARS_PER_DAY":\s*"2"/);
+});
+
+test("fitting room release: shopper identity and coverage never see a store model for a single shirt", async () => {
+  const { browser, aiCalls } = await server({ ai: dresser() });
+  const answer = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment("LINEN SHIRT - WHITE")] }));
+  expect(answer.status).toBe(200);
+  const scene = aiCalls.find(c => isEyes(c) && c.input.questions.same)!;
+  const top = aiCalls.find(c => isEyes(c) && c.input.questions.match3)!;
+  expect(scene.input.images).toHaveLength(2);
+  expect(scene.input.questions.covered).toBeDefined();
+  expect(scene.input.questions.skin).toBeDefined();
+  expect(top.input.images).toHaveLength(2);
+  expect(top.input.questions.same).toBeUndefined();
+  expect(top.input.questions.print3.instructions).toMatch(/plain fabric/);
+  expect(top.input.images[0]).toEqual(scene.input.images[1]);
+});
+
+test.each<Record<string, number>>([{covered:0.89}, {skin:0.89}, {match3:0.84}, {print3:0.84}])("fitting room release: withhold unsafe or incorrect shirts %j", async scores => {
+  const { browser, aiCalls } = await server({ ai: dresser(scores) });
+  const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment("LINEN SHIRT - WHITE")] }));
+  expect(res.status).toBe(503);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(2);
+  expect(res.headers.get("content-type")).toContain("json");
+  if ("covered" in scores) {
+    expect(res.headers.get("x-vesta-review")).toBeNull();
+    expect(res.data.message).toMatch(/coverage/);
+    const retry = await sentForm(aiCalls.filter(isTryOn)[1]);
+    expect(String(retry.get("prompt"))).toContain("fastened");
+  }
+});
+
+
 
 const JACKET = "https://cdn.shopify.com/s/files/1/jacket.jpg";
 const garment = (name: string) => ({ name, image: JACKET });
@@ -2471,7 +2546,7 @@ test.each([
     expect(review.preserved).toBeUndefined();
   } else {
     expect(prompt).toContain("Replace only the garment " + which);
-    expect(review.match3.instructions).toContain("exact " + position + " for sale");
+    expect(aiCalls.find(c => isEyes(c) && c.input.questions.match3)!.input.questions.match3.instructions).toContain("exact " + position + " for sale");
     expect(review.preserved.instructions).toContain(position === "top" ? "original bottoms" : "original top");
   }
   const inspection = aiCalls.filter(c => isEyes(c) && c.input.questions.covered2);
@@ -2511,8 +2586,9 @@ test.each([
   const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment(name)] }));
   expect(res.status).toBe(200);
   const prompt = (await sentForm(aiCalls.find(isTryOn)!)).get("prompt");
-  const { match3, preserved, rest } = aiCalls.find(c => isEyes(c) && c.input.questions.same)!.input.questions;
-  expect(match3.instructions).toContain("exact " + kind + " for sale in image 3");
+  const { preserved, rest } = aiCalls.find(c => isEyes(c) && c.input.questions.same)!.input.questions;
+  const { match3 } = aiCalls.find(c => isEyes(c) && c.input.questions.match3)!.input.questions;
+  expect(match3.instructions).toContain("exact " + kind + " for sale in image " + (name === "Trunks T-shirt" ? 2 : 3));
   expect(/both.*top.*bottom/i.test(match3.instructions)).toBe(swimSets.includes(name));
   if (kind === "swimsuit") {
     expect(rest).toBeUndefined();
@@ -4379,7 +4455,7 @@ test("mobile launch: the shop and app share a clean standalone start without gra
     const start = await b.send("GET", "/manifest.webmanifest?from=mobile", undefined, credentials);
     const touch = await b.send("GET", "/apple-touch-icon.png?from=mobile", undefined, credentials);
     expect(start.headers.get("content-type")).toBe("application/manifest+json");
-    expect(start.data).toMatchObject({ id: "/", start_url: "/", scope: "/", display: "standalone" });
+    expect(start.data).toMatchObject({ id: "/", start_url: "/shop", scope: "/", display: "standalone" });
     for (const { src } of start.data.icons) expect(src).toMatch(/^\/[\w.-]+$/);
     expect(touch.headers.get("content-type")).toBe("image/png");
     for (const file of [start, touch]) {
@@ -4676,7 +4752,8 @@ test("stylist photo review: explain both choices and exactly when the photo leav
   expect(picker).toContain("Use my photo to suggest outfits.");
   expect(picker).toContain("Find similar pieces in stores.");
   expect(picker).toContain("send the whole photo to Vesta now");
-  expect(picker).toContain("Only this selection goes to Vesta when you tap Send to stylist");
+  expect(picker).toContain("people.length > 1");
+  expect(picker).toContain("Choose a solo photo");
 });
 
 test("Vesta home: every wordmark opens the public storefront as a document, including for signed-in shoppers", async () => {
@@ -4831,7 +4908,7 @@ test.each(formalAndSwimSets)("full set over opaque underlayers: %s is a complete
   expect(res.headers.get("x-vesta-note") ?? "").not.toMatch(/for coverage/i);
   const prompt = String((await sentForm(aiCalls.find(isTryOn)!)).get("prompt"));
   expect(prompt).not.toMatch(/plain white t-shirt|plain straight blue jeans/i);
-  const { match3 } = aiCalls.find(c => isEyes(c) && c.input.questions.same)!.input.questions;
+  const { match3 } = aiCalls.find(c => isEyes(c) && c.input.questions.match3)!.input.questions;
   expect(match3.instructions).toContain("exact " + kind + " for sale");
   expect(match3.instructions).toMatch(kind === "suit" ? /both.*jacket.*trousers/i : /both.*top.*bottom/i);
   expect(prompt).toContain("Replace the entire outfit");
@@ -4857,7 +4934,7 @@ test.each([
   const { browser, aiCalls } = await server({ ai: dresser() });
   const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment(name)] }));
   expect(res.status).toBe(200);
-  const { match3 } = aiCalls.find(c => isEyes(c) && c.input.questions.same)!.input.questions;
+  const { match3 } = aiCalls.find(c => isEyes(c) && c.input.questions.match3)!.input.questions;
   expect(match3.instructions).toContain("exact " + kind + " for sale");
   expect(match3.instructions).not.toMatch(/both.*(top|jacket)/i);
 });

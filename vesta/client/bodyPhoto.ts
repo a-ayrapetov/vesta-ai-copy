@@ -33,7 +33,7 @@ function getLandmarker() {
   return landmarker;
 }
 
-/** One engine for the group picker and the separate measurement pass. Always release the WASM masks. */
+/** One on-device engine for photo checks, measurements and camera preview. Always release the WASM masks. */
 export async function readPoses<T>(canvas: HTMLCanvasElement, read: (result: import('@mediapipe/tasks-vision').PoseLandmarkerResult) => T, signal?: AbortSignal) {
   if (signal?.aborted) throw signal.reason;
   const engine = await getLandmarker();

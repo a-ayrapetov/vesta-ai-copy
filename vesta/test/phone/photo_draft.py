@@ -5,7 +5,7 @@ import re
 from pathlib import Path
 from urllib.parse import urlsplit
 from playwright.sync_api import expect, sync_playwright
-from people import DIST, ORIGIN, POLICY, fixture, check_pixels
+from people import DIST, ORIGIN, POLICY, fixture
 
 
 def exercise(browser, width, height):
@@ -64,7 +64,7 @@ def exercise(browser, width, height):
         expect(page.locator('.composer a[href="/privacy"]')).to_be_visible(timeout=800)
         review = button("Review photo")
         expect(review).to_be_visible()
-        expect(review).to_have_accessible_description("Your photo stays here until you confirm.")
+        expect(review).to_have_accessible_description("Review first. We don’t keep photos on our servers.")
         expect(page.locator(".store-search")).to_have_count(0)
         fits()
         assert review.evaluate("""b => b.getBoundingClientRect().bottom <=
@@ -90,20 +90,17 @@ def exercise(browser, width, height):
         expect(choose).to_be_focused(timeout=1000)
         expect(img).to_have_count(0)
         choose.set_input_files(fixture(page))
-        button("Group photo? Pick a person").tap()
-        button("Person 2").tap()
-        expect(button("I like this outfit")).to_have_accessible_description(
-            re.compile("Find similar pieces in stores.*Only this selection goes to Vesta when you tap Send to stylist"))
-        shot("cutout")
-        button("I like this outfit").tap()
-        img.wait_for()
-        check_pixels(img.get_attribute("src"), "red")
-        expect(text).to_have_value("Just the jacket under $100")
-        expect(page.locator(".composer h1")).to_have_text("Find similar pieces")
-        expect(button("Send to stylist")).to_have_accessible_description("Only this selection goes to Vesta.")
-        shot("selection")
+        review.tap()
+        expect(page.locator(".people")).to_contain_text("Choose a solo photo")
+        expect(button("Style me")).to_have_count(0)
+        button("Back to photos").tap()
         assert not posts
-        button("Send to stylist").tap()
+        choose.set_input_files(fixture(page, 1))
+        expect(text).to_have_value("Just the jacket under $100")
+        review.tap()
+        expect(button("I like this outfit")).to_have_accessible_description(
+            re.compile("Find similar pieces in stores.*send the whole photo to Vesta now"))
+        button("I like this outfit").tap()
         if width == 384:
             retry = button("Send it again")
             expect(retry).to_be_visible()
@@ -116,7 +113,7 @@ def exercise(browser, width, height):
         body = posts[0][1]
         assert body["photoIntent"] == "look" and body["message"] == "Just the jacket under $100"
         assert all(path == "/api/chat" and req["photoIntent"] == "look" and req["photo"] == body["photo"] for path, req in posts)
-        check_pixels(body["photo"], "red")
+        assert body["photo"].startswith("data:image/")
         choose.set_input_files(DIST / "shop/campaign.webp")
         img.wait_for()
         expect(img).to_be_in_viewport()
@@ -127,7 +124,7 @@ def exercise(browser, width, height):
         expect(choose).to_be_focused(timeout=1000)
         expect(page.locator(".turn .reply")).to_have_text("Here is your look.")
         assert not errors and len(posts) == expected, errors
-        print(engine, width, "PASS review, cancel, replace, note, selected person only, remove, 200% text", flush=True)
+        print(engine, width, "PASS review, cancel, replace, note, reject group locally, remove, 200% text", flush=True)
     except Exception:
         shot("failure")
         raise

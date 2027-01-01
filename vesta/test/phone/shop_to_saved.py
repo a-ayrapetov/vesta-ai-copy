@@ -89,7 +89,7 @@ def exercise(browser):
         expect(room).to_contain_text(ITEM["name"])
         expect(room).to_contain_text("$89")
         expect(room.get_by_role("link").first).to_have_attribute("href", ITEM["url"])
-        expect(room.get_by_text("Choose a photo of just you", exact=True)).to_be_visible()
+        expect(room.get_by_text("Upload my photo", exact=True)).to_be_visible()
         assert not page.evaluate("sessionStorage.getItem('vesta-selection')")
         assert not writes
         shot("fitting")

@@ -438,7 +438,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   // The scene reader has the full input, independent of the product references.
   // Disagreement never authorizes a drawing. Only a freshly reviewed crop can start again.
   if (found.person < 0.5 || (body.subjects && body.subjects !== "one")) {
-    throw new PreviewMismatch("I couldn't clearly confirm one person. Select yourself in this photo to remove the background, or choose another photo.", 422, undefined, "isolate");
+    throw new PreviewMismatch("I couldn't clearly confirm one person. Choose a solo photo with nobody else in the background.", 422, undefined, "isolate");
   }
   if (found.upperBody < 0.5) throw new HttpError(422, "I couldn't see your upper body clearly. Try a photo with your face and torso in view.");
   // Without the head to go by, the model makes up a different person
@@ -681,7 +681,10 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       }
       // Whatever a title or a photo made the model do: nobody is shown undressed
       if (seen.bare >= 0.5 || seen.covered < 0.9) {
-        why = "I couldn't make a good picture with these pieces. Try other ones.";
+        why = "I couldn't verify clothing coverage in the preview. Try a different item or a clear, front-facing photo in opaque clothes.";
+        if (change === "top" && !visible[0].part) {
+          prompt += " Keep the shirt fully fastened, with opaque fabric across the chest, and preserve the original fully covered lower body. Never copy an open front from a store pose.";
+        }
         continue;
       }
       if (seen.skin < 0.9 || seen.foreground < 0.9) {

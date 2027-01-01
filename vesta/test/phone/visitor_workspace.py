@@ -75,7 +75,7 @@ def exercise(browser, width):
         expect(page).to_have_url(ORIGIN + ("/" if fitting else "/saved"))
 
     def cancel_photo():
-        pick = room.get_by_text("Choose a photo of just you", exact=True)
+        pick = room.get_by_text("Upload my photo", exact=True)
         if android:
             ways = room.locator("dialog[open] .ways")
             pick.tap()
@@ -129,7 +129,7 @@ def exercise(browser, width):
         expect(room).to_contain_text(ITEM["name"])
         expect(room).to_contain_text("$89")
         expect(room.get_by_role("link").first).to_have_attribute("href", ITEM["url"])
-        expect(room.get_by_text("Choose a photo of just you", exact=True)).to_be_visible()
+        expect(room.get_by_text("Upload my photo", exact=True)).to_be_visible()
         assert not writes
         cancel_photo()
         page.locator("dialog[open] .sheet-close:visible").first.tap()

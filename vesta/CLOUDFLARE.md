@@ -17,7 +17,7 @@ Analogy: Cloudflare is a shopping mall that rents a stall by the visit. The stal
 | Rate limiter | binding `LIMITER`, 20 a minute | `wrangler.jsonc` | Per visitor |
 | Cron | `17 8 * * *` UTC | `wrangler.jsonc` | Daily clean-up |
 | Secrets | `SITE_KEY`, `SESSION_SECRET` | `scripts/deploy.mjs`, once | The password in the link; the signature under cookies. Never change on a running site |
-| Plain settings | `AI_MODELS`, `AI_DOLLARS_PER_DAY` | `wrangler.jsonc` | Models in order; the daily stop, $5 |
+| Plain settings | `AI_MODELS`, `AI_DOLLARS_PER_DAY` | `wrangler.jsonc` | Models in order; the daily stop, $2 |
 | Address | `vesta.aglitch.workers.dev` | Cloudflare | Free `workers.dev` address. No domain of its own yet |
 
 `wrangler.jsonc` describes all of it except the two secrets. `wrangler` is Cloudflare's command line tool, installed by `npm ci`.
@@ -193,7 +193,7 @@ When someone says "her own MCP server" and does not say which: the project memor
 
 ## 7. Link the shop connector
 
-Address `https://vesta.aglitch.workers.dev/mcp`, streamable HTTP, header `Authorization: Bearer <site password>`. Code: `worker/mcp.ts`. Read-only: `vesta_search_clothes`, `vesta_style_me`, `vesta_clothes_for_body`. Checked live 2026-12-26: 401 without the password; with it the three tools are listed and a boot search returns real items. `vesta_style_me` spends from the $5 a day.
+Address `https://vesta.aglitch.workers.dev/mcp`, streamable HTTP, header `Authorization: Bearer <site password>`. Code: `worker/mcp.ts`. Read-only: `vesta_search_clothes`, `vesta_style_me`, `vesta_clothes_for_body`. Checked live 2026-12-26: 401 without the password; with it the three tools are listed and a boot search returns real items. `vesta_style_me` shares the app’s $2 daily limit.
 
 For a local Codex project, prefer a project-scoped stdio connector that reads the existing site credential from the operating system's credential manager. Pass it only in the HTTPS Authorization header to this Worker's fixed endpoint. Keep the connector and project settings outside the public clone. Avoid command-line secrets and permanent user-wide environment variables. Require confirmation before sending body measurements or using the paid stylist.
 

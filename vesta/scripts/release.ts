@@ -33,7 +33,7 @@ export function assertTarget(c: ReturnType<typeof readConfig>, source: Source) {
   assert(c.main === "worker/index.ts" && !c.build, "Unexpected Worker entry or build command");
   assert(c.assets.binding === "ASSETS" && c.assets.directory === "./dist" &&
     c.assets.run_worker_first === true, "The Worker must gate private assets");
-  assert(c.vars.AI_DOLLARS_PER_DAY === "5" && c.ai.binding === "AI", "Review the budget or AI binding");
+  assert(c.vars.AI_DOLLARS_PER_DAY === "2" && c.ai.binding === "AI", "Review the budget or AI binding");
   assert(c.vars.AI_MODELS === productionModels, "Review and test any change to the chat models");
   assert(Object.keys(c.vars).every(k => ["AI_MODELS", "AI_DOLLARS_PER_DAY"].includes(k)), "Unexpected plain variable");
   assert.deepEqual(c.r2_buckets, [{ binding: "PHOTOS", bucket_name: "vesta-photos" }]);

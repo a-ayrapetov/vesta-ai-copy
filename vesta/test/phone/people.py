@@ -1,4 +1,4 @@
-"""Offline picker exercise. Actual bundled detector. Only shopping and AI replies are fixtures."""
+"""Offline photo review exercise. Actual bundled detector. Only shopping and AI replies are fixtures."""
 from base64 import b64decode, b64encode
 from io import BytesIO
 import json
@@ -39,19 +39,7 @@ def fixture(page, count=2):
     return dict(name="fixture.png", mimeType="image/png", buffer=b64decode(src.split(",")[1]))
 
 
-def check_pixels(src, color):
-    img = Image.open(BytesIO(b64decode(src.split(",")[1]))).convert("RGB")
-    assert img.width < 390 and img.height <= 440, img.size
-    assert min(img.getpixel((0, 0))) > 238
-    colors = [rgb for rgb in img.get_flattened_data()] if hasattr(img, "get_flattened_data") else list(img.getdata())
-    red = sum(r > 210 and g < 35 and b < 35 for r, g, b in colors)
-    blue = sum(b > 210 and r < 35 and g < 35 for r, g, b in colors)
-    green = sum(g > 210 and r < 35 and b < 35 for r, g, b in colors)
-    assert (red > 200 and not blue and not green) if color == "red" else (blue > 200 and not red and not green), (red, blue, green)
-    return img.size
-
-
-def exercise(browser, case="group"):
+def exercise(browser, case="ordinary"):
     name = browser.browser_type.name
     ctx = browser.new_context(viewport={"width": 384, "height": 740}, is_mobile=True, has_touch=True,
                               service_workers="block", locale="en-GB", offline=True)
@@ -94,16 +82,10 @@ def exercise(browser, case="group"):
         return route.fulfill(status=404)
     ctx.route("**/*", route_request)
     def shot(label):
-        if label in ("preview", "tryon"):
-            page.locator(".people .person-preview").evaluate("el => el.decode()")
         if os.getenv("VESTA_PEOPLE_SHOTS"):
             page.screenshot(path=str(Path(os.environ["VESTA_PEOPLE_SHOTS"]) / (name+"-"+label+".png")))
     def button(label):
         return page.get_by_role("button", name=label, exact=True)
-    def select(scope, payload):
-        page.locator(scope + " .pick-person input").first.set_input_files(payload)
-        page.locator(".person-frame canvas").wait_for()
-        assert page.locator(".people").evaluate("el => el.scrollWidth <= el.clientWidth")
     def note(key):
         return page.evaluate("""async key => {
           const db=await new Promise((ok,no)=>{const r=indexedDB.open('vesta'); r.onsuccess=()=>ok(r.result); r.onerror=no});
@@ -118,84 +100,6 @@ def exercise(browser, case="group"):
         page.locator(".welcome").wait_for()
         duo = fixture(page)
         assert not models
-        if case == "crowded":
-            # Keep the same two cutouts. Change display size and text zoom, then restore both.
-            select(".welcome", duo)
-            frame = page.locator(".person-frame")
-            row = page.locator(".person-row")
-            def resize(width, parent):
-                frame.evaluate("(el, width) => el.style.width = width", width)
-                expect(page.locator(parent + " button")).to_have_count(2)
-            first, second = button("Person 1"), button("Person 2")
-            first.focus()
-            page.keyboard.press("Tab")
-            expect(second).to_be_focused()
-            resize("84px", ".person-row")
-            expect(second).to_be_focused()
-            resize("", ".person-frame")
-            expect(second).to_be_focused()
-            button("Cancel selection").focus()
-            resize("84px", ".person-row")
-            expect(button("Cancel selection")).to_be_focused()
-            row.scroll_into_view_if_needed()
-            gap = row.evaluate("""el => {
-                const [a,b] = [...el.children].map(e => e.getBoundingClientRect());
-                const x = Math.round((a.right+b.left)/2), y = Math.round(a.top + a.height/2);
-                return document.elementFromPoint(x,y) === el ? [x,y] : null;
-            }""")
-            assert gap
-            page.touchscreen.tap(*gap)
-            page.wait_for_timeout(500)
-            assert not page.locator(".person-preview").count(), "a gap tap chose a person"
-            assert not writes and not external and not problems
-            def shrink():
-                page.locator(".person-frame").evaluate("""el => {
-                  el.style.width = '64px';
-                  document.documentElement.style.fontSize = '150%';
-                }""")
-                assert frame.bounding_box()["width"] == 64
-                expect(row.locator("button")).to_have_count(2)
-            shrink()
-            def centered():
-                return page.evaluate("""() => [1,2].map(i => {
-                  const b = document.querySelector('.people [aria-label="Person '+i+'"]');
-                  const r = b.getBoundingClientRect();
-                  return document.elementFromPoint(r.x+r.width/2, r.y+r.height/2) === b;
-                })""")
-            assert centered() == [True, True], "one person covers another"
-            shot("crowded")
-            for who, color, key in [(2, "red", "Enter"), (1, "blue", ""), (2, "red", "")]:
-                if key:
-                    first.focus()
-                    page.keyboard.press("Tab")
-                    expect(second).to_be_focused()
-                    page.keyboard.press(key)
-                else:
-                    button(f"Person {who}").tap()
-                preview = page.locator(".person-preview")
-                preview.evaluate("img => img.decode()")
-                data = preview.evaluate("""async img => {
-                    const reader = new FileReader();
-                    const blob = await (await fetch(img.src)).blob();
-                    return new Promise(resolve => { reader.onload = () => resolve(reader.result); reader.readAsDataURL(blob) });
-                }""")
-                check_pixels(data, color)
-                assert not writes and not external and not problems
-                button("Choose someone else").tap()
-                if key or who == 1:
-                    shrink()
-            page.locator(".person-frame").evaluate("""el => {
-              el.style.removeProperty('width');
-              document.documentElement.style.removeProperty('font-size');
-            }""")
-            expect(page.locator(".person-frame button")).to_have_count(2)
-            assert centered() == [True, True]
-            shot("spread")
-            button("Cancel selection").tap()
-            expect(page.locator(".people")).to_have_count(0)
-            assert not writes and not external and not problems
-            print(name, "PASS row gap, focus, keyboard, both touch choices, resize and cancellation", flush=True)
-            return
         if case == "phone_decode":
             # A phone's Files picker can supply a valid image without image metadata.
             page.locator(".composer textarea").fill("boots")
@@ -224,7 +128,7 @@ def exercise(browser, case="group"):
             assert not external and not problems and len(writes)==1
             img_bytes = BytesIO()
             Image.new("RGB", (36, 36), "grey").save(img_bytes, "PNG")
-            page.locator(".tryon .pick-person input").first.set_input_files(
+            solo.set_input_files(
                 dict(name="picked.bin", mimeType="application/octet-stream", buffer=img_bytes.getvalue()))
             expect(page.locator(".people [role=alert]")).to_contain_text("larger copy")
             assert not page.locator(".people .person-preview,.people .main").count()
@@ -290,7 +194,7 @@ def exercise(browser, case="group"):
                 retry.wait_for()
                 assert [path for path, _ in writes] == ["/api/chat"] + ["/api/tryon"] * n
                 if group:
-                    page.locator(".tryon .pick-person input").first.set_input_files(broken)
+                    solo.set_input_files(duo)
                     page.locator(".people [role=alert]").wait_for()
                     button("Back to photos").tap()
                 else:
@@ -344,33 +248,26 @@ def exercise(browser, case="group"):
             return
         if case == "approved":
             page.evaluate("Object.defineProperty(navigator,'onLine',{get:()=>false,configurable:true})")
-            select(".welcome", duo)
-            button("Person 2").tap()
+            page.locator(".welcome input[type=file]").first.set_input_files(fixture(page, 1))
+            button("Review photo").tap()
             button("I like this outfit").tap()
-            page.locator(".attached").wait_for()
-            button("Send to stylist").tap()
             page.locator(".turn [role=alert]").wait_for()
             queued = note("outbox")
             assert queued[0].get("photoReviewed") is True and not writes
-            check_pixels(queued[0]["request"]["photo"], "red")
+            assert queued[0]["request"]["photo"].startswith("data:image/")
             page.reload()
             button("See this look on me").wait_for()
             assert len(writes) == 1 and writes[0][1]["photoIntent"] == "look"
-            check_pixels(writes[0][1]["photo"], "red")
+            assert writes[0][1]["photo"] == queued[0]["request"]["photo"]
             assert not problems and not external
-            print(name, "PASS confirmed offline selection sends only one cutout once", flush=True)
+            print(name, "PASS confirmed offline solo photo sends once", flush=True)
             return
         if case == "interrupted":
-            # WebKit may abort the in-flight fetch just before it tears down a page.
-            page.locator(".composer-row input").first.set_input_files(duo)
+            page.locator(".composer-row input").first.set_input_files(fixture(page, 1))
             page.locator(".attached").wait_for()
-            button("Review photo").tap()
-            button("Person 2").tap()
-            button("Style me").tap()
-            page.locator(".attached").wait_for()
-            expect(page.locator(".composer h1")).to_have_text("Style me")
             page.locator(".composer textarea").fill("find boots from my photo")
-            button("Send to stylist").tap()
+            button("Review photo").tap()
+            button("Style me").tap()
             page.locator(".turn [role=alert]").wait_for()
             queued = note("outbox")
             assert queued and queued[0].get("lostPhoto") and "data:image" not in json.dumps(queued), "missing safe interruption notice"
@@ -393,16 +290,15 @@ def exercise(browser, case="group"):
                     button("Review photo").tap()
                 page.locator(".people, .turn").first.wait_for()
                 assert not writes and not page.locator(".turn").count(), "unreviewed group submitted"
-                page.locator(".person-frame canvas").wait_for()
-                expect(page.locator(".person-frame button")).to_have_count(2)
+                expect(page.locator(".people")).to_contain_text("Choose a solo photo")
+                expect(page.locator(".person-frame button")).to_have_count(0)
                 assert not button("Send my photo").count()
                 assert not button("Style me").count() and not button("I like this outfit").count()
                 button("Cancel selection").tap()
                 expect(page.locator(".attached")).to_have_count(0)
             page.locator(".composer-row input").first.set_input_files(duo)
             page.locator(".attached").wait_for()
-            select(".welcome", duo)
-            button("Cancel selection").tap()
+            button("Remove photo").tap()
             expect(page.locator(".attached")).to_have_count(0)
             assert not writes and not problems and not external
             print(name, "PASS ordinary input, Enter, Send, cancellation, zero uploads", flush=True)
@@ -523,146 +419,15 @@ def exercise(browser, case="group"):
                 print(name, "PASS interrupted photo removal, warning, explicit retry and reload", flush=True)
                 return
             button("Cancel photo").tap()
-            select(".tryon", duo)
-            button("Person 1").tap()
-            button("Try it on me").tap()
+            page.locator(".tryon input[type=file]").first.set_input_files(fixture(page, 1))
+            button("Use my solo photo").tap()
             page.locator(".worn").wait_for()
             assert [w[0] for w in writes] == ["/api/chat", "/api/tryon"]
-            check_pixels(writes[-1][1]["photo"], "blue")
+            assert writes[-1][1]["photo"] != saved_photo()
             assert not problems and not external
-            print(name, "PASS prior photo waits, only the newly confirmed person sent", flush=True)
+            print(name, "PASS prior photo waits, only the newly confirmed photo sent", flush=True)
             return
-        shot("ask")
-        # Hold the first decode until after Cancel, then reopen with the same file.
-        page.evaluate("""() => {
-          const decode=window.createImageBitmap, draw=CanvasRenderingContext2D.prototype.drawImage;
-          const close=ImageBitmap.prototype.close, read=CanvasRenderingContext2D.prototype.getImageData;
-          let cancelled;
-          window.createImageBitmap=async (...args) => {
-            window.createImageBitmap=decode;
-            cancelled=await decode(...args);
-            return new Promise(ok=>{
-              window.finishDecode=()=>ok(cancelled);
-              document.documentElement.dataset.decoded="yes";
-            });
-          };
-          ImageBitmap.prototype.close=function() {
-            if(this===cancelled) document.documentElement.dataset.released="yes";
-            return close.call(this);
-          };
-          CanvasRenderingContext2D.prototype.drawImage=function(img,...args) {
-            if(img===cancelled) window.drewCancelled=true;
-            else if(img instanceof ImageBitmap) window.sourceForTest=this.canvas;
-            return draw.call(this,img,...args);
-          };
-          window.readAreas=[];
-          CanvasRenderingContext2D.prototype.getImageData=function(...args) {
-            if(this.canvas===window.sourceForTest) window.readAreas.push(args[2]*args[3]);
-            return read.apply(this,args);
-          };
-        }""")
-        page.locator(".welcome .pick-person input").first.set_input_files(duo)
-        page.locator("html[data-decoded=yes]").wait_for()
-        button("Cancel selection").tap()
-        page.locator(".people").wait_for(state="detached")
-        page.evaluate("() => window.finishDecode()")
-        page.locator("html[data-released=yes]").wait_for()
-        assert not page.evaluate("() => !!window.drewCancelled") and not models and not writes, "cancelled image was drawn"
-        select(".welcome", duo)
-        assert page.locator(".person-frame canvas").evaluate("el => el === window.sourceForTest")
-        shot("choose")
-        expect(page.locator(".person-frame button")).to_have_count(2)
-        button("Person 1").tap()
-        page.locator(".person-preview").wait_for()
-        button("Choose someone else").tap()
-        button("Person 2").tap()
-        page.locator(".person-preview").wait_for()
-        privacy = page.locator(".people .photo-notice a")
-        assert privacy.get_attribute("href") == "/privacy"
-        assert privacy.get_attribute("target") == "_blank"
-        assert "noreferrer" in privacy.get_attribute("rel")
-        assert not writes
-        shot("preview")
-        areas = page.evaluate("() => window.readAreas")
-        assert len(areas) == 2 and all(0 < size < 800*400 for size in areas), areas
-        print(name, "cancel skipped drawing and scanning, selected pixel reads", areas, "instead of 320000 each", flush=True)
-        button("I like this outfit").tap()
-        photo = page.locator(".attached img")
-        photo.wait_for()
-        right = check_pixels(photo.get_attribute("src"), "red")
-        assert not writes
-        button("Send to stylist").tap()
-        button("See this look on me").wait_for()
-        assert [w[0] for w in writes] == ["/api/chat"]
-        assert writes[0][1]["message"] == "Find this look" and writes[0][1]["photoIntent"] == "look"
-        check_pixels(writes[0][1]["photo"], "red")
-        button("See this look on me").tap()
-        expect(page.locator(".tryon")).to_be_visible()
-        expect(page.locator(".tryon .last-photo")).to_have_count(0)
-        page.locator(".tryon input[type=file]").first.set_input_files(duo)
-        expect(page.locator(".person-frame button")).to_have_count(2)
-        assert not button("Use my solo photo").count()
-        assert len(writes) == 1, "The solo picker must wait for confirmation"
-        button("Cancel selection").tap()
-        select(".tryon", duo)
-        button("Person 1").tap()
-        page.locator(".person-preview").wait_for()
-        basics = page.locator(".people .coverage input")
-        assert not basics.is_checked()
-        basics.tap()
-        assert basics.is_checked()
-        shot("tryon")
-        assert len(writes) == 1
-        button("Try it on me").tap()
-        page.locator(".worn").wait_for()
-        assert [w[0] for w in writes] == ["/api/chat", "/api/tryon"]
-        assert writes[1][1]["allowBasics"] is True
-        left = check_pixels(writes[1][1]["photo"], "blue")
-        page.locator(".tryon input[type=file]").first.set_input_files(fixture(page, 1))
-        button("Use my solo photo").wait_for()
-        assert not page.locator(".people .coverage input").is_checked()
-        assert len(writes) == 2
-        button("Cancel selection").tap()
-        print(name, "reference and fitting OK, selected dimensions", right, left, flush=True)
-
-        page.goto(ORIGIN + "/fit")
-        page.locator("#height").fill("175")
-        select(".from-photo", duo)
-        button("Person 2").tap()
-        button("Measure me").tap()
-        # The campaign portrait ends above the knees. Measurement must still require a full body.
-        expect(page.locator(".problem").first).to_contain_text("head to feet")
-        print(name, "measurement held:", page.locator(".problem").first.inner_text()[:105], flush=True)
-        assert len(writes) == 2
-        page.goto(ORIGIN)
-        page.locator(".composer textarea").wait_for()
-        page.locator(".composer-row input").first.set_input_files(duo)
-        button("Group photo? Pick a person").tap()
-        button("Person 2").tap()
-        button("Cancel selection").tap()
-        expect(page.locator(".people")).to_have_count(0)
-        assert not page.locator(".attached").count(), "Original group could be sent after cancel"
-        assert len(writes) == 2
-        page.goto(ORIGIN)
-        page.locator(".composer-row input").first.set_input_files(fixture(page, 3))
-        button("Group photo? Pick a person").tap()
-        canvas = page.locator(".person-frame canvas")
-        canvas.wait_for()
-        shot("wide")
-        rect = canvas.bounding_box()
-        canvas.tap(position={"x": rect["width"]*.5, "y": rect["height"]*.53})
-        button("Style me").tap()
-        photo.wait_for()
-        check_pixels(photo.get_attribute("src"), "red")
-        button("Remove photo").tap()
-        page.locator(".composer-row input").first.set_input_files(fixture(page, 0))
-        button("Group photo? Pick a person").tap()
-        canvas.tap()
-        page.locator(".people [role=alert]").wait_for()
-        assert not page.locator(".person-preview").count()
-        button("Cancel selection").tap()
-        assert not problems and not external and len(writes) == 2 and models, (problems, external, len(writes))
-        print(name, "PASS, group tap, reselect, reference, try-on, fit, cancel, wide tap, blank. Two mocked posts. No external requests.", flush=True)
+        raise AssertionError(case)
     except Exception:
         shot("failure")
         print(name, "failure", problems, external, "writes", len(writes), page.locator("body").inner_text()[-400:])
@@ -676,7 +441,7 @@ if __name__ == "__main__":
         for engine in (api.chromium, api.webkit):
             browser = engine.launch()
             try:
-                for case in ("group", "crowded", "phone_decode", "ordinary", "saved", "drop", "stale", "replacement", "late_picture", "garment", "garment_empty", "interrupted", "legacy", "approved"):
+                for case in ("phone_decode", "ordinary", "saved", "drop", "stale", "replacement", "late_picture", "garment", "garment_empty", "interrupted", "legacy", "approved"):
                     exercise(browser, case)
             finally:
                 browser.close()

@@ -4,7 +4,8 @@ import type { Item } from "../shared/types";
 import { OfferColor, offerName, offerPrice } from "./Offers";
 import { Icon } from "./icons";
 import { PhotoButton } from "./PhotoButton";
-import { PersonButton, PersonPicker } from "./PersonPicker";
+import { LocalFitting } from "./LocalFitting";
+import { PersonPicker } from "./PersonPicker";
 import { ANDROID_APP, fileFrom, IPHONE, Offline, photoAt, PhotoReviewRequired, shrink, wear } from "./api";
 import * as store from "./store";
 
@@ -64,7 +65,8 @@ function PhotoComparison({ photo, items }: { photo: string; items: Item[] }) {
 }
 
 export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void }) {
-  // Previously saved photos may predate the person picker. Review again before sending.
+  const [mode, setMode] = useState<"camera" | "avatar">();
+  // Review saved photos again before sending.
   const [last, setLast] = useState<string>();
   // Positions are fixed for this open look. Different variants can share a product ID.
   const [excluded, setExcluded] = useState<number[]>([]);
@@ -198,7 +200,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
 
   const startChoice = () => { if (!picture) retirePhoto(); };
 
-  const choose = async (file?: File, confirmed = false, basics = false) => {
+  const choose = async (file?: File) => {
     if (!file) return;
     startChoice();
     const current = ++version.current;
@@ -206,8 +208,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     try {
       const preview = await shrink(file);
       if (version.current !== current) return;
-      if (confirmed) usePhoto(preview, basics);
-      else setSolo({ original: file, preview });
+      setSolo({ original: file, preview });
     } catch (e) {
       if (version.current !== current) return;
       retirePhoto();
@@ -261,15 +262,14 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     }
   };
 
-  const confirmReview = async (selection?: File, basics = false) => {
+  const confirmReview = async (basics = false) => {
     if (!solo || reading) return;
     setSolo(undefined);
     const current = ++version.current;
     setReading(true);
     try {
       if (!await currentPhoto(solo.preview, current)) return;
-      if (selection) void choose(selection, true, basics);
-      else usePhoto(solo.preview, basics);
+      usePhoto(solo.preview, basics);
     } catch {
       if (version.current === current) setStorageIssue("I couldn't check this photo. Choose a photo again.");
     } finally {
@@ -277,6 +277,8 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     }
   };
 
+  if (mode) return <LocalFitting mode={mode} items={selected} back={() => setMode(undefined)}
+    snapshot={file => { setMode(undefined); void choose(file); }} />;
   const multiple = items.length > 1;
   const finishedLook = !!picture && multiple;
   const choosing = multiple && (!photo || !!problem);
@@ -286,8 +288,6 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
       {!photo && last && <button type="button" className="button last-photo" disabled={reading || writing} onClick={() => void reviewPhoto(last)}>
         <img src={last} alt="" />Review last photo
       </button>}
-      {retry === "isolate" && photo && <button type="button" className="button main" disabled={reading || writing}
-        onClick={() => void reviewPhoto(photo)}>Select myself in this photo</button>}
       {retry === "offline" && photo && <button type="button" className="button" disabled={reading || writing}
         onClick={() => void retryOffline()}>Try again</button>}
       {(retry === "review" || retry === "selection") && photo && <button type="button" className="button main" disabled={reading || writing}
@@ -337,17 +337,26 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
           })}
         </ul>
       )}
-      {!photo && <p>Choose a clear photo from head to knees. You’ll review it before sending.</p>}
+      {!photo && <p>Use a solo photo from head to knees. Camera and avatar previews work without uploading.</p>}
       <div className="actions">
         {!multiple && photoAction}
         {/* On an iPhone a download goes to Files, or nowhere from a Home Screen app; its share sheet has Save Image */}
         {picture && made && !ANDROID_APP && (IPHONE && navigator.canShare?.({ files: [made] })
           ? <button className="button main" onClick={() => void navigator.share({ files: [made] }).catch(() => {})}>Save or share the picture</button>
           : <a tabIndex={0} className="button main" href={picture} download={made.name}>Save the picture</a>)}
-        <PhotoButton className={photo ? "button" : "button main"} disabled={reading} onFiles={([file]) => void choose(file)}><Icon name="camera" />{photo ? "Use another solo photo" : "Choose a photo of just you"}</PhotoButton>
-        <PersonButton mode="tryon" disabled={reading} onStart={startChoice} onPick={(file, _, basics) => void choose(file, true, basics)} />
+        <PhotoButton className={photo ? "button" : "button main"} disabled={reading || writing} onFiles={([file]) => void choose(file)}>
+          <Icon name="photo" />{photo ? "Use another solo photo" : "Upload my photo"}
+        </PhotoButton>
+        {(!photo || problem || picture) && <>
+          <button type="button" className="button" disabled={reading || writing} onClick={() => setMode("camera")}>
+            <Icon name="camera" />Use my camera
+          </button>
+          <button type="button" className="button" disabled={reading || writing} onClick={() => setMode("avatar")}>
+            <Icon name="fit" />Use an avatar
+          </button>
+        </>}
         {solo && <PersonPicker mode="tryon" file={solo.original} close={() => setSolo(undefined)}
-          onPick={(file, _, basics) => void confirmReview(file, basics)} onSolo={retry === "isolate" ? undefined : (_, basics) => void confirmReview(undefined, basics)} />}
+          onSolo={(_, basics) => void confirmReview(basics)} />}
         {onBack && <button className="button" onClick={onBack}>Back to the item</button>}
       </div>
       {photo && canSave && <label className="keep">
@@ -360,7 +369,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
       {items.length === 1 && !items[0].owned && (sellerFor(items[0]) ? <a tabIndex={0} className="seller-link" href={items[0].url} target="_blank" rel="noopener noreferrer">
         View at {sellerFor(items[0])} ↗
       </a> : <p className="quiet">Store link unavailable.</p>)}
-      <p className="quiet small-print">Vesta uses your photo to make the preview. The store doesn’t receive it.</p>
+      <p className="quiet small-print">Only photos you confirm go to Cloudflare AI. We don’t keep them on our servers or send them to stores. Live video stays on this device.</p>
     </div>
   );
 }

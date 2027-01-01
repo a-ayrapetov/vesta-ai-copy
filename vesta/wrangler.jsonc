@@ -17,6 +17,6 @@
     // Workers AI only. Independent, priced backups. The text-only route never receives photos.
     "AI_MODELS": "@cf/deepseek-ai/deepseek-v4.1-flash-1214,@cf/openai/gpt-oss-120b,@cf/qwen/qwen3.8-27b",
     // The most AI may cost in a day, all visitors together. After that chat goes on for free, without AI
-    "AI_DOLLARS_PER_DAY": "5"
+    "AI_DOLLARS_PER_DAY": "2"
   }
 }

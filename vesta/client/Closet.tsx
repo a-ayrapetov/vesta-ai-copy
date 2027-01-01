@@ -93,7 +93,7 @@ export function Closet({ onAsk, busy }: { onAsk: (r: ChatRequest, pieceId: strin
     onAsk({ message: (GOES_WITH[navigator.language.slice(0, 2)] ?? GOES_WITH.en)(piece.name), photo: await photoFrom(file) }, piece.id);
   };
 
-  const privacy = "Photos stay in this browser when added. “Suggest name with AI” and “What goes with it?” each send that photo to Cloudflare AI. You keep a local copy.";
+  const privacy = "Photos stay in this browser when added. “Suggest name with AI” and “What goes with it?” each send that photo to Cloudflare AI. You keep a local copy. Vesta doesn’t store these photos on our servers.";
   return (
     <div className="page">
       <h1>My <em>closet</em></h1>

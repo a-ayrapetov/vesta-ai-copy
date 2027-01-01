@@ -30,7 +30,7 @@ async function preview(names: string[], results: Scores[], options: { input?: Sc
       if (!isEyes(call)) return /every hand/i.test(call.input.messages[0].content)
         ? says({ hands: options.hands ?? ["left", "right"] })
         : says({ head: { left: 40, top: 5, right: 60, bottom: 25 }, hips: true, feet: true, ...options.framing });
-      const scores = call.input.questions.same ? results[Math.min(drawn - 1, results.length - 1)] : options.input ?? {};
+      const scores = (call.input.questions.same || call.input.questions.match3) ? results[Math.min(drawn - 1, results.length - 1)] : options.input ?? {};
       const answers: Record<string, { type: string; noul: number }> = {};
       for (const id of Object.keys(call.input.questions)) {
         const score = id in scores ? scores[id] : /^(bare|shoes|hat|minor|undressed|slim|swim)/.test(id) ? 0.02 : 0.97;
@@ -42,7 +42,8 @@ async function preview(names: string[], results: Scores[], options: { input?: Sc
   const garments = names.map((name, i) => ({ name, listedColor: options.listedColor, image: `https://cdn.shopify.com/s/files/${i}.png` }));
   const answer = await (await browser()).send("POST", "/api/tryon", { photo: PHOTO, garments, allowBasics: options.allowBasics });
   const checks = aiCalls.filter(c => isEyes(c) && c.input.questions.same).map(c => c.input);
-  return { answer, drawn, checks, aiCalls, fetched };
+  const productChecks = aiCalls.filter(c => isEyes(c) && c.input.questions.match3).map(c => c.input);
+  return { answer, drawn, checks, productChecks, aiCalls, fetched };
 }
 
 const separates = ["Motörhead England Tee", "Black Celestial Fishnet Tights"];
@@ -64,12 +65,12 @@ test.each([{ slots: [0] }, { slots: [1] }, { slots: [0, 2] }, { slots: [0, 1, 2]
 });
 
 test("a tee retains its coat and print checks on a single-piece retry", async () => {
-  const { checks, aiCalls } = await preview(separates.slice(0, 1), [{}]);
+  const { checks, productChecks, aiCalls } = await preview(separates.slice(0, 1), [{}]);
   const { body, contentType } = aiCalls.find(isTryOn)!.input.multipart;
   const form = await new Response(body, { headers: { "content-type": contentType } }).formData();
   expect(form.get("prompt")).toMatch(/keep.*original.*coat/i);
   expect(form.get("prompt")).not.toMatch(/open only the front/i);
-  expect(checks[0].questions.match3.instructions).toMatch(/hidden/i);
+  expect(productChecks[0].questions.match3.instructions).toMatch(/hidden/i);
   expect(checks[0].questions.rest.instructions).toMatch(/original coat/i);
 });
 
@@ -106,10 +107,10 @@ test.each([
   ["Fishnet top", "top"], ["Fishnet print T-shirt", "top"],
   ["Black fishnet high heels", "shoes"], ["Oxford lace boots", "shoes"],
 ])("the material does not replace the product name: %s", async (name, expected) => {
-  const { answer, aiCalls, checks } = await preview([name], [{}], { input: { visibleLegs: 0.05 } });
+  const { answer, aiCalls, productChecks } = await preview([name], [{}], { input: { visibleLegs: 0.05 } });
   expect(answer.status).toBe(200);
   expect(aiCalls.filter(isEyes).some(call => call.input.questions.role2)).toBe(false);
-  expect(checks[0].questions.match3.instructions).toContain("exact " + expected);
+  expect(productChecks[0].questions.match3.instructions).toContain("exact " + expected);
 });
 
 test("covered legs keep hosiery out of the edit", async () => {
@@ -300,9 +301,9 @@ test.each([{}, { shoes2: 0.95 }, { hat2: 0.94 }])("Oxford shirt checks survive c
   const hidden = await preview(["Blue Oxford shirt"], [{}], { input: { ...input, visibleFront: 0.1 } });
   expect(hidden.answer.status).toBe(422);
   expect(hidden.drawn).toBe(0);
-  const { answer, checks } = await preview(["Classic Oxford Shirt"], [{ print3: 0.1 }], { input, framing: { feet: false } });
+  const { answer, checks, productChecks } = await preview(["Classic Oxford Shirt"], [{ print3: 0.1 }], { input, framing: { feet: false } });
   expect(answer.status).toBe(503);
-  expect(checks[0].questions.print3).toBeDefined();
+  expect(productChecks[0].questions.print3).toBeDefined();
   expect(checks[0].questions.preserved).toBeDefined();
 });
 
@@ -315,7 +316,7 @@ test.each([
   expect(hidden.drawn).toBe(0);
   const wrong = await preview([name], [{ print3: 0.1 }]);
   expect(wrong.answer.status).toBe(503);
-  expect(wrong.checks[0].questions.print3).toBeDefined();
+  expect(wrong.productChecks[0].questions.print3).toBeDefined();
   expect(wrong.checks[0].questions.preserved).toBeDefined();
 });
 
@@ -349,7 +350,7 @@ test.each([
   ["Oxford Shirt-Dress", "dress"], ["Oxford shirt dress", "dress"], ["Blue Oxford shirt", "top"], ["Oxford dress shirt", "top"], ["Cotton Oxford button-down", "top"],
   ["Leather Oxfords", "shoes"], ["Oxford shoes", "shoes"], ["Black leather Oxford", "shoes"],
 ])("both fitting attempts place %s as %s and verify it against the source", async (name, kind) => {
-  const { answer, checks, aiCalls } = await preview([name], [{ match3: 0.02 }, { match3: 0.97 }]);
+  const { answer, checks, productChecks, aiCalls } = await preview([name], [{ match3: 0.02 }, { match3: 0.97 }]);
   expect(answer.status).toBe(200);
   expect(checks).toHaveLength(2);
   const draws = aiCalls.filter(isTryOn);
@@ -358,13 +359,16 @@ test.each([
     const { body, contentType } = call.input.multipart;
     const form = await new Response(body, { headers: { "content-type": contentType } }).formData();
     const prompt = String(form.get("prompt"));
-    const { match3, preserved, rest } = checks[attempt].questions;
-    expect(match3.instructions).toContain("exact " + kind + " for sale in image 3");
+    const { preserved, rest } = checks[attempt].questions;
+    const { match3 } = productChecks[attempt].questions;
+    const source = kind === "top" ? 2 : 3;
+    expect(match3.instructions).toContain("exact " + kind + " for sale in image " + source);
     if (kind === "dress") {
       expect(rest).toBeUndefined();
       expect(aiCalls.some(c => /side by side/i.test(c.input.messages?.[0]?.content))).toBe(true);
     } else expect(rest).toBeDefined();
-    expect(checks[attempt].images[2]).toEqual(checks[0].images[2]);
+    expect(productChecks[attempt].images[source-1]).toBeDefined();
+    expect(productChecks[attempt].images[source-1]).toEqual(productChecks[0].images[source-1]);
     if (kind === "bottom" || kind === "top") {
       const bottom = kind === "bottom";
       expect(prompt).toContain("Replace only the garment " + (bottom ? "below" : "above") + " the waist");

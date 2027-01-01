@@ -9,7 +9,6 @@ import { useMine } from "./Mine";
 import { FitConflict, withFit } from "./store";
 import { Choice, SHOP_FOR } from "./Choice";
 import { PhotoButton } from "./PhotoButton";
-import { PersonButton } from "./PersonPicker";
 import { EmptyRail, Rail } from "./Rail";
 
 type Unit = "cm" | "in";
@@ -179,9 +178,8 @@ export function Fit() {
 
         <div className="from-photo">
           <h2>No tape measure? Use a photo</h2>
-          <p>Use a solo photo or pick yourself from a group. Stand head to feet facing the camera, in fitted clothes with your arms slightly apart and hands empty. Your photo stays on this device.</p>
+          <p>Use a solo photo. Stand head to feet facing the camera, in fitted clothes with your arms slightly apart and hands empty. Your photo stays on this device. We don’t save it.</p>
           <PhotoButton className="button" disabled={!enoughForPhoto || reading} privacy="This photo is read on your phone. It never leaves it." onFiles={([file]) => void readPhoto(file)}>{reading ? "Reading your photo" : "Read my photo"}</PhotoButton>
-          <PersonButton mode="fit" disabled={!enoughForPhoto || reading} onPick={file => void readPhoto(file)} />
           {!enoughForPhoto && <p className="quiet">Set your height first. The photo is measured against it.</p>}
         </div>
         {estimate && <section className="note" role="status">

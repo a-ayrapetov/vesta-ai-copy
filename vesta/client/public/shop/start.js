@@ -40,7 +40,7 @@
       if (event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
       event.preventDefault();
       document.getElementById("query")?.focus();
-    } else if (control.matches("[data-query], #studio, #photo-start, #about")) {
+    } else if (control.matches("[data-query], #studio, #photo-start, #ask-stylist, #about")) {
       event.preventDefault();
       waitFor(control);
     }

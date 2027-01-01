@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
-from people import DIST, ORIGIN, POLICY, RAILS, check_pixels, fixture
+from people import DIST, ORIGIN, POLICY, RAILS, fixture
 
 
 def check(browser, case):
@@ -106,7 +106,7 @@ def check(browser, case):
     again, offline = button("Review this photo again"), button("Try again")
     confirm, cancel = button("Use my solo photo"), button("Cancel photo")
     solo = page.locator(".tryon input[type=file]").first
-    group = page.locator(".tryon .pick-person input").first
+    expect(page.locator(".pick-person")).to_have_count(0)
     keep = page.locator(".tryon .keep input")
     alert = page.locator(".tryon [role=alert]").first
     review = page.locator("dialog.people[open]")
@@ -187,27 +187,19 @@ def check(browser, case):
             expect(page.locator(".tryon .worn")).to_be_visible()
             assert len(attempts) == 2 and [i["name"] for i in attempts[1]["garments"]] == after
         elif case in ("permission", "solo_switch"):
-            if case == "solo_switch":
-                solo.set_input_files(one)
-                confirm.wait_for()
-            else:
-                group.set_input_files(fixture(page, 2))
-                button("Person 1").tap()
+            solo.set_input_files(one)
             coverage = review.locator(".coverage input")
             coverage.check()
-            if case == "solo_switch":
-                button("Pick a person instead").tap()
-                button("Person 1").tap()
-            else:
-                button("Choose someone else").tap()
-                button("Person 2").tap()
+            cancel.tap()
+            if case == "permission":
+                solo.set_input_files(fixture(page, 2))
+                button("Back to photos").tap()
+            solo.set_input_files(one)
             expect(coverage).not_to_be_checked(timeout=2000)
             assert not attempts
-            button("Try it on me").tap()
+            confirm.tap()
             expect(alert).to_have_text("Preview unavailable")
             assert len(attempts) == 1 and attempts[0]["allowBasics"] is False
-            if case == "permission":
-                check_pixels(attempts[0]["photo"], "red")
         elif case == "subset":
             reply = "subset"
             send()
@@ -233,12 +225,13 @@ def check(browser, case):
             assert len(attempts) == 1 and len(attempts[0]["garments"]) == 2
             shot("included")
         elif case in ("solo", "isolated"):
-            if case == "solo":
-                send()
-            else:
-                group.set_input_files(fixture(page, 2))
-                button("Person 2").tap()
-                button("Try it on me").tap()
+            if case == "isolated":
+                solo.set_input_files(fixture(page, 2))
+                expect(review).to_contain_text("Choose a solo photo")
+                expect(confirm).to_have_count(0)
+                button("Back to photos").tap()
+                assert not attempts
+            send()
             expect(alert).to_have_text("Preview unavailable")
             shot("failed")
             expect(again).to_be_visible()
@@ -263,8 +256,6 @@ def check(browser, case):
             button("Hide comparison").tap()
             expect(panel).to_have_count(0)
             assert len(attempts) == 1
-            if case == "isolated":
-                check_pixels(attempts[0]["photo"], "red")
             again.tap()
             expect(panel).to_have_count(0)
             confirm.wait_for()
@@ -292,12 +283,11 @@ def check(browser, case):
             again.wait_for()
             keep.tap()
             expect(keep).to_be_checked()
-            group.set_input_files(fixture(page, 2))
-            button("Person 2").tap()
-            button("Try it on me").tap()
+            solo.set_input_files(DIST / "shop/campaign.webp")
+            confirm.tap()
             again.wait_for()
             assert len(attempts) == 2
-            check_pixels(attempts[1]["photo"], "red")
+            assert attempts[1]["photo"] != attempts[0]["photo"]
             again.tap()
             confirm.wait_for()
             reply = "success"
@@ -328,8 +318,8 @@ def check(browser, case):
             assert not again.count() and not offline.count()
             send()
             again.wait_for()
-            group.set_input_files(fixture(page, 2))
-            button("Person 1").wait_for()
+            solo.set_input_files(fixture(page, 2))
+            button("Back to photos").wait_for()
             button("Cancel selection").tap()
             expect(review).to_have_count(0)
             assert len(attempts) == 2 and not again.count()
@@ -422,7 +412,7 @@ def check(browser, case):
                 expect(offline).to_have_count(0)
                 expect(page.locator(".tryon [role=alert]")).to_contain_text("another tab")
                 expect(solo).to_be_enabled()
-                expect(group).to_be_enabled()
+                expect(button("Use an avatar")).to_be_enabled()
                 last = page.locator(".tryon .last-photo img")
                 if replacement:
                     assert last.get_attribute("src") == replacement

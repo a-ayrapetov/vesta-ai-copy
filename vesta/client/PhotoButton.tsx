@@ -15,7 +15,7 @@ const WAYS = [
 
 interface Props { className: string; children: ReactNode; onFiles: (files: File[]) => void; title?: string; multiple?: boolean; disabled?: boolean; privacy?: string }
 
-export function PhotoButton({ className, children, onFiles, title, multiple, disabled, privacy = "Your photo is used once, for this answer, and never stored on a server." }: Props) {
+export function PhotoButton({ className, children, onFiles, title, multiple, disabled, privacy = "Review before sending. We don’t save your photo on our servers." }: Props) {
   const sheet = useRef<HTMLDialogElement>(null);
   const input = (accept: string, capture?: "environment") => (
     <input type="file" accept={accept} capture={capture} multiple={multiple && !capture} className="unseen" disabled={disabled}

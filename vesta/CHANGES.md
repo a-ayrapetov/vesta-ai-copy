@@ -1,5 +1,13 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Shop, fitting options and AI spending
+
+- Make Shop the installed web app start page. Open the existing stylist from Ask my stylist, including early taps. Keep direct search, the separate photo shortcut, Saved and Build a look.
+- Replace person selection with an on-device check and review for a solo photo. Ask for a new photo if several people are detected. Keep the confirmation step for saved photos and camera snapshots. Explain processing, optional device storage and protection from retailer access.
+- Offer an illustrated My Fit avatar and local camera sketch. Sample product photos using the bundled pose detector where possible. Show sample measurements when missing and mark unsupported pieces as photo only. These are rough visual guides. They cannot check sizing or reproduce prints exactly. Stop media tracks on exit, page hide and canceled permission requests.
+- For an individual non-swim shirt, judge the shopper and generated result separately from the product and generated result. Keep all existing thresholds. After a coverage failure, ask for a closed, opaque shirt on the already budgeted retry. Withhold unsafe or unverified results.
+- Set the app's daily Workers AI spending limit and the release check to $2. This covers the app's AI meter. Cloudflare bills other services separately.
+
 ## 2026-12-31 | Traditional shirts, solo photo recovery and garment review
 
 A correction to traditional Russian clothing produced a Ukrainian listing. The catalog also returned flags and a fabric sample. Separate seller evidence from the photo check. Search by garment name, reject contrary tradition labels and retain the latest size, audience and price refinements. Check three fixed RusClothing pages for US prices, size charges, availability and reviewed photos. Show starting prices and mark a shirt-only outfit incomplete. Recheck the selected offer and photo content before drawing.

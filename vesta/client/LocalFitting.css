@@ -1,0 +1,15 @@
+.local-fitting { gap: .72rem; }
+.local-fitting .mirror, .local-fitting .sketch { position: relative; width: 100%; height: clamp(210px, 42dvh, 490px); overflow: hidden; border-radius: var(--product-radius); }
+.local-fitting .mirror { background: #201c1b; height: clamp(230px, 48dvh, 560px); }
+.local-fitting .sketch { background: radial-gradient(ellipse at 50% 38%, #fffcf7 12%, #efe4db 98%); }
+.local-fitting .mirror :is(video, canvas), .local-fitting .sketch canvas {
+  position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain;
+}
+.local-fitting .mirror :is(video,canvas) { transform: scaleX(-1); }
+.local-fitting .dimensions { display: grid; width: 100%; grid-template-columns: repeat(4, minmax(0,1fr)); gap: .5rem; }
+.local-fitting .dimensions label { display: grid; font-size: .86rem; gap: .22rem; }
+.local-fitting .dimensions input { width: 100%; color: var(--ink); background: var(--white); border: 1px solid #baa99d; border-radius: .55rem; padding: .44rem .35rem; font-size: 1rem; min-height: 44px; }
+.local-fitting .sketch-items { padding: 0; margin: 0; list-style: none; display: grid; gap: .55rem; }
+.sketch-items li { display: flex; align-items: center; font-size: .9rem; gap: .75rem; }
+.sketch-items img { width: 3rem; height: 3.25rem; object-fit: contain; border-radius: .4rem; }
+.local-fitting .link { min-height: 44px; }

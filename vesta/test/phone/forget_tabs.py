@@ -5,7 +5,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
-from people import DIST, POLICY, check_pixels, fixture
+from people import DIST, POLICY, fixture
 
 ORIGIN = "http://127.0.0.1:9741"
 FORGET = "Delete everything Vesta knows about me"
@@ -95,9 +95,7 @@ def exercise(browser, mode, guest=False):
         if mode == "late":
             a.locator("html[data-pending=yes]").wait_for()
         else:
-            a.locator(".welcome .pick-person input").first.set_input_files(fixture(a))
-            a.get_by_role("button", name="Person 2", exact=True).tap()
-            a.get_by_role("button", name="Style me", exact=True).tap()
+            a.locator(".welcome input[type=file]").first.set_input_files(fixture(a, 1))
             a.locator(".attached").wait_for()
             a.locator(".composer textarea").fill("Queued photo")
             if mode == "reply":
@@ -117,7 +115,8 @@ def exercise(browser, mode, guest=False):
                     if (document.body.textContent.includes('Stale answer')) window.staleReply();
                   }).observe(document.body, {childList:true, subtree:true});
                 }""")
-            a.get_by_role("button", name="Send to stylist", exact=True).tap()
+            a.get_by_role("button", name="Review photo", exact=True).tap()
+            a.get_by_role("button", name="Style me", exact=True).tap()
             if mode == "reply":
                 a.locator("html[data-pending=yes]").wait_for()
             else:
@@ -125,7 +124,7 @@ def exercise(browser, mode, guest=False):
             if not temporary and mode != "reply":
                 queued = snapshot(a)["queue"]
                 assert len(queued) == 1 and queued[0]["photoReviewed"] and queued[0]["unsent"] and not posts
-                check_pixels(queued[0]["request"]["photo"], "red")
+                assert queued[0]["request"]["photo"].startswith("data:image/")
         a.locator(".composer textarea").fill("Private draft")
         a.evaluate("sessionStorage.setItem('other-feature', 'untouched')")
 
