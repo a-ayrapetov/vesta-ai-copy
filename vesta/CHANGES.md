@@ -1,5 +1,11 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Check shirt previews against the shopper's actual framing
+
+- A patterned top with a visible front could include the seller's model in the shopper review. Compare only the original and the edited photo when checking the shopper. Compare the garment separately. A photo ending above the hips must still show one person with no invented hips or feet. Keep the original eligibility criteria and quality thresholds.
+- Distinguish shoulder joints from seams and shirt trim from personal accessories. Review hands only where visible. Masking a seller's face on retry now preserves the original garment and framing instructions. Two real indoor previews retained their pose and clothing scores above the required level. An intentionally mismatched photo failed both checks despite a high shirt match. These were repeat reviews of existing previews.
+- Withhold a Pruna reply that repeats the input pixels or changes the requested dimensions. Stop on explicit failures or refusals in either editor's response before fetching or reviewing the image, even if an image field is present. Keep the charge for a dispatched request.
+
 ## 2027-01-01 UTC | Photo confirmation on a phone
 
 - Show the optional provider and its retention period before the Pruna button. At 384 by 740 the action was visible while the explanation was still below the fold.

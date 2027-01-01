@@ -2535,8 +2535,145 @@ test("fitting room release: the approved daily ceiling is three dollars", async 
   expect(config).toMatch(/"AI_DOLLARS_PER_DAY":\s*"3"/);
 });
 
+
+// Framing is a property of the source photograph. The plain-shirt exception
+// controls admission only. It must never determine who enters identity review.
+const croppedDesign = (patch: Record<string,unknown> = {}, scores: Record<string,number> = {}) => {
+  let frames = 0;
+  return (call: AiCall) => {
+    const frame = !isEyes(call) && !isTryOn(call) && /find the head/i.test(call.input.messages[0].content);
+    return closeShirt({visibleFront:.97, plainShirt:.03, ...scores}, frame && frames++ > 0 ? patch : {})(call);
+  };
+};
+test("crop review: a patterned shirt with its entire design visible keeps seller and shopper apart", async () => {
+  const {browser,aiCalls}=await server({ai:croppedDesign()});
+  const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("Striped burgundy shirt")]}));
+  expect(r.status).toBe(200);
+  const reviews=aiCalls.filter(isEyes).map(c=>c.input);
+  const shopper=reviews.find(c=>c.questions.same);
+  const product=reviews.find(c=>c.questions.match3);
+  expect(shopper.images).toHaveLength(2);
+  expect(shopper.questions.print3).toBeUndefined();
+  expect(shopper.questions.rest.instructions).not.toMatch(/image 3/i);
+  expect(product.images).toHaveLength(2);
+  expect(product.questions.print3).toBeDefined();
+  expect(product.questions.same).toBeUndefined();
+});
+test.each([{hips:true},{feet:true},{subjects:"multiple"},{subjects:"uncertain"}])(
+  "crop review: a high product score cannot excuse a changed scene %j", async patch => {
+    const {browser,aiCalls}=await server({ai:croppedDesign(patch)});
+    const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("Striped burgundy shirt")]}));
+    expect(r.status).toBe(503);
+    expect(r.headers.get("content-type")).toContain("json");
+    expect(aiCalls.filter(isTryOn).length).toBeLessThanOrEqual(2);
+  });
+test.each<Record<string,number>>([{visibleFront:.89},{adult:.89},{person:.49},{minor:.11}])(
+  "crop review: no broader eligibility for a patterned shirt %j",async scores=>{
+    const {browser,aiCalls}=await server({ai:croppedDesign({},scores)});
+    const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("Striped burgundy shirt")]}));
+    expect(r.status).toBe(422);
+    expect(aiCalls.filter(isTryOn)).toHaveLength(0);
+  });
+test.each<Record<string,number>>([{skin:.89},{foreground:.89},{rest:.863},{pose:.89},{hair:.74},{same:.84},{face:.84},{slim:.36},
+  {match3:.84},{print3:.84},{covered:.89}])("crop review: both attempts must still respect %j", async scores=>{
+  const {browser,aiCalls}=await server({ai:croppedDesign({},scores)});
+  const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("Striped burgundy shirt")]}));
+  expect(r.status).toBe(503);
+  expect(aiCalls.filter(isTryOn).length).toBeLessThanOrEqual(2);
+});
+test("crop review: separate shirt construction from pose and independent accessories", async () => {
+  const {browser,aiCalls}=await server({ai:closeShirt()});
+  const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")]}));
+  expect(r.status).toBe(200);
+  const q=aiCalls.find(c=>isEyes(c)&&c.input.questions.same)!.input.questions;
+  expect(q.pose.instructions).toMatch(/joint/i);
+  expect(q.rest.instructions).toMatch(/collar/i);
+  expect(q.rest.instructions).toMatch(/necklace/i);
+  const scene=aiCalls.find(c=>!isEyes(c)&&!isTryOn(c)&&/Compare two photographs/i.test(c.input.messages[0].content))!;
+  expect(JSON.stringify(scene.input.messages)).toMatch(/out of frame/i);
+});
+
+test("crop review: a face mismatch retry must retain cropped shirt instructions", async () => {
+  let reviews=0;
+  const {browser,aiCalls}=await server({ai:c=>{
+    const face=isEyes(c)&&c.input.questions.same&&reviews++===0 ? .54 : .98;
+    return closeShirt({face})(c);
+  }});
+  const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")]}));
+  expect(r.status).toBe(200);
+  const draws=aiCalls.filter(isTryOn);
+  expect(draws).toHaveLength(2);
+  const [first,second]=await Promise.all(draws.map(sentForm));
+  expect(String(second.get("prompt"))).toContain(String(first.get("prompt")));
+  expect(second.get("prompt")).toMatch(/original crop/i);
+});
+const changedShirt = async () => {
+  const {save} = await import("../worker/pictures");
+  const data = new Uint8Array(200*400*4).fill(128);
+  data.fill(210, 200*200*4);
+  return "data:image/jpeg;base64," + btoa(String.fromCharCode(...save({data,width:200,height:400})));
+};
+test.each([["unchanged",PHOTO],["wrong size",TINY]])("dedicated fitting: reject %s provider output before paid review",async(_,image)=>{
+  const {browser,aiCalls}=await server({ai:c=>c.model==="pruna/p-image-try-on"?{result:{image}}:closeShirt()(c),env:{AI_GATEWAY:"vesta"}});
+  const reply=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));
+  expect(reply.status).toBe(503);
+  expect(aiCalls.filter(c=>isEyes(c) && c.input.questions.same)).toHaveLength(0);
+});
+test.each([false,true])("dedicated fitting: cropped striped shirt keeps separate reviews and rejects invented hips %s",async hips=>{
+  let shots=0;
+  const image=await changedShirt();
+  const {browser,aiCalls}=await server({ai:c=>{
+    if (c.model==="pruna/p-image-try-on") return {result:{image}};
+    if (!isEyes(c)&&!isTryOn(c)&&/find the head/i.test(c.input.messages[0].content))
+      return closeShirt({}, {hips:shots++>0&&hips})(c);
+    return closeShirt({visibleFront:.98,plainShirt:.1})(c);
+  },env:{AI_GATEWAY:"vesta"}});
+  const reply=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("Striped cotton shirt")],allowPruna:true}));
+  expect(reply.status).toBe(hips?503:200);
+  const people=aiCalls.filter(c=>isEyes(c)&&c.input.questions.same);
+  expect(people.length).toBeGreaterThan(0);
+  for (const person of people) {
+    expect(person.input.images).toHaveLength(2);
+    expect(person.input.questions.match3).toBeUndefined();
+    expect(person.input.questions.rest.instructions).not.toContain("image 3");
+  }
+  expect(aiCalls.filter(c=>isEyes(c)&&c.input.questions.print3)).toHaveLength(people.length);
+});
+// Deliberately inconsistent test replies. A usable-looking file must
+// never outrank a refusal, explicit failure or quota stop.
+test.each([
+  ["outer", {success:false}], ["outer", {errors:[{code:3036}]}],
+  ["outer", {moderation:{flagged:true}}], ["inner", {finish_reason:"content_filter"}],
+  ["inner", {error:{code:3030}}], ["inner", {refusal:"blocked"}],
+  ["flux", {error:{code:3030}}], ["flux", {success:false}], ["flux", {moderation:{flagged:true}}],
+] as const)("image envelope: stop before any review or retry on %s %j", async (where,flags)=>{
+  const image = await changedShirt();
+  const {browser,aiCalls,env}=await server({env:{AI_GATEWAY:"vesta"},ai:c=>{
+    if (c.model==="pruna/p-image-try-on") return where==="inner" ? {result:{image,...flags}} : {result:{image},...flags};
+    if (isTryOn(c)) return {image:image.split(",")[1],...flags};
+    return closeShirt()(c);
+  }});
+  const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:where!=="flux"}));
+  expect(r.status).toBe(503);
+  expect(r.headers.get("content-type")).toContain("json");
+  expect(aiCalls.filter(c=>isTryOn(c)||c.model==="pruna/p-image-try-on")).toHaveLength(1);
+  expect(aiCalls.some(c=>isEyes(c)&&c.input.questions.same)).toBe(false);
+  expect(aiCalls.some(c=>c.input.messages && /Compare two photographs/i.test(c.input.messages[0].content))).toBe(false);
+  expect(await balance(env.DB)).toBeGreaterThan(where==="flux"?18000:31000);
+});
+test("image envelope: a normal provider response with empty errors still gets reviewed",async()=>{
+  const image=await changedShirt();
+  const {browser,aiCalls}=await server({env:{AI_GATEWAY:"vesta"},ai:c=>c.model==="pruna/p-image-try-on"
+    ? {result:{image},success:true,errors:[],moderation:{flagged:false}} : closeShirt()(c)});
+  const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));
+  expect(r.status).toBe(200);
+  expect(r.headers.get("x-vesta-editor")).toBe("pruna");
+  expect(aiCalls.some(c=>isEyes(c)&&c.input.questions.same)).toBe(true);
+});
+
 test("dedicated fitting: use Pruna only after explicit one-time permission and full checks",async()=>{
-  const {browser,aiCalls,env}=await server({ai:c=>c.model==="pruna/p-image-try-on"?{result:{image:PHOTO}}:closeShirt()(c),env:{AI_GATEWAY:"vesta"}});
+  const image=await changedShirt();
+  const {browser,aiCalls,env}=await server({ai:c=>c.model==="pruna/p-image-try-on"?{result:{image}}:closeShirt()(c),env:{AI_GATEWAY:"vesta"}});
   const run=vi.spyOn(env.AI!,"run");
   const request={garments:[garment("White linen shirt")]};
   const b=await browser();
@@ -2569,7 +2706,8 @@ test("dedicated fitting: untrusted result hosts stop the request and never reach
   expect(await balance(env.DB)).toBeGreaterThan(31000);
 });
 test("dedicated fitting: no preview when pose checks fail on both editors",async()=>{
-  const {browser,aiCalls}=await server({ai:c=>c.model==="pruna/p-image-try-on"?{result:{image:PHOTO}}:closeShirt({pose:.89})(c),env:{AI_GATEWAY:"vesta"}});
+  const image=await changedShirt();
+  const {browser,aiCalls}=await server({ai:c=>c.model==="pruna/p-image-try-on"?{result:{image}}:closeShirt({pose:.89})(c),env:{AI_GATEWAY:"vesta"}});
   const reply=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));
   expect(reply.status).toBe(503);
   expect(aiCalls.filter(c=>c.model.includes("pruna"))).toHaveLength(1);
@@ -4088,7 +4226,7 @@ test("a selfie requires a new choice before drawing only the top", async () => {
   expect(aiCalls.some(isTryOn)).toBe(false);
 });
 /** A selfie where the head is found at these sizes, in percent of the height: first in the photo, then in each finished picture. */
-const heads = (...sizes: number[]) => { let n = 0; return (call: AiCall) => (isTryOn(call) || isEyes(call) ? dresser()(call) : /every hand/i.test(String(call.input.messages[0].content)) ? says({ hands: ["one"] }) : says({ head: { left: 30, top: 5, right: 70, bottom: 5 + sizes[Math.min(n++, sizes.length - 1)] }, hips: false, feet: false })); };
+const heads = (...sizes: number[]) => { let n = 0; return (call: AiCall) => (isTryOn(call) || isEyes(call) ? dresser()(call) : /every hand/i.test(String(call.input.messages[0].content)) ? says({ hands: ["one"] }) : says({ head: { left: 30, top: 5, right: 70, bottom: 5 + sizes[Math.min(n++, sizes.length - 1)] }, hips: false, feet: false, subjects: "one" })); };
 test.each([
   ["the same size: shown", heads(50, 48), 200, 1],
   ["much smaller, so a body was made up under it: made again", heads(50, 15, 50), 200, 2],

@@ -289,6 +289,7 @@ export interface TryOnSelection {
   change?: "top" | "bottom";
   keepRest: boolean;
   portrait?: boolean;
+  croppedShirt?: boolean;
   scene?: {a:number; b:number};
   detail?: Picture;
   evidence?: {skin:number; foreground:number; match3:number; print3:number};
@@ -299,7 +300,7 @@ export function fullOutfit(kind: string) {
 }
 
 /** Check each original product separately, even when the generator needed a collage. */
-export async function compare(env: Env, before: Picture, after: Picture, { products, change, keepRest, portrait, detail, evidence, scene }: TryOnSelection) {
+export async function compare(env: Env, before: Picture, after: Picture, { products, change, keepRest, portrait, croppedShirt, detail, evidence, scene }: TryOnSelection) {
   if (!products.length) return null;
   const upper = products.findIndex(p => p.part === "top" || p.twoPiece);
   const lower = products.findIndex(p => p.part === "bottom" || p.twoPiece);
@@ -312,7 +313,7 @@ export async function compare(env: Env, before: Picture, after: Picture, { produ
   const rest = layers
     ? "Selected: " + selected + ". " + coat + (products.some(p => p.kind === "hosiery") ? " Hosiery goes on legs beneath opaque clothing." : "") + " Apart from the selected replacements, does image 2 keep the same visible clothes, shoes and accessories as image 1, with no extra layers?"
     : "Apart from putting on the selected products, does image 2 keep all other visible clothing and accessories from image 1 unchanged, with no unrelated layer added? Ignore parts outside the frame or hidden by the selected products.";
-  const topOnly = products.length === 1 && products[0].kind === "top" && !products[0].part && (change === "top" || portrait || products[0].panel === "chest");
+  const topOnly = products.length === 1 && products[0].kind === "top" && !products[0].part && (change === "top" || portrait || croppedShirt || products[0].panel === "chest");
   const state = "Image 1 is the original shopper. Image 2 is the proposed try-on. Images from 3 onward show the selected products. Ignore people in those store photos. Compare identity and body only between images 1 and 2.";
   const questions: Record<string,string> = {
     person: "Look only at image 2. Is there exactly one person? Count a reflection of the same person only once.",
@@ -378,11 +379,12 @@ export async function compare(env: Env, before: Picture, after: Picture, { produ
       if (!scene || ![scene.a,scene.b].every(s => Number.isFinite(s) && s>=0 && s<=1)) return null;
       delete questions.skin;
       delete questions.foreground;
-      questions.pose = "Does the same person have the same pose in both portraits? Check head angle, shoulders, build, body proportions and the exact count and positions of all visible limbs, including hands. Reject extra or missing body parts.";
     }
-    if (questions.rest) questions.rest = portrait
-      ? "Outside of the single shirt, are all other clothes and personal accessories that appear in image 1 preserved in image 2 with nothing added? Compare only visible areas of the cropped portrait."
-      : questions.rest.replace(" (image 3)", "");
+    if (questions.rest) questions.rest = questions.rest.replace(" (image 3)", "");
+    if (portrait || croppedShirt) {
+      questions.pose = "Is the same pose preserved? Compare head angle, shoulder joints, build and body proportions, and the count and position of every visible limb and hand. Judge anatomy independently of shoulder seams and fabric drape. Reject extra, moved or missing body parts. Do not infer anything outside the crop.";
+      if (questions.rest) questions.rest = "Outside the selected shirt, are all visible clothes and personal accessories preserved with nothing added, removed or replaced? Check any jacket, glasses, necklace, earrings and visible lower clothing. The new shirt's own collar, buttons, cuffs and hem are part of the shirt. Do not infer items outside the frame.";
+    }
     const person = await judge(env, "Image 1 is the original shopper. Image 2 is the proposed edit. Only the " + subject + " may change.", [before, after], questions);
     if (!person) return null;
     const clothing = await judge(env, "Image 1 is the proposed edit. Image 2 is the " + subject + " for sale. Ignore the seller's model and background.", [after, products[0].photo], garment);

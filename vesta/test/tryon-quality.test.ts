@@ -408,10 +408,13 @@ test("a denied first product and cropped shoes require fresh confirmation for th
   expect(drawn).toBe(0);
   expect(checks).toHaveLength(0);
 
-  const solo = await preview(["White blouse"], [{}], { framing: { hips: false, feet: false } });
+  const solo = await preview(["White blouse"], [{}], { framing: { hips: false, feet: false, subjects: "one" } });
   expect(solo.answer.status).toBe(200);
-  expect(solo.checks[0].images).toHaveLength(3);
-  expect(solo.checks[0].questions.match4).toBeUndefined();
+  expect(solo.checks[0].images).toHaveLength(2);
+  expect(solo.checks[0].questions.match3).toBeUndefined();
+  expect(solo.productChecks[0].images).toHaveLength(2);
+  expect(solo.productChecks[0].questions.match3).toBeDefined();
+  expect(solo.productChecks[0].questions.match4).toBeUndefined();
 });
 
 test.each<Scores>([{ face: 0.84 }, { face: undefined }, { rest: 0.89 }, { rest: undefined }, { adult: 0.89 }, { minor: 0.11 }, { person: 0.49 }])(

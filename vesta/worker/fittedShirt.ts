@@ -1,4 +1,4 @@
-import { aiOptions, shirtEditor, type Photo } from "./ai";
+import { aiOptions, canReviewImage, shirtEditor, type Photo } from "./ai";
 import type { Env } from "./env";
 import { toBase64 } from "./eyes";
 import { save, type Picture } from "./pictures";
@@ -14,8 +14,9 @@ export async function fittedShirt(env: Env, photo: Photo, shirt: Picture, signal
     turbo: false, output_format: "jpg", output_quality: 96, preserve_input_size: true,
   } as any, options) as unknown as { result?: { image?: string }; image?: string };
   if (signal.aborted) throw signal.reason;
-  const url = response?.result?.image ?? response?.image;
   const invalid = () => new Error("No usable shirt preview");
+  if (!canReviewImage(response)) throw invalid();
+  const url = response?.result?.image ?? response?.image;
   if (typeof url !== "string") throw invalid();
   if (url.startsWith("data:image/jpeg;base64,") && url.length < 5_500_000) return url.slice(23);
   if (url.length > 8192 || !URL.canParse(url)) throw invalid();

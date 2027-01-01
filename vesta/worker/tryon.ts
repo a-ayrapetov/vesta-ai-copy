@@ -12,7 +12,7 @@ import { swimPiece } from "../shared/swim";
  * Photos are never stored or logged, here or by Workers AI.
  */
 import * as z from "zod";
-import { ask, outfitEditor, shirtEditor, reserveDrawing, type Photo } from "./ai";
+import { ask, canReviewImage, outfitEditor, shirtEditor, reserveDrawing, type Photo } from "./ai";
 import { spentToday } from "./data";
 import { HttpError, type Env } from "./env";
 import { checkPanel, compare, fullOutfit, inspect, loadPhoto, isGrown, toBase64, type TryOnSelection } from "./eyes";
@@ -573,12 +573,15 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   const note = notes.join(" ");
   const included = visible.map(g => g.position).join(",");
   // A retry may hide a store model's face. Always judge the product against its original photo.
+  // VisibleFront can admit a patterned shirt even when the narrow plain-shirt
+  // portrait path is unavailable. It still needs a two-photo identity check.
+  const croppedShirt = !body.hips && visible.length === 1 && visible[0].kind === "top" && !visible[0].part;
   const selection: TryOnSelection = {
     products: visible.map(g => {
       const kind = shoes.has(g) ? "shoes" : hats.has(g) ? "hat" : g.kind;
       return { photo: g.photo, kind, panel: products[g.position].panel, part: g.part, twoPiece: kind === "swimsuit" && twoPiece(soldName(g.name)) };
     }),
-    change, portrait, keepRest: !needsCover,
+    change, portrait, croppedShirt, keepRest: !needsCover,
   };
   const extras = complete ? selection.products.filter(p => !p.part).map(p => p.kind) : [];
   // The product reviewer separately verifies every selected accessory.
@@ -614,7 +617,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       env.AI!.run(id as any, { multipart: { body: packed.body, contentType: packed.headers.get("content-type") } } as any, routing),
       new Promise((_, no) => setTimeout(() => no(new DrawTimeout()), left)),
     ]);
-    if (!result?.image) throw new Error("no picture in the reply");
+    if (!canReviewImage(result) || !result?.image) throw new Error("no usable picture in the reply");
     return String(result.image);
   };
   // Every picture is looked at before she sees it. Measured on 2026-12-24: good ones score 0.94 and more for the same
@@ -666,6 +669,14 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       made++;
       if (Date.now() >= deadline) break;
       let bytes = Uint8Array.from(atob(image), (c) => c.charCodeAt(0));
+      if (useShirt) {
+        const edited = open(bytes);
+        if (edited.width !== person.width || edited.height !== person.height ||
+            edited.data.every((value, i) => value === person.data[i])) {
+          why = "The editor returned an unchanged photo or a different frame. Your photo is unchanged.";
+          break;
+        }
+      }
       if (localized && body.chin) {
         const layer = shirtLayer(person, open(bytes), head, body.chin, localized);
         if (!layer) throw new Error("Uncertain shirt outline");
@@ -770,7 +781,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       }
       if (seen.pose < 0.9) {
         canReview = true;
-        why = portrait ? "I couldn't keep your pose. Try a straight-on photo with both shoulders in view."
+        why = croppedShirt ? "I couldn't keep your pose. Try a straight-on photo with both shoulders in view."
           : "I couldn't verify your pose and proportions. Try a photo with your arms and legs clearly visible.";
         prompt += " Preserve every visible limb and the exact stance and proportions of image 0.";
         continue;
@@ -809,7 +820,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         why = "Trying on isn't working right now. Try again in a minute.";
         break;
       }
-      if (portrait && (after?.hips || after?.feet || after?.subjects !== "one")) {
+      if ((portrait || croppedShirt) && (after?.hips || after?.feet || after?.subjects !== "one")) {
         canReview = true;
         why = "I couldn't keep the original framing. Use a photo that shows your shoulders and chest.";
         prompt += " Keep the exact original crop. Do not add a waist, hips or feet.";
@@ -833,7 +844,8 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
             const model = await readPerson(review, { contentType: g.photo.content_type, base64: g.photo.base64 }, g.picture);
             return model?.head ? { ...g, picture: cover(g.picture, model.head) } : g;
           }));
-          ({ pictures, prompt } = arrange(person, head, headless, needsCover, !body.hips, body.footwear, body.jewelry, body.belt));
+          // Mask only the seller's head. Keep the detailed clothing and framing instructions.
+          pictures = arrange(person, head, headless, needsCover, !body.hips, body.footwear, body.jewelry, body.belt).pictures;
         }
         continue;
       }

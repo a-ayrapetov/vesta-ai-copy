@@ -129,6 +129,21 @@ function terminalReply(value: unknown): boolean {
       terminalStatus(choice) || terminalStatus(choice?.message)));
 }
 
+// The image field alone is not a success signal. A refusal or partial
+// failure in either provider envelope ends the request before image access.
+// Check metadata only, without logging or parsing a signed link or payload.
+export function canReviewImage(value: unknown): boolean {
+  const accepted = (v: unknown) => {
+    if (!v || typeof v !== "object" || Array.isArray(v) || terminalReply(v)) return false;
+    const reply = v as Record<string, unknown>;
+    return (reply.success === undefined || reply.success === true) && reply.error == null &&
+      (reply.errors == null || (Array.isArray(reply.errors) && reply.errors.length === 0));
+  };
+  if (!accepted(value)) return false;
+  const { result } = value as Record<string, unknown>;
+  return result === undefined || accepted(result);
+}
+
 export async function ask<T>(env: Env, q: Question<T>): Promise<T | null> {
   if (!env.AI) return null;
   const deadline = Math.min(Date.now() + TIMEOUT_MS, env.fittingDeadline ?? Infinity);
