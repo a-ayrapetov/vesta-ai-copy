@@ -1,5 +1,11 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Verify a button-down collar on an opt-in shirt fitting
+
+- The two previously accepted street previews missed the store shirt's collar buttons. Use the existing two separate construction inspections to look at both collar points as well as the pockets. Require both buttons in the edit if the store image visibly has both. A partial view of the store collar is insufficient evidence to request a pair. No untrusted evidence text enters a generation prompt. Stop on a collar mismatch without buying a retry. A retry for other reasons must still match the original.
+- Long inspection answers sometimes hit the output limit. Use zero temperature and a short JSON example for only these readings. Two repeated sets of nine private inspections matched the relevant product and preview details with no truncated answers. The test used the existing 160-token ceiling and no extra model call per inspection.
+- Six new single-draw trials on the same folded Oxford produced one result with visible buttons. Four attempts failed the collar check, one failed the pocket check. The accepted result still had a possible cuff at the frame edge. This is a more selective check. Reliability, sleeve position, fit and garment accuracy remain open.
+
 ## 2027-01-01 UTC | Confirm the purpose of a close portrait
 
 - Chat previously offered only the clothing action for a face with no detected pose. Show the two existing styling choices for one detected face or one body. Keep the group exclusion and fitting checks separate. If both detectors miss, require confirmation that this specific file shows clothing only and contains no people or faces.

@@ -2254,7 +2254,7 @@ test("cheaper means cheaper: the stylist sees the old prices and can cap one gar
 
 const closeShirt = (scores: Record<string,number> = {}, view: Record<string,unknown> = {}) => (call:AiCall) =>
   call.input.messages?.[0].content.startsWith("Inspect the construction of one shirt")
-    ? says({evidence:"Both sides of the shirt are plain.",pockets:"zero"}) :
+    ? says({evidence:"Both sides of the shirt are plain.",pockets:"zero",collarPoints:"neither"}) :
   !isEyes(call) && !isTryOn(call) && /Compare two photographs/i.test(call.input.messages[0].content)
     ? says({evidence:"Same visible face and hands in the cropped view.",verdict:"consistent",a:scores.skin ?? .97,b:scores.foreground ?? .97})
     :
@@ -2684,7 +2684,7 @@ test.each([
   const {browser,aiCalls}=await server({env:{AI_GATEWAY:"vesta"},ai:c=>{
     if (c.model==="pruna/p-image-try-on") return {result:{image}};
     if (c.input.messages?.[0].content.startsWith("Inspect the construction of one shirt"))
-      return says({evidence:"Checked the pocket seams on both sides.",pockets:counts[checked++]});
+      return says({evidence:"Checked the pocket seams on both sides.",pockets:counts[checked++],collarPoints:"neither"});
     return closeShirt()(c);
   }});
   const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));
@@ -2698,6 +2698,65 @@ test.each([
   expect(checked).toBe(first===sold?2:3);
   expect(aiCalls.filter(isTryOn)).toHaveLength(first===sold?0:1);
   if(status===200)expect(r.headers.get("x-vesta-editor")).toBe(first===sold?"pruna":"flux");
+});
+
+test.each([
+  ["both", "neither", 503], ["both", "one", 503], ["both", "unclear", 503],
+  ["both", "both", 200], ["one", "neither", 200], ["neither", "neither", 200],
+  ["unclear", "neither", 200], ["both", "invalid", 503],
+] as const)("shirt collar: store %s and preview %s, keep one draw and two inspections",async(sold,shown,status)=>{
+  const image=await changedShirt();
+  const readings=[sold,shown];
+  let inspections=0;
+  const {browser,aiCalls}=await server({env:{AI_GATEWAY:"vesta"},ai:c=>{
+    if(c.model==="pruna/p-image-try-on")return {result:{image}};
+    if(c.input.messages?.[0].content.startsWith("Inspect the construction of one shirt"))
+      return says({evidence:"This evidence must never reach the editor.",pockets:"zero",collarPoints:readings[inspections++]});
+    return closeShirt()(c);
+  }});
+  const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));
+  expect(r.status).toBe(status);
+  expect(inspections).toBe(2);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(0);
+  const dedicated=aiCalls.filter(c=>c.model==="pruna/p-image-try-on");
+  expect(dedicated).toHaveLength(1);
+  expect(dedicated[0].input.prompt).not.toContain("This evidence");
+  expect(dedicated[0].input.prompt.includes("button on each collar tip")).toBe(sold==="both");
+  if(status===503 && shown!=="invalid")expect(r.text).toMatch(/collar buttons/i);
+});
+
+test("shirt inspection: brief structured evidence with temperature zero only on the shirt check",async()=>{
+  const image=await changedShirt();
+  const {browser,aiCalls}=await server({env:{AI_GATEWAY:"vesta"},ai:c=>c.model==="pruna/p-image-try-on"?{result:{image}}:closeShirt()(c)});
+  const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));
+  expect(r.status).toBe(200);
+  const checks=aiCalls.filter(c=>c.input.messages?.[0].content.startsWith("Inspect the construction"));
+  expect(checks).toHaveLength(2);
+  for(const c of checks){
+    expect(c.input.temperature).toBe(0);
+    expect(c.input.messages[1].content[1].text).toContain('"collarPoints":"neither"');
+    expect(c.input.max_completion_tokens).toBe(160);
+  }
+  expect(aiCalls.filter(c=>c.input.messages && !checks.includes(c)).every(c=>c.input.temperature===undefined)).toBe(true);
+});
+
+test("shirt collar: keep the store collar requirement after a pocket retry",async()=>{
+  const image=await changedShirt();
+  const readings=[["zero","both"],["one","both"],["zero","neither"]];
+  let inspections=0;
+  const {browser,aiCalls}=await server({env:{AI_GATEWAY:"vesta"},ai:c=>{
+    if(c.model==="pruna/p-image-try-on")return {result:{image}};
+    if(c.input.messages?.[0].content.startsWith("Inspect the construction of one shirt")){
+      const [pockets,collarPoints]=readings[inspections++];
+      return says({evidence:"Independent inspection of the shirt.",pockets,collarPoints});
+    }
+    return closeShirt()(c);
+  }});
+  const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));
+  expect(r.status).toBe(503);
+  expect(r.text).toMatch(/collar buttons/i);
+  expect(inspections).toBe(3);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(1);
 });
 
 test("last fitting: a response arriving after clear cannot re-create a local shortcut",async()=>{

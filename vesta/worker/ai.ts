@@ -16,6 +16,8 @@ export interface Question<T> {
   schema: Record<string, unknown>;
   parse: (raw: unknown) => T | null;
   maxTokens: number;
+  /** For visual inventory where identical inputs should yield stable labels. */
+  temperature?: 0;
 }
 
 /**
@@ -209,6 +211,7 @@ async function run<T>(env: Env, id: string, model: (typeof MODELS)[string], q: Q
     ],
     ...(id === DIALOGUE ? { max_tokens: q.maxTokens } : { max_completion_tokens: q.maxTokens }),
     response_format: { type: "json_object" },
+    ...(q.temperature === 0 ? { temperature: 0 } : {}),
     ...model.options,
   };
   const result: any = await Promise.race([

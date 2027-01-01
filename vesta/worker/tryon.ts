@@ -1,4 +1,4 @@
-import { chestPockets, fittedShirt, shirtDetails } from "./fittedShirt";
+import { shirtConstruction, fittedShirt, shirtDetails } from "./fittedShirt";
 import { pairReview } from "./pairReview";
 import { shirtLayer } from "./shirtLayer";
 import { currentListing, garmentFrame } from "./specialist";
@@ -630,10 +630,10 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
     visible.length === 1 && visible[0].kind === "top" && !visible[0].part && !localized &&
     body.subjects === "one" && body.chest === "clear" && body.layered === false &&
     !needsCover && found.undressed < .5 && found.swim < .1 && pictures.length === 3;
-  const pockets = dedicated ? await chestPockets(env, {contentType:visible[0].photo.content_type,base64:visible[0].photo.base64}) : null;
-  if (pockets === "unclear") throw new HttpError(422, "I couldn't see the front of the store shirt clearly. Choose a listing with the whole chest in view.");
-  if (dedicated && !pockets) throw new HttpError(503, "I couldn't check the store shirt. Please try again later.");
-  if (pockets) prompt += " " + shirtDetails(pockets);
+  const construction = dedicated ? await shirtConstruction(env, {contentType:visible[0].photo.content_type,base64:visible[0].photo.base64}) : null;
+  if (construction === "unclear") throw new HttpError(422, "I couldn't see the front of the store shirt clearly. Choose a listing with the whole chest in view.");
+  if (dedicated && !construction) throw new HttpError(503, "I couldn't check the store shirt. Please try again later.");
+  if (construction) prompt += " " + shirtDetails(construction);
   let why = "I couldn't get a picture that really looks like you this time. Try again, or use another photo.";
   let tries = 0, made = 0, canReview = false, refocus = false;
   while (tries++ < 3 && made < 2) {
@@ -645,7 +645,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
     const useDev = timeLeft >= 40_000 && ((single && visible[0].kind !== "dress" && tries === 1)
       || (intricate && (change === "top" || (products.length === 1 && products[0].panel)) && made === 1));
     let model = useDev ? outfitEditor : MODELS[portrait || full || intricate || localized || (tries > 1 && !refocus) ? 1 : 0];
-    const useShirt = !!pockets && tries === 1;
+    const useShirt = !!construction && tries === 1;
     let dispatched = false;
     let finish: Awaited<ReturnType<typeof reserveDrawing>> = null;
     try {
@@ -666,7 +666,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         const signal = AbortSignal.timeout(until);
         dispatched = true;
         image = await Promise.race([
-          fittedShirt(env, photo, pictures[2], pockets, signal),
+          fittedShirt(env, photo, pictures[2], construction, signal),
           new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(new DrawTimeout()), {once:true})),
         ]);
       } else image = await make(model, () => { dispatched = true; });
@@ -887,13 +887,20 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         }
         continue;
       }
-      if (pockets) {
-        const actual = await chestPockets(review, {contentType,base64:image});
+      if (construction) {
+        const actual = await shirtConstruction(review, {contentType,base64:image});
         if (!actual) {
           why = "I couldn't check the shirt details. Your photo is unchanged.";
           break;
         }
-        if (actual !== pockets) {
+        // A folded or open collar can show just one tip. Require the pair only
+        // when both are confirmed on the store shirt. Do not buy a collar retry.
+        if (construction.collarPoints === "both" && (actual === "unclear" || actual.collarPoints !== "both")) {
+          why = "I couldn't match the collar buttons on the store shirt. Your photo is unchanged.";
+          canReview = true;
+          break;
+        }
+        if (actual === "unclear" || actual.pockets !== construction.pockets) {
           why = "I couldn't match the pockets on the store shirt. Try another shirt or photo.";
           canReview = true;
           continue;
