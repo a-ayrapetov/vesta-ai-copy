@@ -5296,6 +5296,23 @@ test("Android budget deletion is separate from clearing a shopping workspace", a
   expect(transfer.default).toContain("Import a backup");
 });
 
+test.each([
+  [0,0,false],[0,1,true],[1,0,true],[1,1,true],[1,2,false],[2,1,false],[2,0,false],[0,2,false],[2,2,false],
+] as const)("stylist subject: %i body and %i face detections, ask for a role only for one subject", async (bodies,faces,expected) => {
+  const { hasSoloSubject } = await import("../client/subjects");
+  expect(hasSoloSubject(bodies,faces)).toBe(expected);
+});
+test("stylist subject: a missed face needs a separate clothing-only declaration for this file", async () => {
+  const {default: picker} = await import("../client/PersonPicker.tsx?raw");
+  expect(picker.includes("no people or faces")).toBe(true);
+  expect(picker.includes("disabled={clothingOnly !== file}")).toBe(true);
+  expect(picker.includes("clothingOnly === file && onSolo()")).toBe(true);
+});
+test("stylist subject: a detected face cannot silently become a garment-only attachment", async () => {
+  const {default: picker} = await import("../client/PersonPicker.tsx?raw");
+  expect(picker.includes("hasSoloSubject(photo.people.length, photo.faces?.length ?? 0)")).toBe(true);
+  expect(picker).toContain('mode === "tryon" && onCrop');
+});
 test("stylist photo review: explain both choices and exactly when the photo leaves", async () => {
   const { default: picker } = await import("../client/PersonPicker.tsx?raw");
   expect(picker).toContain("How should I use this photo?");

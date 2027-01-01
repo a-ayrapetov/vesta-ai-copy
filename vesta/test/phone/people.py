@@ -322,6 +322,11 @@ def exercise(browser, case="ordinary"):
             page.locator(".attached").wait_for()
             page.locator(".composer textarea").fill("black leather jacket")
             button("Review photo").tap()
+            button("Send clothing only").wait_for(timeout=45000)
+            expect(button("Send clothing only")).to_be_disabled()
+            assert not writes
+            page.get_by_role("checkbox", name="This shows clothing only, with no people or faces.").check()
+            expect(button("Send clothing only")).to_be_enabled()
             button("Send clothing only").tap()
             button("See this look on me").tap()
             page.locator(".tryon").wait_for()

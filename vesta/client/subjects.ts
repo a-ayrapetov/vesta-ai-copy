@@ -3,6 +3,11 @@ export interface Person { x: number; y: number; mask: Uint8Array }
 export type FaceSpan = { x: number; width: number };
 export const requiresIsolation = (bodies: number, faces: number) => bodies > 1 || faces > 1;
 
+// A close portrait may have a detectable face but no pose. Ask its purpose
+// before sending it. This is never an eligibility decision for a fitting.
+export const hasSoloSubject = (bodies: number, faces: number) =>
+  !requiresIsolation(bodies, faces) && (bodies === 1 || faces === 1);
+
 /** Use separated faces to locate a second pass. These strips never leave the device. */
 export function faceLanes(faces: FaceSpan[], width: number) {
   if (faces.length < 2 || faces.length > 6 || !Number.isFinite(width) ||

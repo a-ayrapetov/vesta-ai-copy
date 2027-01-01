@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { hasSoloSubject } from "./subjects";
 import { pickerProblem } from "./photoCanvas";
 import type { GroupPhoto } from "./groupPhoto";
 import { Icon } from "./icons";
@@ -35,6 +36,7 @@ export function PersonPicker({ mode, file, close, onSolo, onCrop, shirt }: {
   onCrop?: (file: File) => void;
 }) {
   const [allowBasics, setAllowBasics] = useState(false);
+  const [clothingOnly, setClothingOnly] = useState<File>();
   const dialog = useRef<HTMLDialogElement>(null);
   const [photo, setPhoto] = useState<GroupPhoto>();
   const [problem, setProblem] = useState("");
@@ -43,7 +45,7 @@ export function PersonPicker({ mode, file, close, onSolo, onCrop, shirt }: {
   const picked = useRef(false);
   const [ready, setReady] = useState<number[]>([]);
   const frame = useRef<HTMLDivElement>(null);
-  const styling = mode === "ask" && photo?.people.length === 1;
+  const styling = mode === "ask" && photo && hasSoloSubject(photo.people.length, photo.faces?.length ?? 0);
 
   useEffect(() => {
     const sheet = dialog.current!;
@@ -98,7 +100,7 @@ export function PersonPicker({ mode, file, close, onSolo, onCrop, shirt }: {
   }, [photo]);
 
   const photoNotice = mode === "ask" ? (styling ? "Tap either choice to send the whole photo to Vesta now." :
-    "Confirm that this shows only clothing to send the whole photo to Vesta now.") :
+    "If anyone is visible, cancel and choose a clearer solo photo. Sending shares the whole photo with Vesta.") :
     "“Use my solo photo” sends this whole photo to Vesta now for try-on.";
   const reviewOptions = mode === "tryon" && <label className="keep coverage">
     <input type="checkbox" checked={allowBasics} onChange={e => setAllowBasics(e.target.checked)} />
@@ -131,7 +133,15 @@ export function PersonPicker({ mode, file, close, onSolo, onCrop, shirt }: {
         <p className="photo-notice" id="photo-notice">{photoNotice} Cloudflare AI processes it. We don’t keep it on our servers. <PhotoPrivacy /></p>
         {reviewOptions}
         {styling ? <StylingChoices choose={intent => onSolo(intent)} /> : mode === "ask" ?
-          <button type="button" className="button main" aria-describedby="photo-notice" onClick={() => onSolo()}>Send clothing only</button> :
+          <>
+            <label className="keep">
+              <input type="checkbox" checked={clothingOnly === file}
+                onChange={e => setClothingOnly(e.target.checked ? file : undefined)} />
+              <span>This shows clothing only, with no people or faces.</span>
+            </label>
+            <button type="button" className="button main" aria-describedby="photo-notice" disabled={clothingOnly !== file}
+              onClick={() => clothingOnly === file && onSolo()}>Send clothing only</button>
+          </> :
           <button type="button" aria-describedby="photo-notice" className="button main" onClick={() => onSolo("me", allowBasics)}>
             Use my solo photo
           </button>}

@@ -1,5 +1,10 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Confirm the purpose of a close portrait
+
+- Chat previously offered only the clothing action for a face with no detected pose. Show the two existing styling choices for one detected face or one body. Keep the group exclusion and fitting checks separate. If both detectors miss, require confirmation that this specific file shows clothing only and contains no people or faces.
+- Eleven routing checks reproduced the gap and passed after the change. In an offline 384 by 740 browser test using a real cropped portrait the detector reported one face and zero poses. Both styling choices appeared and cancelling made zero posts. Chromium and WebKit also verified that clothing-only submissions leave saved and current shopper photos alone.
+
 ## 2027-01-01 UTC | Reopen an approved fitting without another paid edit
 
 - Add View last try-on when the current tab still has the same unsaved photo and exactly the same items in order. Retain at most one complete, checked preview in tab memory for ten minutes. Changing the current photo, saving it or leaving the page clears the shortcut. Never reuse consent, send another upload or renew the timer on playback.
