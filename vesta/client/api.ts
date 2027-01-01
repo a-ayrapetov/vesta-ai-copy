@@ -82,12 +82,18 @@ export async function wear(photo: string, items: Item[], allowBasics: boolean, s
     // cleared while the read is in flight. send() also rechecks ownership.
     const ready = await send("GET", "tryon-ready", undefined, undefined, signal).then(async r => {
       if (r.status !== 200 || r.redirected || !r.headers.get("cache-control")?.split(",").some(v => v.trim().toLowerCase() === "no-store")) return null;
-      return await r.json() as {available?: unknown} | null;
+      const status = await r.json() as {available?: unknown} | null;
+      return {available:status?.available, reset:r.headers.get("x-vesta-fittings-reset")};
     }).catch(() => null);
     if (signal?.aborted) throw new Offline();
     if (!await isCurrentPage()) throw new StorageError("Your data was deleted.");
     if (ready?.available !== true) {
-      const why = ready?.available === false ? "AI fitting is unavailable right now." : "I couldn't check whether AI fitting is available.";
+      const next = new Date(Date.now());
+      next.setUTCHours(24,0,0,0);
+      const daily = ready?.available === false && ready.reset === next.toISOString();
+      const why = daily
+        ? "Fitting has reached its daily limit. It resets " + next.toLocaleString(undefined, {month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}) + "."
+        : ready?.available === false ? "AI fitting is unavailable right now." : "I couldn't check whether AI fitting is available.";
       throw new PhotoReviewRequired(why + " Your photo stayed on this device.", undefined, "local");
     }
   }

@@ -125,10 +125,10 @@ export interface VisitLimits { day: string; device: string; network: string }
 const visitCaps = { device: 6, network: 12, deviceCost: 500_000, networkCost: 1_000_000 };
 
 // One read, no ticket renewal or allowance reservation. Use the same counters
-// as the upload itself. Only a boolean leaves the Worker.
-export async function canStartFitting(db: D1Database, limits: VisitLimits, address: string, pictures: number, dollars: number, minimum: number) {
+// as the upload itself. Never send identifying keys, counts or balances.
+export async function fittingAvailability(db: D1Database, limits: VisitLimits, address: string, pictures: number, dollars: number, minimum: number) {
   const site = Math.floor(dollars * 1e6);
-  if (limits.day !== today() || !Number.isSafeInteger(site) || site < minimum) return false;
+  if (limits.day !== today() || !Number.isSafeInteger(site) || site < minimum) return { available:false };
   const caps = new Map([
     ["visit-count:" + limits.device, visitCaps.device - 1],
     ["visit-count:" + limits.network, visitCaps.network - 1],
@@ -139,7 +139,11 @@ export async function canStartFitting(db: D1Database, limits: VisitLimits, addre
   ]);
   const rows = await db.prepare("SELECT name, n FROM counters WHERE day = ? AND name IN (?, ?, ?, ?, ?, ?)")
     .bind(limits.day, ...caps.keys()).all<{name:string; n:number}>();
-  return rows.results.every(row => row.n <= caps.get(row.name)!);
+  // Spending holds may settle at any time. Only the non-refundable
+  // request counters establish that a UTC day boundary must pass.
+  const blocked = rows.results.filter(row => !(row.n <= caps.get(row.name)!));
+  const daily = blocked.some(row => row.name.startsWith("visit-count:") || row.name.startsWith("pictures:"));
+  return { available:blocked.length === 0, reset:daily ? new Date(Date.parse(limits.day) + 86_400_000).toISOString() : undefined };
 }
 
 // Only an acknowledged zero-row conditional write means there was no

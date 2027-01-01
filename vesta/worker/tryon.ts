@@ -691,7 +691,8 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       const cost = useShirt ? shirtEditor.microdollars : "steps" in model ? model.cost(pictures, width, height) : Math.ceil(model.dollars * 1e6);
       // Preserve the cheaper editor fallback before trying the smaller
       // review reservation. Never use the extra headroom to buy a redraw.
-      finish = await reserveDrawing(env, cost, made === 0 && (useShirt || !("steps" in model)));
+      const singleShirt = useShirt && !products[0].panel && made === 0;
+      finish = await reserveDrawing(env, cost, singleShirt ? "single-shirt" : made === 0 && (useShirt || !("steps" in model)));
       if (!finish && !useShirt && "steps" in model) {
         model = MODELS[1];
         finish = await reserveDrawing(env, Math.ceil(model.dollars * 1e6), made === 0);
@@ -774,9 +775,12 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         why = "I couldn't verify the preview just now. Your choices are still here.";
         break;
       }
+      const comparison = compare(review, { content_type: photo.contentType, base64: photo.base64 },
+        { content_type: contentType, base64: image }, { ...selection, detail, evidence, scene });
+      const checkHands = () => countHands(review, { contentType, base64: image });
       const [seen, hands] = await Promise.all([
-        compare(review, { content_type: photo.contentType, base64: photo.base64 }, { content_type: contentType, base64: image }, { ...selection, detail, evidence, scene }),
-        countHands(review, { contentType, base64: image }),
+        comparison,
+        finish.sequential ? comparison.then(result => result ? checkHands() : null) : checkHands(),
       ]);
       if (!seen || hands === null) {
         why = "Trying on isn't working right now. Try again in a minute.";

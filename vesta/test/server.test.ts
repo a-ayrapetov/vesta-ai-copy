@@ -5766,6 +5766,53 @@ test("fitting allowance: keep the first review reason when a second draw cannot 
   expect(reply.data.message).toMatch(/match.*allowance/i);
   expect(reply.data.localOnly).toBe(true);
 });
+test.each(["approved","hands","pose","pockets","no usage","too little","no fallback","ordinary"] as const)(
+  "sequential shirt review: %s",async mode=>{
+    const image=await changedShirt();
+    let edited=false;
+    const {browser,env,aiCalls}=await server({env:{AI_GATEWAY:"vesta",AI_MODELS:mode==="no fallback"?flash:readConfig().vars.AI_MODELS},ai:c=>{
+      if(c.model==="pruna/p-image-try-on"){edited=true;return {result:{image}};}
+      const system=c.input.messages?.[0].content??"";
+      if(edited&&mode==="pockets"&&system.startsWith("Inspect the construction"))return says({evidence:"Seams at the left chest.",pockets:"one",collarPoints:"neither"});
+      if(edited&&mode==="hands"&&/every hand/i.test(system))return says({hands:["left","right","extra"]});
+      const answer=closeShirt(edited&&mode==="pose"?{pose:.89}:{})(c);
+      if(edited&&mode==="no usage"&&system.startsWith("Compare two photographs"))return {...answer,usage:undefined};
+      return answer;
+    }});
+    const remaining=mode==="too little"?165000:mode==="ordinary"?175000:173000;
+    const before=4_000_000-remaining;
+    await seedSpend(env.DB,before);
+    const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:mode!=="ordinary"}));
+    const draws=aiCalls.filter(c=>isTryOn(c)||c.model==="pruna/p-image-try-on");
+    expect(await balance(env.DB)).toBeLessThanOrEqual(4_000_000);
+    if(["too little","no fallback","ordinary"].includes(mode)){
+      expect(draws).toHaveLength(0);
+      expect(r.status).toBe(503);
+      return;
+    }
+    expect(draws).toHaveLength(1);
+    expect(draws[0].model).toBe("pruna/p-image-try-on");
+    expect(await balance(env.DB)).toBeGreaterThanOrEqual(before+31000);
+    expect(r.status).toBe(mode==="approved"?200:503);
+    const checks=aiCalls.slice(aiCalls.indexOf(draws[0])+1);
+    if(mode==="no usage"){
+      expect(await balance(env.DB)).toBeGreaterThan(before+148000);
+      expect(checks.some(c=>/every hand/i.test(c.input.messages?.[0].content))).toBe(false);
+      return;
+    }
+    const person=checks.findIndex(c=>isEyes(c)&&c.input.questions.same);
+    const listing=checks.findIndex(c=>isEyes(c)&&c.input.questions.match3);
+    const hands=checks.findIndex(c=>/every hand/i.test(c.input.messages?.[0].content));
+    expect(person).toBeGreaterThanOrEqual(0);
+    expect(listing).toBeGreaterThan(person);
+    expect(hands).toBeGreaterThan(listing);
+    expect(checks.filter(c=>!isEyes(c)).every(c=>c.model===qwenVision)).toBe(true);
+    if(mode==="approved"||mode==="pockets"){
+      expect(checks.some(c=>/find the head/i.test(c.input.messages?.[0].content))).toBe(true);
+      expect(checks.some(c=>/Inspect the construction/.test(c.input.messages?.[0].content))).toBe(true);
+    }
+  });
+
 test.each(["approved","bad pose","missing reviewer","too little","preferred"] as const)(
   "review budget: %s with the configured photo backup",async mode=>{
     const image=await changedShirt();
@@ -5856,6 +5903,7 @@ test("fitting allowance: check a visitor before sending a photo, never charge fo
     expect(r.status).toBe(200);
     expect(r.headers.get("cache-control")).toContain("no-store");
     expect(r.data).toEqual({available});
+    expect(r.headers.get("x-vesta-fittings-reset")).toBe(available?null:new Date(Date.parse(day())+86_400_000).toISOString());
   };
   expect((await one.send("GET","/api/tryon-ready")).status).toBe(403);
   await ready(one,first,true);
@@ -5885,6 +5933,7 @@ test.each(["site","visitor","address","picture"])("fitting allowance: %s exhaust
   const r=await b.send("GET","/api/tryon-ready",undefined,h);
   expect(r.status).toBe(200);
   expect(r.data).toEqual({available:false});
+  expect(r.headers.get("x-vesta-fittings-reset")).toBe(scope==="picture"?new Date(Date.parse(day())+86_400_000).toISOString():null);
   expect(aiCalls).toHaveLength(before);
 });
 test.each(["removed at readiness","replaced at product","deleted in crop","current saved photo","independent new photo"])("saved fitting dispatch: %s",async state=>{
@@ -5925,6 +5974,26 @@ test.each(["removed at readiness","replaced at product","deleted in crop","curre
       expect(calls).not.toContain("/api/tryon");
     }
   } finally {vi.doUnmock("../client/workspace");vi.resetModules()}
+});
+test.each(["daily","earlier","future","nonsense","cacheable","off-hour"] as const)("daily fitting reset: %s stays local and only a valid UTC boundary has a time",async mode=>{
+  vi.resetModules();
+  vi.stubGlobal("matchMedia",()=>({matches:false}));
+  vi.doMock("../client/workspace",()=>({visitorScope:"b".repeat(32),localKey:(s:string)=>s}));
+  const tomorrow=Date.parse(day())+86_400_000;
+  const stamp=mode==="nonsense"?"try sending now":new Date(tomorrow+(mode==="earlier"?-86_400_000:mode==="future"?86_400_000:mode==="off-hour"?60000:0)).toISOString();
+  const fetch=vi.fn(async()=>Response.json({available:false},{headers:{"cache-control":mode==="cacheable"?"public":"private, no-store","x-vesta-fittings-reset":stamp}}));
+  vi.stubGlobal("fetch",fetch);
+  try{
+    const {wear:request}=await import("../client/api");
+    const item={id:"17",image:JACKET,images:[JACKET],name:"Blue shirt",sizes:[],about:"",store:"Seller A"};
+    const reply=await request(PHOTO,[item],false,undefined,true).catch(e=>e);
+    expect(reply.recovery).toBe("local");
+    expect(reply.message).toContain("Your photo stayed on this device.");
+    expect(reply.message.includes("daily limit")).toBe(mode==="daily");
+    if(mode==="daily")expect(reply.message).toContain(new Date(tomorrow).toLocaleString(undefined,{month:"short",day:"numeric",hour:"numeric",minute:"2-digit"}));
+    expect(reply.message).not.toContain("try sending now");
+    expect(fetch).toHaveBeenCalledTimes(1);
+  }finally{vi.doUnmock("../client/workspace");vi.resetModules()}
 });
 test.each(["unavailable","invalid","partial","cacheable","aborted","cancel during listing","ready","late-limit"])("fitting allowance: visitor client %s",async state=>{
   vi.resetModules();
