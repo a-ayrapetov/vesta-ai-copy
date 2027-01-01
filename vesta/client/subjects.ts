@@ -1,5 +1,5 @@
 /** Coordinates and confidence masks are in the detector's pixel grid, never in CSS pixels. */
-export interface Person { x: number; y: number; mask: Uint8Array; tight?: boolean }
+export interface Person { x: number; y: number; mask: Uint8Array; tight?: boolean; eyes?: number[] }
 export type FaceSpan = { x: number; width: number };
 export type FaceBox = FaceSpan & { y: number; height: number };
 
@@ -176,6 +176,41 @@ export function crowdedMarkers(group: { width: number; height: number; people: P
 }
 
 const confident = 160, uncertain = 80;
+
+/** Compare only reliable eye positions to the unpadded camera grid. Keep
+ * a negative sentinel for a position outside it. No part of this is sent. */
+export function eyePixels(points: { x: number; y: number; visibility: number }[], width: number, height: number) {
+  return [points[2], points[5]].filter(p => p?.visibility >= .8).map(p =>
+    p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1
+      ? Math.floor(p.y * height) * width + Math.floor(p.x * width) : -1);
+}
+
+// This only vetoes a crop. The full review still runs on the isolated image.
+export function eyesInOutline(cells: number[] | undefined, alpha: Uint8Array) {
+  return !cells || cells.every(i => alpha[i] === 255);
+}
+
+// Counts alone cannot tell us that a face on one side belongs to the only
+// body on the other. Compare positions and the existing foreground mask.
+// Do not infer identity or fit. A covered face alone is not a conflict.
+export function conflictingSubject(body: Person, face: FaceBox, width: number, height: number) {
+  const x = face.x + face.width / 2, y = face.y + face.height / 2;
+  if (Math.abs(x - body.x) <= Math.max(face.width * 1.5, width * .2) &&
+      y - body.y <= Math.max(face.height, height * .15)) return false;
+  const left = Math.max(0, Math.floor(x - face.width / 4));
+  const top = Math.max(0, Math.floor(y - face.height / 4));
+  const right = Math.min(width, Math.ceil(x + face.width / 4));
+  const bottom = Math.min(height, Math.ceil(y + face.height / 4));
+  let seen = 0;
+  const area = (right - left) * (bottom - top);
+  if (right <= left || bottom <= top) return true;
+  for (let row = top; row < bottom; row++) {
+    for (let col = left; col < right; col++) {
+      if (body.mask[row * width + col] >= uncertain && ++seen >= area / 4) return false;
+    }
+  }
+  return true;
+}
 
 /** A close scan can absorb a neighbor's shoulder. Subtract the wide view's
  * other outlines before isolating the torso, even if no second head remains. */

@@ -58,6 +58,10 @@ export function PersonPicker({ mode, file, close, onSolo, onCrop, shirt, onRepla
     void import("./groupPhoto").then(async m => {
       const data = await m.groupPhoto(file, signal);
       if (signal.aborted) return;
+      if (data.conflict) {
+        setProblem("I couldn't match the face to the body. Crop to one person or choose another solo photo. Nothing was sent.");
+        return;
+      }
       if (data.group) {
         // A group never enters the submit-ready state. The shopper chooses a
         // specific image, not a position that can shift as the layout changes.

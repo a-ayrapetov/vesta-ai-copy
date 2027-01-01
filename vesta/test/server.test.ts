@@ -2594,6 +2594,63 @@ test("group rescue: keep the foreground when a smaller face is above it",async()
   expect(portraitLanes([left,right,lower],1024,768,[]).map(s=>s.face)).toEqual([right]);
 });
 
+test.each([
+  ["separate left and right", 271,165,915,392,0,true],
+  ["small face on the opposite side", 337,212,915,392,0,true],
+  ["mirror", 824,125,109,392,0,true],
+  ["upper body and face far below it",512,122,511,484,0,true],
+  ["matched silhouette",256,452,250,136,255,false],
+  ["covered face in its own outline",235,412,238,127,0,false],
+  ["lean with a visible face",261,360,550,132,255,false],
+  ["partial mask",271,165,915,392,101,false],
+] as const)("solo review: %s", async (_,x,y,fx,fy,level,expected)=>{
+  const { conflictingSubject }=await import("../client/subjects");
+  const mask=new Uint8Array(1024*576);
+  for(let j=-20;j<=20;j++) for(let i=-20;i<=20;i++)mask[(fy+j)*1024+fx+i]=level;
+  const face={x:fx-40,y:fy-40,width:80,height:80};
+  expect(conflictingSubject({x,y,mask},face,1024,576)).toBe(expected);
+});
+
+test("solo review: a conflicting face and body must never offer the original or a crop",async()=>{
+  const {default:groups}=await import("../client/groupPhoto.ts?raw");
+  const {default:picker}=await import("../client/PersonPicker.tsx?raw");
+  expect(groups).toContain("conflictingSubject(");
+  expect(groups).toContain("scan.group ||");
+  expect(picker).toContain("if (data.conflict)");
+  expect(picker.indexOf("if (data.conflict)")).toBeLessThan(picker.indexOf("separatePortraits(data)"));
+});
+
+test.each([
+  ["visible", .3,.25,.72,.21, true],
+  ["top outside", .53,.0002,.48,-.003, false],
+  ["both above", .5,-.01,.6,-.03, false],
+  ["side outside", -.05,.25,.1,.25, false],
+  ["edge", 0,.25,.2,.24, false],
+  ["right outside", .8,.25,1,.25, false],
+  ["bottom outside", .52,.9,.42,1.01, false],
+  ["mask cut", .3,.25,.72,.21, false],
+  ["weak partial", .45,.36,.35,-.01, true],
+  ["missing estimate", .45,.36,.35,.4, true],
+] as const)("group eye guard: %s", async (scenario,lx,ly,rx,ry,expected) => {
+  const {eyePixels,eyesInOutline}=await import("../client/subjects");
+  const points=Array.from({length:6},()=>({x:.4,y:.3,visibility:.95}));
+  points[2]={x:lx,y:ly,visibility:.99};
+  points[5]={x:rx,y:ry,visibility:scenario==="weak partial"?.1:.99};
+  if(scenario==="missing estimate")points.length=0;
+  const alpha=new Uint8Array(64*80).fill(255);
+  if(scenario==="mask cut")alpha[20*64+19]=0;
+  const eyes=eyePixels(points,64,80);
+  expect(eyesInOutline(eyes,alpha)).toBe(expected);
+});
+
+test("group eye guard: never treat added border as visible face area", async()=>{
+  const {default:source}=await import("../client/groupPhoto.ts?raw");
+  expect(source).toContain("eyePixels(points, grid.width, grid.height)");
+  expect(source).toContain("eyesInOutline(");
+  expect(source.indexOf("!eyesInOutline(")).toBeGreaterThan(source.indexOf("const part = isolate("));
+  expect(source.indexOf("!eyesInOutline(")).toBeLessThan(source.indexOf("const frame = portraitFrame("));
+});
+
 test("real groups: a second face prevents an original from reaching the solo form even when bodies are missed",async()=>{
   const {requiresIsolation,faceLanes}=await import("../client/subjects");
   expect(requiresIsolation(0,2)).toBe(true);

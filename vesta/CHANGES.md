@@ -1,5 +1,10 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Check that a detected face and torso belong together
+
+- One detected face and one detected torso could be on opposite sides of the photo. When they are far apart and the body outline gives too little support at the face, stop before offering the original or separating people. Apply that rule to the closer scans too. During separation check confident eye locations against the original camera area and the isolated outline before adding a border. These are rejection checks on existing local measurements. They cannot authorize an upload.
+- Twenty new controls failed first. All 22 focused checks then passed. A simulated conflict at 384 by 740 offered a new photo and no submission. With twelve real group photos on a local phone layout, nine still offered one individual preview and three remained blocked. None opened a whole group for submission or sent a photo. These are related shots, with no proof every person is selectable. A broader proposal with additional edge scans did not add choices on this set and is excluded.
+
 ## 2027-01-01 UTC | Vary the store reference on a confirmed shirt retry
 
 - A close portrait could go back to Pruna with the same seller's neck, hands and trouser pose. Keep the first reference. On a photo review refusal, let a fresh Pruna confirmation for the same photo and exact shirt supply edge positions from the existing public listing scan. The Worker checks its own copy of the listing, crops only eligible light plain shirt fronts, and falls back on uncertain edges or colors. The full listing remains the source for construction and final comparison. No extra automatic call or persistent photo.

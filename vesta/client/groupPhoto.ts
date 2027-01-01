@@ -1,6 +1,6 @@
 import { drawPhoto } from "./photoCanvas";
 import { readPoses } from "./bodyPhoto";
-import { keepFaceDetection, addFaceScan, sameFaceArea, faceTiles, portraitLanes, portraitPadding, protectNeighbors, requiresIsolation, closerView, isolate, orderedPeople, personAt, torsoPoint, tightShoulders, type Person } from "./subjects";
+import { conflictingSubject, eyePixels, eyesInOutline, keepFaceDetection, addFaceScan, sameFaceArea, faceTiles, portraitLanes, portraitPadding, protectNeighbors, requiresIsolation, closerView, isolate, orderedPeople, personAt, torsoPoint, tightShoulders, type Person } from "./subjects";
 
 let detector: Promise<import("@mediapipe/tasks-vision").FaceDetector> | undefined;
 
@@ -80,12 +80,14 @@ async function detect(source: HTMLCanvasElement, signal?: AbortSignal) {
       mask[i] = Math.max(0, Math.min(255, raw[i] * 255));
     }
     const {x,y} = torsoPoint(points, grid.width, grid.height);
-    return { x, y, mask, tight: tightShoulders(points) };
+    return { x, y, mask, eyes: eyePixels(points, grid.width, grid.height), tight: tightShoulders(points) };
   })), signal).catch(error => {
     if (faces.length > 1 && error instanceof Error && error.message === "Person out of frame") return [];
     throw error;
   });
-  return { people, faces, group: requiresIsolation(people.length, faces.length), width: grid.width, height: grid.height };
+  const conflict = people.length === 1 && faces.length === 1 &&
+    conflictingSubject(people[0], faces[0], grid.width, grid.height);
+  return { people, faces, conflict, group: conflict || requiresIsolation(people.length, faces.length), width: grid.width, height: grid.height };
 }
 
 async function photoCanvas(file: File, signal?: AbortSignal) {
@@ -107,12 +109,12 @@ export async function groupPhoto(file: File, signal?: AbortSignal) {
 }
 
 type Scan = Awaited<ReturnType<typeof detect>>;
-export type GroupPhoto = { source: HTMLCanvasElement; signal?: AbortSignal; bounds?: {left:number; right:number} } & Omit<Scan, "faces" | "group"> & Partial<Pick<Scan, "faces" | "group">>;
+export type GroupPhoto = { source: HTMLCanvasElement; signal?: AbortSignal; bounds?: {left:number; right:number} } & Omit<Scan, "faces" | "group" | "conflict"> & Partial<Pick<Scan, "faces" | "group" | "conflict">>;
 
 export async function separatePortraits(photo: Awaited<ReturnType<typeof groupPhoto>>) {
   const { source, faces, people, signal, width } = photo;
   const files: (File | null)[] = [];
-  if (!photo.group || signal?.aborted) return files;
+  if (!photo.group || photo.conflict || signal?.aborted) return files;
   if (faces.length <= people.length) {
     for (let i = 0; i < people.length && !signal?.aborted; i++) {
       files.push(await cutout(photo, i).catch(() => null));
@@ -134,7 +136,7 @@ export async function separatePortraits(photo: Awaited<ReturnType<typeof groupPh
     pen.drawImage(source,left,top,columns,tile.height,before,0,columns,tile.height);
     // Never offer the strip itself. Require a face, a body and a clean isolated portrait.
     const scan = await detect(tile, signal).catch(() => null);
-    if (!scan || scan.faces.length !== 1 || scan.people.length !== 1) {
+    if (!scan || scan.group || scan.faces.length !== 1 || scan.people.length !== 1) {
       files.push(null);
       continue;
     }
@@ -168,8 +170,8 @@ export async function closerLook(group: GroupPhoto, x: number, y: number) {
   const area = closerView(source.width, source.height, x, y);
   const tile = canvas(area.width, area.height);
   tile.getContext("2d")!.drawImage(source, -area.left, -area.top);
-  const { people, width, height } = await detect(tile, signal);
-  if (signal?.aborted) return null;
+  const { people, width, height, conflict } = await detect(tile, signal);
+  if (conflict || group.conflict || signal?.aborted) return null;
   const tx = (x * source.width - area.left) / area.width * width;
   const ty = (y * source.height - area.top) / area.height * height;
   const selected = personAt(people, width, tx, ty);
@@ -214,7 +216,9 @@ export async function cutout(group: GroupPhoto, selected: number, tapped?: numbe
   const { width, height, source, people, signal } = group;
   if (signal?.aborted) return null;
   const part = isolate(people, selected, width, height, group.bounds);
-  if (!part || (tapped !== undefined && !part.alpha[tapped])) return null;
+  if (!part || group.conflict || (tapped !== undefined && !part.alpha[tapped])) return null;
+  // A border added for the next detector pass cannot supply a missing eye.
+  if (!eyesInOutline(people[selected].eyes, part.alpha)) return null;
   const w = part.right - part.left + 1, h = part.bottom - part.top + 1;
   const scale = Math.min(source.width / width, source.height / height, 1100 / Math.max(w, h));
   const cols = Math.round(w * scale), rows = Math.round(h * scale);
