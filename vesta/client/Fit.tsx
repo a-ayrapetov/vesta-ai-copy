@@ -169,7 +169,7 @@ export function Fit() {
   return (
     <div className="page fit">
       <h1>My <em>fit</em></h1>
-      <p className="lead">Add your measurements for advice on sizes and cuts.</p>
+      <p className="lead">Your measurements stay on this device. Vesta uses your shape, size range and fit preferences for suggestions.</p>
       {stale && <p role="alert" className="problem">My fit changed in another tab. Old measurements are hidden. <button type="button" className="link" onClick={() => location.reload()}>Reload my fit</button></p>}
       <form onSubmit={(e) => { e.preventDefault(); void save(); }}>
         <Choice legend="I shop for" value={audience} options={SHOP_FOR} onChange={setAudience} />

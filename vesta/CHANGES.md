@@ -1,5 +1,11 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Keep exact My fit measurements on the device for recommendations and chat
+
+- Saving a profile or reopening My fit sent the saved numbers to the recommendations service. Similar items and stylist messages also included the saved profile. The phone now runs the same fit calculation used by the Worker and sends only the six validated matching categories. Keep exact values locally for the avatar, edits and checks for changes in other tabs. Message text is unchanged.
+- Accept previous app versions on the three existing routes. A category summary mixed with raw measurements is invalid. No new storage or change to the account profile routes. My fit and the privacy page explain what goes to Vesta.
+- Five checks reproduced the problem before the fix. Twenty-four focused checks passed with category-only requests, comparable responses, rejection of mixed input, stale-tab protection and legacy clients. In a fresh phone-sized browser, saving then reopening restored all four test numbers. Both picks requests contained categories only.
+
 ## 2027-01-01 UTC | Check a visitor’s remaining allowance before uploading a fitting photo
 
 - A visitor who had used all fitting turns could send a photo only to learn that the request could not start. After confirmation, read the current visitor, network, address and site counters without sending the photo, item or measurements. The response contains only a boolean and cannot be cached. A missing or invalid reply leaves the image in the browser. This is an early refusal check only. An available answer cannot guarantee the chosen editor will fit the allowance or override the existing checks on the POST.

@@ -43,6 +43,17 @@ export interface FitContext {
   large?: boolean;
 }
 
+// The phone derives these categories before asking Vesta for recommendations.
+// Reject unexpected fields, including exact measurements or client text.
+export const fitSummarySchema = z.strictObject({
+  audience: z.enum(PROFILE_AUDIENCES),
+  shape: z.enum(BODY_SHAPES).nullable(),
+  heightBand: z.enum(HEIGHT_BANDS).nullable(),
+  verticalProportion: z.enum(VERTICAL_PROPORTIONS).nullable(),
+  fitPreference: z.enum(FIT_PREFERENCES).nullable(),
+  large: z.boolean(),
+});
+
 /** Circumferences in centimetres. `bust` doubles as chest. */
 export interface BodyMeasurements {
   bust?: number;

@@ -3,7 +3,8 @@ import { drawPhoto } from "./photoCanvas";
 import { localKey, visitorScope } from "./workspace";
 import type { ChatEvent, ChatRequest, Item, Turn } from "../shared/types";
 import { specialistPhoto } from "../shared/specialist";
-import type { BodyProfileInput } from "../shared/bodyProfile";
+import { fitSummarySchema, type BodyProfileInput } from "../shared/bodyProfile";
+import { fitContext } from "../worker/fit";
 import { isCurrentPage, StorageError, whileUnnamed, reviewedFit, withFit, sameFit, withQuestion, queueCurrent, QUESTION_LIFETIME } from "./store";
 
 /** No connection, or one that never answers, as in a tunnel. Then the same thing can simply be sent again later. */
@@ -113,12 +114,18 @@ export async function wear(photo: string, items: Item[], allowBasics: boolean, s
   return { address: URL.createObjectURL(blob), picture: blob, note: warning, included, canReplay: replayable(res, items.length, allowPruna) };
 }
 
+// Keep exact values here for the local avatar and stale-tab checks. Only the
+// categories used for matching clothes belong on a recommendation request.
+function forRecommendations(profile: BodyProfileInput | null) {
+  return profile ? fitSummarySchema.parse(fitContext(profile).fit) : null;
+}
+
 /** An old recommendation cannot be sent, or arrive as current, after a fit edit. */
 export async function fitResults<T>(path: "picks" | "similar", fit: BodyProfileInput | null, gid?: string): Promise<T> {
   let version: string | undefined;
   const response = await withFit(fit, stamp => {
     version = stamp;
-    return dispatch("POST", path, { gid, fit });
+    return dispatch("POST", path, { gid, fit: forRecommendations(fit) });
   });
   const result = await response.json().catch(() => { throw new Offline(); });
   return reviewedFit(fit, version, result as T);
@@ -133,7 +140,7 @@ export async function chat(request: Omit<ChatRequest, "chatId"> & { mine: { fit?
     version = stamp;
     const mine = { ...request.mine, fit: sameFit(request.mine.fit ?? null, savedFit) ? savedFit : null, closet: request.mine.closet.filter(piece => pieces.has(piece.id)) };
     sentFit = mine.fit;
-    return dispatch("POST", "chat", { ...request, mine }, "application/x-ndjson", undefined, 45_000, request.photo ? reviewedAt ?? NaN : undefined);
+    return dispatch("POST", "chat", { ...request, mine: { ...mine, fit: forRecommendations(sentFit) } }, "application/x-ndjson", undefined, 45_000, request.photo ? reviewedAt ?? NaN : undefined);
   }, questionId);
   const turn = await readTurn(res, onLooking);
   return sentFit ? reviewedFit(sentFit, version, turn) : turn;

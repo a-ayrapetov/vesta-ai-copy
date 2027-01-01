@@ -2,7 +2,7 @@ import { privacy } from "./privacy";
 /** The public shop and the private app, API and MCP endpoint. */
 import * as z from "zod";
 import { https, itemSchema, listedColor } from "../shared/offer";
-import { bodyProfileInputSchema } from "../shared/bodyProfile";
+import { bodyProfileInputSchema, fitSummarySchema } from "../shared/bodyProfile";
 import { FOR_KIDS, priceBounds } from "../shared/asked";
 import type { ChatEvent, Item, Turn } from "../shared/types";
 import { ask } from "./ai";
@@ -82,6 +82,13 @@ async function body<T>(request: Request, schema: z.ZodType<T>, maxBytes = MAX_BO
   return parsed.data;
 }
 
+// Older clients still send a profile. Use exactly one representation and
+// preserve the same ranking rules for both. Neither is saved by these routes.
+const recommendationFit = z.union([fitSummarySchema, bodyProfileInputSchema]);
+function recommendations(input: z.infer<typeof recommendationFit> | null) {
+  return input && "heightBand" in input ? {fit:input, audience:input.audience} : data.fitContext(input);
+}
+
 const chatSchema = z.object({
   retryWithoutAI: z.boolean().optional(),
   message: z.string().trim().min(1, "say what you are looking for").max(20_000).transform((s) => s.slice(0, 2000)),
@@ -93,7 +100,7 @@ const chatSchema = z.object({
   mine: z.object({
     past: z.array(z.object({ ask: z.string().max(2000), reply: z.string().max(1500), seen: z.string().max(800).optional(), shown: z.array(z.string().max(260)).max(60) })).max(8),
     used: z.array(z.string().regex(/^shop-[\w-]{1,80}$/)).max(1000),
-    fit: bodyProfileInputSchema.nullable(),
+    fit: recommendationFit.nullable(),
     closet: z.array(z.object({ id: z.string().regex(/^own-[\w-]{1,64}$/), name: z.string().min(1).max(80) })).max(data.MAX_CLOSET),
   }).optional(),
   /** For tests and other apps: earlier turns sent along instead of a stored chat. */
@@ -142,7 +149,7 @@ async function chat(request: Request, env: Env, owner: string, ctx: ExecutionCon
     if (file) photo = { contentType: file.httpMetadata?.contentType || "image/jpeg", base64: toBase64(await file.arrayBuffer()), bytes: new Uint8Array() };
   }
   const before = turns ?? [];
-  const { fit, audience } = data.fitContext(profile);
+  const { fit, audience } = recommendations(profile);
 
   const run = async (onPlan?: (labels: string[]) => void) => {
     // The original reply may have been lost after inference. A background retry never starts another model.
@@ -370,9 +377,9 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, 
     case "DELETE chats/:id": await data.dropChat(db, owner, id); return Response.json({ ok: true });
     case "GET ideas": return Response.json(await getIdeas(db, url.searchParams.has("for") ? (url.searchParams.get("for") === "masculine" ? "masculine" : "feminine") : data.fitContext(await data.getFit(db, owner)).audience, (work) => ctx.waitUntil(work)));
     case "POST similar": {
-      const input = await body(request, z.object({ gid: z.string().startsWith("gid://shopify/").max(120), fit: bodyProfileInputSchema.nullable().optional() }));
+      const input = await body(request, z.object({ gid: z.string().startsWith("gid://shopify/").max(120), fit: recommendationFit.nullable().optional() }));
       const { gid } = input;
-      const { fit, audience } = data.fitContext(input.fit === undefined ? env.visitLimits ? null : await data.getFit(db, owner) : input.fit);
+      const { fit, audience } = recommendations(input.fit === undefined ? env.visitLimits ? null : await data.getFit(db, owner) : input.fit);
       const items = await searchShops({ likeId: gid, audience, limit: 20 });
       return Response.json(items.filter((i) => i.gid !== gid).slice(0, 10).map((i) => withFitNote(i, fit)));
     }
@@ -406,7 +413,7 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, 
       return Response.json(fit ? await railsForFit(fit, audience) : []);
     }
     case "POST picks": {
-      const { fit, audience } = data.fitContext((await body(request, z.object({ fit: bodyProfileInputSchema }))).fit);
+      const { fit, audience } = recommendations((await body(request, z.object({ fit: recommendationFit }))).fit);
       return Response.json(fit ? await railsForFit(fit, audience) : []);
     }
     case "POST name": {

@@ -648,6 +648,48 @@ test("private dispatch: an attachment must still be current after serialization"
   } finally { clock.mockRestore(); vi.unstubAllGlobals(); }
 });
 
+test("fit privacy: picks, similar items and chat send matching categories without the measurements",async()=>{
+  const store=await import("../client/store");
+  vi.stubGlobal("matchMedia",()=>({matches:false}));
+  const {fitResults,chat}=await import("../client/api");
+  const {fitContext}=await import("../worker/fit");
+  const old=await store.get("notes","fit");
+  const profile={heightCm:189.2,audience:"masculine" as const,measurements:{bust:125.6,waist:116.1,hips:121.7},fitPreference:"relaxed" as const};
+  const summary=fitContext(profile).fit;
+  expect(summary).toMatchObject({large:true,shape:"apple",heightBand:"tall",fitPreference:"relaxed"});
+  const sent:unknown[]=[];
+  vi.stubGlobal("fetch",async(path:string,init:RequestInit)=>{
+    const body=JSON.parse(String(init.body));
+    sent.push(body.mine?.fit??body.fit);
+    return path==="/api/chat"?new Response(JSON.stringify({step:"done",ask:"jacket",reply:"OK",rails:[]})+"\n"):Response.json([]);
+  });
+  try{
+    await store.put("notes","fit",profile);
+    await fitResults("picks",profile);
+    await fitResults("similar",profile,"gid://shopify/Product/70");
+    await chat({message:"jacket",mine:{closet:[],fit:profile}},()=>{},"fit-privacy");
+    expect(sent).toEqual([summary,summary,summary]);
+    expect(JSON.stringify(sent)).not.toMatch(/heightCm|measurements|bust|waist|hips|189\.2|125\.6|116\.1|121\.7/);
+    expect(await store.get("notes","fit")).toEqual(profile);
+  }finally{
+    vi.unstubAllGlobals();
+    if(old===undefined)await store.drop("notes","fit");else await store.put("notes","fit",old);
+  }
+});
+test.each(["picks","similar","chat"])("fit privacy: %s accepts categories and legacy input without mixing them",async path=>{
+  const {fitContext}=await import("../worker/fit");
+  const original={heightCm:172,measurements:{bust:96,waist:74,hips:100},fitPreference:"regular" as const};
+  const summary=fitContext(original).fit!;
+  const {browser}=await server();
+  const phone=await browser();
+  const send=(fit:unknown)=>phone.send("POST","/api/"+path,path==="chat"?{message:"jacket",mine:{...localMine,fit}}:path==="picks"?{fit}:{fit,gid:"gid://shopify/Product/70"});
+  const legacy=await send(original), minimal=await send(summary);
+  expect(legacy.status).toBe(200);
+  expect(minimal.status).toBe(200);
+  expect(minimal.data).toEqual(legacy.data);
+  expect((await send({...summary,measurements:{waist:74}})).status).toBe(400);
+  expect((await send({...summary,heightBand:"invented"})).status).toBe(400);
+});
 test("cross-tab privacy: an old question sends neither a cleared profile nor its replacement", async () => {
   const store = await import("../client/store");
   vi.stubGlobal("matchMedia", () => ({ matches: false }));
@@ -669,7 +711,7 @@ test("cross-tab privacy: an old question sends neither a cleared profile nor its
     await send();
     await store.drop("notes", "fit");
     await send();
-    expect(posts).toEqual([original, null, null, null]);
+    expect(posts).toEqual([(await import("../worker/fit")).fitContext(original).fit, null, null, null]);
   } finally {
     vi.unstubAllGlobals();
     if (prior === undefined) await store.drop("notes", "fit");
