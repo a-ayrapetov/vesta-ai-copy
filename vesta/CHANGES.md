@@ -1,5 +1,10 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Check overlapping people before removing a neighbor
+
+- During a second scan of one region, Vesta erased a neighboring person before it measured the overlap. A picture with a shoulder and much of the shirt missing could reach confirmation. Apply the existing 18 percent limit to the original confident pixels and separately to those below the detected face. Do not count the neutral border. Withhold an affected option without an extra scan or paid call. Keep the remaining choices and require confirmation as before.
+- Six controls failed first at 19, 30 and 100 percent overlap. All 23 focused checks passed after the change. In a separate phone-sized offline comparison with 12 real group photos, nine retained one reviewable crop each, pixel-identical on the visible confirmation canvas. The other three were withheld on both builds. No photo upload, no additional choices and no claim about which person a shopper wanted. A controlled duplicated public portrait shows the cut-off shoulder option removed.
+
 ## 2027-01-01 UTC | Protect plain collar tips as well as button-downs
 
 - Vesta could accept added buttons on a shirt with two confirmed plain tips. Ask for plain tips and require them again on the preview, including after a permitted pocket retry. Do not pay for a new drawing on a collar failure. A store image that shows only one tip or obscures the tips still cannot establish the pair. Keep unreadable pocket handling, adult, coverage, pose and identity checks unchanged.

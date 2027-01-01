@@ -175,7 +175,7 @@ export function crowdedMarkers(group: { width: number; height: number; people: P
     Math.hypot((a.x - b.x) * width / group.width, (a.y - b.y) * height / group.height) < diameter + 4));
 }
 
-const confident = 160, uncertain = 80;
+const confident = 160, uncertain = 80, maxShared = .18;
 
 /** Compare only reliable eye positions to the unpadded camera grid. Keep
  * a negative sentinel for a position outside it. No part of this is sent. */
@@ -216,22 +216,35 @@ export function conflictingSubject(body: Person, face: FaceBox, width: number, h
  * other outlines before isolating the torso, even if no second head remains. */
 export function protectNeighbors(group: {people:Person[]; width:number; height:number},
     lane:{left:number; right:number; top:number}, mask:Uint8Array, width:number, height:number,
-    bounds:{left:number; right:number}) {
+    bounds:{left:number; right:number}, faceBottom=0) {
   const others = group.people.filter(p=>p.x < lane.left || p.x >= lane.right || p.y < lane.top);
   if (group.people.length - others.length > 1) return false;
   if (!others.length) return true;
   const dx = (lane.right-lane.left)/(bounds.right-bounds.left);
   const dy = (group.height-lane.top)/height;
+  // Measure the conflict before erasing it. Otherwise the final single
+  // mask has no record of how much clothing the neighbor removed.
+  let claimed=0, shared=0, below=0, lost=0;
   for (let y=0; y<height; y++) {
     const row = Math.floor(lane.top + (y+.5)*dy)*group.width;
     for (let x=bounds.left; x<bounds.right; x++) {
       const i = y*width+x;
       if (!mask[i]) continue;
+      const foreground = mask[i] >= confident;
+      const clothing = foreground && y >= faceBottom;
+      if (foreground) claimed++;
+      if (clothing) below++;
       const j = row + Math.floor(lane.left + (x-bounds.left+.5)*dx);
-      for (const other of others) if (other.mask[j] >= uncertain) { mask[i]=0; break; }
+      for (const other of others) if (other.mask[j] >= uncertain) {
+        if (foreground) shared++;
+        if (clothing) lost++;
+        mask[i]=0;
+        break;
+      }
     }
   }
-  return true;
+  // A large face can hide a missing shoulder in a close-up.
+  return claimed > 0 && below > 0 && shared <= claimed * maxShared && lost <= below * maxShared;
 }
 
 export function closerView(w: number, h: number, x: number, y: number) {
@@ -270,7 +283,7 @@ export function isolate(people: Person[], selected: number, width: number, heigh
     if (people.some((p, n) => n !== selected && p.mask[i] >= uncertain)) shared++;
     else alpha[i] = 1;
   }
-  if (shared > claimed * 0.18) return null;
+  if (shared > claimed * maxShared) return null;
   const queue = new Uint32Array(claimed);
   let count = 0;
   const add = (i: number) => {

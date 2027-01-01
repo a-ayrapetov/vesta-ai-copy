@@ -153,7 +153,7 @@ export async function separatePortraits(photo: Awaited<ReturnType<typeof groupPh
     }
     // The neutral border contributes neither pixels nor area to isolation.
     const bounds = {left:Math.ceil(before*scan.width/tile.width), right:Math.floor((before+columns)*scan.width/tile.width)};
-    if (!protectNeighbors(photo,lane,scan.people[0].mask,scan.width,scan.height,bounds)) {
+    if (!protectNeighbors(photo,lane,scan.people[0].mask,scan.width,scan.height,bounds,face.y+face.height)) {
       files.push(null);
       continue;
     }

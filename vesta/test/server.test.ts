@@ -2546,6 +2546,31 @@ test("group rescue: remove a neighboring shoulder even when a narrow scan sees o
   expect(left.mask[24*9+13]).toBe(80);
 });
 
+test.each([[0,true],[18,true],[19,false],[30,false],[100,false]] as const)(
+  "group rescue: subtracting %i percent of the visible figure cannot bypass the shared mask check",async(n,ok)=>{
+    const {protectNeighbors}=await import("../client/subjects");
+    const left={x:4,y:6,mask:new Uint8Array(200)};
+    const right={x:16,y:6,mask:new Uint8Array(200)};
+    for(let i=0;i<n;i++)left.mask[20*Math.floor(i/10)+10+i%10]=80;
+    const visible=new Uint8Array(30*10).fill(255);
+    // Padding must not dilute the proportion of the actual subject lost.
+    expect(protectNeighbors({people:[left,right],width:20,height:10},
+      {left:10,right:20,top:0},visible,30,10,{left:10,right:20})).toBe(ok);
+  });
+
+test.each([[0,true],[18,true],[19,false],[30,false],[100,false]] as const)(
+  "group rescue: check overlap below the face when %i percent of clothing is removed",async(n,ok)=>{
+    const {protectNeighbors}=await import("../client/subjects");
+    const left={x:4,y:15,mask:new Uint8Array(400)};
+    const right={x:16,y:15,mask:new Uint8Array(400)};
+    // Ten rows of clothing below the face and ten rows above.
+    for(let i=0;i<n;i++)left.mask[20*(10+Math.floor(i/10))+10+i%10]=80;
+    const visible=new Uint8Array(30*20).fill(255);
+    // The face and neutral padding cannot compensate for a missing sleeve.
+    expect(protectNeighbors({people:[left,right],width:20,height:20},
+      {left:10,right:20,top:0},visible,30,20,{left:10,right:20},9.6)).toBe(ok);
+  });
+
 test("group rescue: retry independent scans when both original masks failed",async()=>{
   const {portraitLanes}=await import("../client/subjects");
   const pair=[{x:512,y:118,width:287,height:287},{x:216,y:205,width:227,height:227}];
