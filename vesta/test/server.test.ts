@@ -3223,7 +3223,7 @@ test.each([
   if(status===503 && shown!=="invalid")expect(r.text).toMatch(/collar buttons/i);
 });
 
-test("shirt inspection: brief structured evidence with temperature zero only on the shirt check",async()=>{
+test("shirt inspection: temperature zero only for construction and head measurements",async()=>{
   const image=await changedShirt();
   const {browser,aiCalls}=await server({env:{AI_GATEWAY:"vesta"},ai:c=>c.model==="pruna/p-image-try-on"?{result:{image}}:closeShirt()(c)});
   const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));
@@ -3235,7 +3235,15 @@ test("shirt inspection: brief structured evidence with temperature zero only on 
     expect(c.input.messages[1].content[1].text).toContain('"collarPoints":"neither"');
     expect(c.input.max_completion_tokens).toBe(160);
   }
-  expect(aiCalls.filter(c=>c.input.messages && !checks.includes(c)).every(c=>c.input.temperature===undefined)).toBe(true);
+  const heads=aiCalls.filter(c=>c.input.messages?.[0].content.startsWith("You find the head"));
+  expect(heads).toHaveLength(2);
+  for(const c of heads){
+    expect(c.input.temperature).toBe(0);
+    expect(c.input.max_completion_tokens).toBe(220);
+  }
+  const other=aiCalls.filter(c=>c.input.messages && !checks.includes(c) && !heads.includes(c));
+  expect(other.length).toBeGreaterThan(0);
+  expect(other.every(c=>c.input.temperature===undefined)).toBe(true);
 });
 
 test("shirt collar: keep the store collar requirement after a pocket retry",async()=>{
