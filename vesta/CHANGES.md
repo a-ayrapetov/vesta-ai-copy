@@ -1,5 +1,9 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Photo confirmation on a phone
+
+- Show the optional provider and its retention period before the Pruna button. At 384 by 740 the action was visible while the explanation was still below the fold.
+
 ## 2027-01-01 UTC | Optional Pruna AI shirt fitting and plain camera view
 
 - Offer Try with Pruna AI for a single top at photo confirmation. The choice is opt-in, must be renewed when a failed submission is resubmitted, and never grants access to a whole detected group. Explain temporary processing by providers and link to the terms. Standard photo requests still use Workers AI.

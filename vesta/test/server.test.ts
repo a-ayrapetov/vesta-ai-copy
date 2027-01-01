@@ -2579,6 +2579,10 @@ test("dedicated fitting: show optional sharing only at confirmation and start ca
   const {default: picker}=await import("../client/PersonPicker.tsx?raw");
   const {default: camera}=await import("../client/LocalFitting.tsx?raw");
   expect(picker).toContain("Pruna AI");
+  const notice = picker.indexOf('id="shirt-privacy"');
+  expect(notice).toBeGreaterThan(0);
+  expect(picker.indexOf("up to 30 days", notice)).toBeGreaterThan(notice);
+  expect(picker.indexOf('aria-describedby="shirt-privacy"')).toBeGreaterThan(picker.indexOf("up to 30 days", notice));
   expect(picker).toContain("onSolo(\"me\", allowBasics, true)");
   expect(camera).toContain("Show color sketch");
   expect(camera).toContain("hidden={!sketch}");

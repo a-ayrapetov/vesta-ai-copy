@@ -136,8 +136,8 @@ export function PersonPicker({ mode, file, close, onSolo, onCrop, shirt }: {
             Use my solo photo
           </button>}
         {mode === "tryon" && shirt && <>
+          <p id="shirt-privacy" className="quiet small-print">For this top, you can also send your photo to Pruna AI through Cloudflare. Providers may keep copies for up to 30 days. <PhotoPrivacy short /></p>
           <button type="button" className="button" aria-describedby="shirt-privacy" onClick={() => onSolo("me", allowBasics, true)}>Try with Pruna AI</button>
-          <p id="shirt-privacy" className="quiet small-print">Optional for single tops. This also lets Pruna process this photo through Cloudflare. Providers may retain copies for up to 30 days. <PhotoPrivacy short /></p>
         </>}
         <button type="button" className="link" onClick={close}>Cancel photo</button>
       </> : problem ? <>
