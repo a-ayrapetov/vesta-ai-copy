@@ -1,5 +1,10 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Keep the cropped camera shirt sample inside the fabric
+
+- On a live store listing, stretching the edge of a swatch put a brown patch on the shoulder of a pale shirt. A regression test reproduced sampling too close to the edge. Read a smaller area inside the shirt front, away from the neckline, edge and button strip. Preserve the existing jacket sample. Sample once per piece and reuse it across frames.
+- Five selfie checks passed locally. A real portrait used as a simulated camera at 384 by 740 showed a clean shoulder after this change. A gap near the upper arm remained. The color sketch is optional and approximate. A plain snapshot still goes through review before any fitting upload.
+
 ## 2027-01-01 UTC | Check the response before the first fitting display
 
 - Eight simulated replies reached the first display even though they arrived as a partial transfer, had a review flag or a conflicting editor, lacked consent for Pruna, used an unsupported media type, followed a redirect or had no image bytes. One more check found that a response without no-store could get a shortcut. This was a browser contract test, with no evidence of a live incident.

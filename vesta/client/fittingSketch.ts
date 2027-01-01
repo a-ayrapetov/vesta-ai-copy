@@ -120,9 +120,12 @@ function upper(ctx: Canvas, shape: Shape, piece?: Piece, pose?: Pose) {
     let fabric = piece;
     if (collared && !piece.side) {
       const cloth = document.createElement("canvas");
-      cloth.width = 48;
-      cloth.height = 160;
-      cloth.getContext("2d")!.drawImage(piece.swatch, 6, 8, 48, 160, 0, 0, 48, 160);
+      // Stay inside the shirt front, away from the neckline, cuffs and
+      // background at the edges. A jacket already samples a shoulder panel.
+      const [x,y,w,h] = jacket ? [6,8,48,160] : [24,46,30,86];
+      cloth.width = w;
+      cloth.height = h;
+      cloth.getContext("2d")!.drawImage(piece.swatch, x, y, w, h, 0, 0, w, h);
       piece.side = cloth;
     }
     if (piece.side) fabric = { ...piece, swatch: piece.side };

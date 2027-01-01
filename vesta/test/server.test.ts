@@ -2431,6 +2431,28 @@ test("real groups: a second face prevents an original from reaching the solo for
   expect(picker).toContain("data.group");
   expect(picker).toContain("separatePortraits");
 });
+test("live selfie: sample the inner side of a collared shirt away from skin, edges and buttons",async()=>{
+  vi.stubGlobal("matchMedia", () => ({matches:false}));
+  const {dress}=await import("../client/fittingSketch");
+  const {proportions}=await import("../client/fittingShape");
+  const sample=vi.fn();
+  const patch={width:144,height:180} as HTMLCanvasElement;
+  const item={id:"13",image:JACKET,images:[JACKET],name:"Linen shirt",sizes:["M"],about:"",store:"Seller A"};
+  const piece={item,kind:"top" as const,swatch:patch};
+  const view={x:200,y:200,span:203,length:315,arms:[],cropped:true,angle:0};
+  vi.stubGlobal("document",{createElement:()=>({getContext:()=>({drawImage:sample})})});
+  vi.stubGlobal("Path2D",class {});
+  const ctx=new Proxy({createLinearGradient:()=>({addColorStop(){}})},{get:(target,key)=>Reflect.get(target,key)??(()=>{})}) as unknown as CanvasRenderingContext2D;
+  for(let frame=0;frame<2;frame++)dress(ctx,proportions(170,95,80,99),[piece],view);
+  expect(sample).toHaveBeenCalledTimes(1);
+  const [source,x,y,width,height]=sample.mock.calls[0];
+  expect(source).toBe(patch);
+  expect(x).toBeGreaterThanOrEqual(patch.width*.14);
+  expect(x+width).toBeLessThanOrEqual(patch.width*.4);
+  expect(y).toBeGreaterThanOrEqual(patch.height*.23);
+  expect(y+height).toBeLessThanOrEqual(patch.height*.76);
+  expect(width*height).toBeGreaterThan(1600);
+});
 test("live selfie: cropped sleeve coverage follows the silhouette beyond both shoulder joints",async()=>{
   const { shoulderPanel }=await import("../client/fittingShape");
   expect(shoulderPanel("Button-down Oxford shirt")).toBe(true);
