@@ -2662,6 +2662,52 @@ test("local swatch: a reliable store pose still locates the jeans below the mode
     expect(y+h/2).toBeCloseTo(110+185*1.14);
   } finally {vi.doUnmock("../client/bodyPhoto");vi.resetModules()}
 });
+test("camera sleeve: follow a visible elbow in shoulder coordinates and do not invent a forearm",async()=>{
+  const { sleeveEdge }=await import("../client/fittingShape");
+  const arm={shoulder:{x:301.5,y:170},elbow:{x:361,y:322},wrist:undefined};
+  const view={x:200,y:170,span:203,length:315,arms:[arm],cropped:true,angle:0};
+  const edge=sleeveEdge(view,"Linen shirt",1)!;
+  expect(edge.outer).toBeGreaterThan(186);
+  expect(edge.bottom).toBeGreaterThan(320);
+  expect(edge.bottom).toBeLessThan(355);
+  expect(sleeveEdge(view,"Short-sleeve shirt",1)!.bottom).toBeLessThan(295);
+  expect(sleeveEdge(view,"Cotton T-shirt",1)!.bottom).toBeLessThan(295);
+  expect(sleeveEdge(view,"Sleeveless linen shirt",1)).toBeUndefined();
+  expect(sleeveEdge({...view,cropped:false},"Linen shirt",1)).toBeUndefined();
+  const none=sleeveEdge({...view,arms:[]},"Linen shirt",1);
+  expect(sleeveEdge(view,"Linen shirt",-1)).toEqual(none);
+  expect(sleeveEdge({...view,arms:[{...arm,elbow:{x:105,y:298}}]},"Linen shirt",1)).toEqual(none);
+  expect(sleeveEdge({...view,arms:[{...arm,elbow:{x:350,y:110}}]},"Linen shirt",1)).toEqual(none);
+  const angle=.22, rotate=({x,y}:{x:number;y:number})=>({x:200+(x-200)*Math.cos(angle)-(y-170)*Math.sin(angle),y:170+(x-200)*Math.sin(angle)+(y-170)*Math.cos(angle)});
+  const tilt=sleeveEdge({...view,angle,arms:[{shoulder:rotate(arm.shoulder),elbow:rotate(arm.elbow),wrist:undefined}]},"Linen shirt",1)!;
+  expect(tilt.bottom).toBeCloseTo(edge.bottom);
+  expect(tilt.outer).toBeCloseTo(edge.outer);
+});
+
+test("camera sleeve: a low-resolution lighting map keeps no source colors or flat areas",async()=>{
+  const { fabricLight }=await import("../client/fittingShape");
+  const width=60,height=50;
+  function surface(v:number){
+    const data=new Uint8ClampedArray(width*height*4);
+    for(let i=0;i<data.length;i+=4)data.set([v,v+10,v+20,255],i);
+    return data;
+  }
+  for(const value of [0,30,160,230]){
+    const plain=surface(value);
+    fabricLight(plain,width,height);
+    expect(plain.every((x,i)=>i%4!==3||x===0)).toBe(true);
+  }
+  const folds=surface(55);
+  for(let y=0;y<height;y++)for(const x of [28,29,30])folds.set([7,9,12,255],4*(width*y+x));
+  fabricLight(folds,width,height);
+  const at=(x:number)=>4*(width*25+x);
+  expect(folds[at(29)+3]).toBeGreaterThan(15);
+  expect(folds[at(29)]).toBe(0);
+  for(let i=0;i<folds.length;i+=4){
+    if(folds[i]!==folds[i+1]||folds[i]!==folds[i+2]||folds[i+3]>68)throw Error("unbounded source");
+  }
+  expect(folds[at(3)+3]).toBe(0);
+});
 test("live selfie: sample the inner side of a collared shirt away from skin, edges and buttons",async()=>{
   vi.stubGlobal("matchMedia", () => ({matches:false}));
   const {dress}=await import("../client/fittingSketch");
@@ -6675,4 +6721,118 @@ test("portrait shirt evidence: restored portrait with only an exposure shift nev
   expect(res.headers.get("x-vesta-review")).toBe("photo");
   expect(aiCalls.some(c=>isEyes(c)&&c.input.questions.same)).toBe(false);
   expect(aiCalls.filter(isTryOn)).toHaveLength(0);
+});
+
+test("dedicated framing: allow imprecise edges for a distant head while catching obvious displacement", async()=>{
+  const {portraitDrift}=await import("../worker/tryon");
+  const small={left:45,right:55,top:20,bottom:33};
+  for (const d of [1,2,3,5]) {
+    for (const x1 of [-d,0,d]) for (const x2 of [-d,0,d])
+    for (const y1 of [-d,0,d]) for (const y2 of [-d,0,d]) {
+      const other={left:45+x1,right:55+x2,top:20+y1,bottom:33+y2};
+      if (other.right-other.left<2 || other.bottom-other.top<2) continue;
+      expect(portraitDrift(small,other)).toBe(false);
+    }
+  }
+  expect(portraitDrift(small,{...small,left:65,right:75})).toBe(true);
+  expect(portraitDrift(small,{left:26,right:74,top:7,bottom:46})).toBe(true);
+});
+
+// One rejected pose cannot become a new paid fitting through a different failure.
+test.each(["other clothes", "coverage", "extra hand", "incomplete count", "adult", "pose only"] as const)(
+  "dedicated framing: pose plus %s", async issue=>{
+    const image=await changedShirt();
+    let edited=false;
+    const {browser,aiCalls}=await server({env:{AI_GATEWAY:"vesta"},ai:c=>{
+      if (c.model==="pruna/p-image-try-on") { edited=true; return {result:{image}}; }
+      const instruction=c.input.messages?.[0]?.content ?? "";
+      if(edited && /every hand/i.test(instruction) && issue==="extra hand") return says({hands:["left","right","extra"]});
+      if(edited && /every hand/i.test(instruction) && issue==="incomplete count") return says({hands:null});
+      const scores:Record<string,number>={pose:.89};
+      if(issue==="other clothes")scores.rest=.89;
+      if(issue==="coverage")scores.covered=.89;
+      if(issue==="adult")scores.adult=.02;
+      return closeShirt(edited?scores:{})(c);
+    }});
+    const res=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));
+    expect(res.status).toBe(503);
+    expect(aiCalls.filter(c=>c.model==="pruna/p-image-try-on")).toHaveLength(1);
+    expect(aiCalls.filter(isTryOn)).toHaveLength(0);
+    if (issue==="adult") expect(res.data.message).toMatch(/adult/);
+    if (issue==="coverage") expect(res.data.message).toMatch(/coverage/);
+    if (["other clothes","extra hand","pose only"].includes(issue)) {
+      expect(res.headers.get("x-vesta-review")).toBe("photo");
+      expect(res.data.message).toMatch(/pose/i);
+    }
+  });
+
+test.each([
+  ["same",{left:29,right:69,top:6,bottom:39},true],
+  ["small disagreement",{left:32,right:73,top:5,bottom:41},true],
+  ["side shift",{left:57,right:97,top:6,bottom:39},false],
+  ["downward shift",{left:29,right:69,top:33,bottom:66},false],
+  ["closer camera",{left:15,right:83,top:1,bottom:57},false],
+  ["upper body invented",{left:40,right:58,top:9,bottom:26},false],
+  ["wider hair only",{left:14,right:82,top:6,bottom:39},true],
+] as const)("dedicated framing: %s with optimistic pose scores",async (_mode,after,ok)=>{
+  const image=await changedShirt();
+  let heads=0;
+  const {browser,aiCalls}=await server({env:{AI_GATEWAY:"vesta"},ai:c=>{
+    if(c.model==="pruna/p-image-try-on")return {result:{image}};
+    if(/find the head/i.test(c.input.messages?.[0]?.content ?? "")){
+      const head=heads++ ? after : {left:29,right:69,top:6,bottom:39};
+      return closeShirt({}, {head})(c);
+    }
+    return closeShirt()(c);
+  }});
+  const res=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));
+  expect(heads).toBe(2);
+  expect(res.status).toBe(ok?200:503);
+  if(!ok){
+    expect(res.headers.get("x-vesta-review")).toBe("photo");
+    expect(res.data.message).toMatch(/fram|pose/i);
+  }
+  expect(aiCalls.filter(isTryOn)).toHaveLength(0);
+  const calls=aiCalls.filter(c=>c.model==="pruna/p-image-try-on");
+  expect(calls).toHaveLength(1);
+  if(ok){
+    const prompt=calls[0].input.prompt;
+    expect(prompt).toMatch(/head size/i);
+    expect(prompt).toMatch(/shoulder.*tilt|tilt.*shoulder/i);
+    expect(prompt).toMatch(/out of frame|outside the frame/i);
+    expect(prompt).not.toContain("White linen shirt");
+    expect(prompt).not.toContain("Both sides of the shirt");
+  }
+});
+
+test.each(["added hips", "added feet", "second person", "unclear after"] as const)(
+  "dedicated framing: %s ends after one request",async mode=>{
+    const image=await changedShirt();
+    let reviews=0;
+    const {browser,aiCalls}=await server({env:{AI_GATEWAY:"vesta"},ai:c=>{
+      if(c.model==="pruna/p-image-try-on")return {result:{image}};
+      if(/find the head/i.test(c.input.messages?.[0]?.content ?? "") && reviews++>0)
+        return closeShirt({}, {hips:mode==="added hips",feet:mode==="added feet",
+          subjects:mode==="second person"?"multiple":mode==="unclear after"?"uncertain":"one"})(c);
+      return closeShirt()(c);
+    }});
+    const res=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));
+    expect(res.status).toBe(503);
+    expect(res.headers.get("x-vesta-review")).toBe("photo");
+    expect(aiCalls.filter(isTryOn)).toHaveLength(0);
+    expect(aiCalls.filter(c=>c.model==="pruna/p-image-try-on")).toHaveLength(1);
+    expect(reviews).toBe(2);
+  });
+
+test("dedicated framing: keep the full body in the full-body path",async()=>{
+  const image=await changedShirt();
+  const {browser,aiCalls}=await server({env:{AI_GATEWAY:"vesta"},ai:c=>{
+    if(c.model==="pruna/p-image-try-on")return {result:{image}};
+    return closeShirt({visibleFront:.98},{hips:true,feet:true})(c);
+  }});
+  const res=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));
+  const edits=aiCalls.filter(c=>c.model==="pruna/p-image-try-on");
+  expect(edits).toHaveLength(1);
+  expect(edits[0].input.prompt).not.toMatch(/close portrait|outside the frame/i);
+  expect(res.status).toBe(200);
 });

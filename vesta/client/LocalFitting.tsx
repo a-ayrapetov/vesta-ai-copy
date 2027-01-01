@@ -3,7 +3,7 @@ import type { Item } from "../shared/types";
 import { useMine } from "./Mine";
 import { photoAt } from "./api";
 import { avatar, dress, fabrics } from "./fittingSketch";
-import { proportions, cameraPose, upperOnly } from "./fittingShape";
+import { proportions, cameraPose, upperOnly, fabricLight } from "./fittingShape";
 import "./LocalFitting.css";
 
 type Pieces = Awaited<ReturnType<typeof fabrics>>;
@@ -57,6 +57,8 @@ function Live({ pieces, snapshot }: { pieces: Pieces; snapshot: Snapshot }) {
       const frame = document.createElement("canvas");
       const silhouette = document.createElement("canvas");
       const mask = silhouette.getContext("2d")!;
+      const shade = document.createElement("canvas");
+      const light = shade.getContext("2d",{willReadFrequently:true})!;
       let alpha: ImageData | undefined;
       const pixels = frame.getContext("2d")!, ctx = layer.getContext("2d")!;
       while (!signal.aborted) {
@@ -106,6 +108,19 @@ function Live({ pieces, snapshot }: { pieces: Pieces; snapshot: Snapshot }) {
               ctx.save();
               ctx.globalCompositeOperation = "destination-in";
               ctx.drawImage(silhouette,0,0,w,h);
+              // Use the same frame as the pose, downsampled to at most
+              // 112 pixels on the long side. Only shade the drawn shirt.
+              const sw = frame.width/4, sh = frame.height/4;
+              if (shade.width!==sw || shade.height!==sh) {
+                shade.width=sw;
+                shade.height=sh;
+              }
+              light.drawImage(frame,0,0,sw,sh);
+              const lighting = light.getImageData(0,0,sw,sh);
+              fabricLight(lighting.data,sw,sh);
+              light.putImageData(lighting,0,0);
+              ctx.globalCompositeOperation = "source-atop";
+              ctx.drawImage(shade,0,0,w,h);
               ctx.restore();
             }
           }

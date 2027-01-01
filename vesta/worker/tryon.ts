@@ -66,8 +66,24 @@ const headSchema = z.object({ layered: z.boolean().optional(), chest: z.enum(["c
 /** Worn with clothes, not instead of them. */
 const WORN_WITH = /\b(bags?|clutch(es)?|cross.?body|totes?|purses?|backpacks?|satchels?|wallets?|bracelets?|bangles?|necklaces?|chokers?|pendants?|earrings?|hoops|studs|rings?|watch(es)?|belts?|scarf|scarves|beanies?|caps?|hats?|ties?|gloves?|mittens?|tights|socks?|stockings|glasses|sunglasses|shades|hair ?clips?|headbands?|jewel(le)?ry)\b/i;
 
+// Compare the two unpadded head boxes in photo percentages. A large
+// sideways shift can disappear when both padded crops hit the frame edge.
+// Reject only clear displacement or resizing on both axes. One uncertain
+// hair edge alone is not evidence that the editor moved the camera.
+export function portraitDrift(before: Box, after: Box) {
+  const w = before.right - before.left, h = before.bottom - before.top;
+  const nextW = after.right - after.left, nextH = after.bottom - after.top;
+  // A small face can change size sharply in percentage terms if each
+  // edge is off by five points. Require movement beyond that noise.
+  const dx = Math.abs(before.left + before.right - after.left - after.right) / 2;
+  const dy = Math.abs(before.top + before.bottom - after.top - after.bottom) / 2;
+  if (dx > Math.max(5, w / 2, nextW / 2) || dy > Math.max(5, h / 2, nextH / 2)) return true;
+  if (Math.abs(nextW - w) <= 10 || Math.abs(nextH - h) <= 10) return false;
+  return (nextW < .7 * w && nextH < .7 * h) || (w < .7 * nextW && h < .7 * nextH);
+}
+
 /** Where the head is, in pixels, with some room around it (null when it can't be seen), and whether the hips and the feet are in the photo. Null when nobody could look. */
-async function readPerson(env: Env, photo: Photo, p: Picture): Promise<{ layered?: boolean; chest?: "clear" | "blocked" | "uncertain"; chin?: number; subjects?: SubjectCount; head: Box | null; hips: boolean; feet: boolean; footwear: Footwear; jewelry: Jewelry; necklace: Jewelry; belt: Belt } | null> {
+async function readPerson(env: Env, photo: Photo, p: Picture): Promise<{ layered?: boolean; chest?: "clear" | "blocked" | "uncertain"; chin?: number; subjects?: SubjectCount; headBounds?: Box; head: Box | null; hips: boolean; feet: boolean; footwear: Footwear; jewelry: Jewelry; necklace: Jewelry; belt: Belt } | null> {
   const found = await ask(env, {
     system: "You find the head of the person in a photo: hair, face and chin, without neck and shoulders. Give its edges in percent of the photo's width (left, right) and height (top, bottom), measured from the top left corner. Use null when no head is visible. Also say whether the hips, where trousers begin, are inside the photo, and whether both the ankles and the feet are.",
     text: "Count distinct real people in the entire scene. A mirror reflection of the same person counts once. Do not count mannequins, prints, posters or objects. Mark uncertain if you cannot tell. Where is the head, and are the hips and the feet in the photo? Check if the entire shirt neckline and central upper chest fabric are clearly visible. A closed coat, hands or objects over that panel mean blocked. If you cannot tell say uncertain. Set layered to true only if a plain solid shirt is visible underneath an open jacket or coat.",
@@ -83,7 +99,7 @@ async function readPerson(env: Env, photo: Photo, p: Picture): Promise<{ layered
   const x = ((h.left + h.right) / 200) * p.width, y = ((h.top + h.bottom) / 200) * p.height;
   const half = Math.max(((h.right - h.left) / 100) * p.width, ((h.bottom - h.top) / 100) * p.height) * 0.8;
   const box = { left: Math.max(0, x - half), top: Math.max(0, y - half), right: Math.min(p.width, x + half), bottom: Math.min(p.height, y + half) };
-  return { subjects, layered: found.layered, chest: found.chest, chin: h.bottom * p.height / 100, head: box.right - box.left > 24 && box.bottom - box.top > 24 ? box : null, hips, feet, footwear, jewelry, necklace, belt };
+  return { subjects, layered: found.layered, chest: found.chest, headBounds: h, chin: h.bottom * p.height / 100, head: box.right - box.left > 24 && box.bottom - box.top > 24 ? box : null, hips, feet, footwear, jewelry, necklace, belt };
 }
 
 /**
@@ -605,6 +621,8 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   // VisibleFront can admit a patterned shirt even when the narrow plain-shirt
   // portrait path is unavailable. It still needs a two-photo identity check.
   const croppedShirt = !body.hips && visible.length === 1 && visible[0].kind === "top" && !visible[0].part;
+  const poseHelp = croppedShirt ? "I couldn't verify your pose. Try a straight-on photo with both shoulders in view."
+    : "I couldn't verify your pose and proportions. Try a photo with your arms and legs clearly visible.";
   const selection: TryOnSelection = {
     products: visible.map(g => {
       const kind = shoes.has(g) ? "shoes" : hats.has(g) ? "hat" : g.kind;
@@ -710,7 +728,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         const signal = AbortSignal.timeout(until);
         dispatched = true;
         image = await Promise.race([
-          fittedShirt(env, photo, croppedReference ?? pictures[2], construction, person, signal),
+          fittedShirt(env, photo, croppedReference ?? pictures[2], construction, person, croppedShirt, signal),
           new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(new DrawTimeout()), {once:true})),
         ]);
       } else image = await make(model, () => { dispatched = true; });
@@ -803,6 +821,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       if (seen.bare >= 0.5 || seen.covered < 0.9) {
         stage = "coverage";
         why = "I couldn't verify clothing coverage in the preview. Try a different item or a clear, front-facing photo in opaque clothes.";
+        if (useShirt && seen.pose < .9) break;
         if (change === "top" && !visible[0].part) {
           prompt += " Keep the shirt fully fastened, with opaque fabric across the chest, and preserve the original fully covered lower body. Never copy an open front from a store pose.";
         }
@@ -819,6 +838,14 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         if (useShirt) break;
         prompt += " Copy the original skin appearance and the position of all objects in front of the clothes exactly from image 0.";
         continue;
+      }
+      // Do not let an extra hand or changed jacket authorize a redraw
+      // after the dedicated editor already failed the pose check.
+      if (useShirt && seen.pose < .9) {
+        canReview = true;
+        stage = "pose";
+        why = poseHelp;
+        break;
       }
       if (seen.baseKept < 0.9) {
         canReview = true;
@@ -866,11 +893,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       if (seen.pose < 0.9) {
         canReview = true;
         stage = "pose";
-        why = croppedShirt ? "I couldn't verify your pose. Try a straight-on photo with both shoulders in view."
-          : "I couldn't verify your pose and proportions. Try a photo with your arms and legs clearly visible.";
-        // A different editor cannot resolve an uncertain shopper pose reliably.
-        // Return to the photo review and its local alternatives without a second charge.
-        if (useShirt) break;
+        why = poseHelp;
         prompt += " Preserve every visible limb and the exact stance and proportions of image 0.";
         continue;
       }
@@ -918,10 +941,13 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         why = "I couldn't verify one person in the preview. Your original photo is unchanged.";
         break;
       }
-      if ((portrait || croppedShirt) && (after?.hips || after?.feet)) {
+      const moved = useShirt && croppedShirt && body.headBounds && after?.headBounds &&
+        portraitDrift(body.headBounds, after.headBounds);
+      if ((portrait || croppedShirt) && (after?.hips || after?.feet || moved)) {
         canReview = true;
         stage = "crop";
         why = "I couldn't keep the original framing. Use a photo that shows your shoulders and chest.";
+        if (useShirt) break;
         prompt += " Keep the exact original crop. Do not add a waist, hips or feet.";
         continue;
       }
@@ -929,6 +955,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         canReview = true;
         stage = "scale";
         why = "I couldn't get a picture that really looks like you this time. Try again, or use a photo from the knees up.";
+        if (useShirt) break;
         prompt += " Important: the last try moved the camera back and made up parts of the body that image 0 does not show. Frame it exactly like image 0.";
         continue;
       }

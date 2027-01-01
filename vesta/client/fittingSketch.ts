@@ -1,7 +1,7 @@
 import { garmentOf } from "../worker/words";
 import type { Item } from "../shared/types";
 import { photoAt } from "./api";
-import { canSketch, layers, proportions, shoulderPanel, tracked } from "./fittingShape";
+import { canSketch, layers, proportions, shoulderPanel, sleeveEdge, tracked } from "./fittingShape";
 
 export type Shape = ReturnType<typeof proportions>;
 type Canvas = CanvasRenderingContext2D;
@@ -139,8 +139,14 @@ function upper(ctx: Canvas, shape: Shape, piece?: Piece, pose?: Pose) {
       piece.side = cloth;
     }
     if (piece.side) fabric = { ...piece, swatch: piece.side };
-    panel(ctx, opening+" Q144 115 179 161 L160 303 L110 310 L104 480 H-104 L-110 310 L-160 303 L-179 161 Q-144 115 -40 118 Z",
-      -180,110,360,380,fabric);
+    const left = sleeveEdge(pose, piece.item.name, -1)!;
+    const right = sleeveEdge(pose, piece.item.name, 1)!;
+    const width = Math.max(180, left.outer, right.outer);
+    const outline = opening +
+      ` Q139 115 165 162 Q${right.outer} 204 ${right.outer} ${right.bottom-8}` +
+      ` Q${right.outer-36} ${right.bottom+7} 113 ${right.bottom} L104 480 H-104 L-113 ${left.bottom}` +
+      ` Q${36-left.outer} ${left.bottom+7} ${-left.outer} ${left.bottom-8} Q${-left.outer} 204 -165 162 Q-139 115 -40 118 Z`;
+    panel(ctx, outline, -width,110,width*2,380,fabric);
     if (collared) {
       ctx.lineWidth = 1.5;
       ctx.strokeStyle = "#301b2840";

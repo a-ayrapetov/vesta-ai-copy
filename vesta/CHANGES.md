@@ -1,5 +1,15 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Keep the crop and stop paying twice for a failed pose
+
+- Pruna received general preservation instructions even on close portraits. Ask it to preserve the camera angle, head size and position, shoulder tilt and hands. Use the listing only for the shirt. Keep the previous full-body instructions. Check a failed pose before retrying other clothing or extra hands. Coverage and adult checks still take priority. A detected framing failure also ends that dedicated request. Ordinary garment-only retries remain available.
+- Use the existing head readings before padding to detect large shifts and two-axis zoom on a dedicated close portrait. Allow five percentage points per edge for noisy readings of small faces. No extra inference. On the previous version 12 of 18 scripted requests failed their checks. Three displaced or scaled results were accepted, six triggered another draw and three missed the prompt instructions. All 18 now pass along with a distant-head sensitivity check. These controls cannot tell whether generation on a real street photo improved.
+
+## 2027-01-01 UTC | Fit the local color sketch to the upper arms
+
+- On close views, round each sleeve separately using the shoulder angle and any reliable elbow. Use a shorter sketch for a short sleeve. Keep the upper panel inside the detected silhouette. Take soft shadows from a small monochrome version of the same frame in memory. The sketch cannot establish actual sleeve length or fit.
+- In two real pictures replayed through a browser camera, one had a visible elbow and one had neither. Both showed the guide. With the guide still on, the indoor snapshot showed the original dark shirt. The camera stopped and no fitting request was sent. This was a desktop browser with a phone-sized viewport. A physical phone and continuous motion remain unverified.
+
 ## 2027-01-01 UTC | Detect an unchanged shirt returned as a different JPEG
 
 - In the dedicated close portrait path, changing a few pixels or just the file compression could survive the old equality check. Six simulated successes without a visible shirt change passed that check and scripted positive reviews. A narrow new trim and a changed front panel were positive controls. Compare blocks across the shirt before restoring any portrait pixels. Account for exposure, color cast and a one-pixel shift only when supported by the upper frame. This is a rejection check only. An uncertain change stops with a review option and no paid retry. A visible change still needs all final image checks.

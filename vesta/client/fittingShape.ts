@@ -23,6 +23,57 @@ export function cameraPose(poses: Point[][], width: number, height: number, kind
   return locate(poses, width, height, upperOnly(kinds));
 }
 
+// The cropped view is clipped to the live silhouette. Express each sleeve
+// edge in the same 203-unit shoulder frame used by the shirt front.
+export function sleeveEdge(pose: NonNullable<ReturnType<typeof cameraPose>>, name: string, side: -1 | 1) {
+  if (!pose.cropped || !shoulderPanel(name)) return;
+  const short = /\b(?:tee|t[- ]?shirt|short[- ]sleeve(?:d)?)\b/i.test(name);
+  const base = short ? { outer:168, bottom:272 } : { outer:187, bottom:342 };
+  const cos = Math.cos(pose.angle), sin = Math.sin(pose.angle);
+  const unit = 203 / pose.span;
+  for (const { shoulder, elbow } of pose.arms) {
+    if ((shoulder.x-pose.x)*side <= 0) continue;
+    const dx = elbow.x-pose.x, dy = elbow.y-pose.y;
+    const outward = side*(dx*cos + dy*sin)*unit;
+    const down = (dy*cos - dx*sin)*unit;
+    // A raised or crossed arm does not establish an outer edge.
+    if (!(outward > 74 && outward < 212 && down > 55 && down < 245)) continue;
+    const length = short ? .58 : 1;
+    return {
+      outer: limit(101.5 + (outward-101.5)*length + 46, 147, 224),
+      bottom: short ? limit(175+down*length,235,292) : limit(175+down+17,302,408),
+    };
+  }
+  return base;
+}
+
+// A tiny monochrome contrast map follows folds in the live picture.
+// Use only local differences. Flat dark and light shirts retain the
+// selected fabric color. The camera and the store swatch stay separate.
+export function fabricLight(data: Uint8ClampedArray, width: number, height: number) {
+  const light = new Uint8Array(width*height);
+  for (let k=0,i=0; k<light.length; k++,i+=4) {
+    light[k] = (data[i]*77 + data[i+1]*150 + data[i+2]*29) >> 8;
+  }
+  for (let y=0; y<height; y++) {
+    const up = Math.max(y-5,0)*width, down = Math.min(y+5,height-1)*width;
+    for (let x=0; x<width; x++) {
+      const left = Math.max(0,x-5), right = Math.min(width-1,x+5);
+      const k = y*width+x, i = k*4;
+      const nearby = (light[up+left]+light[up+right]+light[down+left]+light[down+right]+
+        light[up+x]+light[down+x]+light[y*width+left]+light[y*width+right])/8;
+      // Filter sensor noise and avoid reproducing sharp edges in a print.
+      const x0 = Math.max(x-1,0), x1 = Math.min(x+1,width-1);
+      const y0 = Math.max(y-1,0)*width, y1 = Math.min(y+1,height-1)*width;
+      const center = (light[k]*4 + 2*(light[y*width+x0]+light[y*width+x1]+light[y0+x]+light[y1+x]) +
+        light[y0+x0]+light[y0+x1]+light[y1+x0]+light[y1+x1])/16;
+      const contrast = (center-nearby)/(nearby+25);
+      data[i]=data[i+1]=data[i+2]=contrast>0 ? 255 : 0;
+      data[i+3] = contrast>0 ? Math.min(28,contrast*70) : Math.min(41,-contrast*92);
+    }
+  }
+}
+
 function locate(poses: Point[][], width: number, height: number, allowCrop: boolean) {
   if (poses.length !== 1) return;
   const [a, b, l, r] = [11, 12, 23, 24].map(i => poses[0][i]);

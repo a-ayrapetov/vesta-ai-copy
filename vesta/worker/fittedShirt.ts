@@ -171,12 +171,15 @@ export function protectPortrait(source: Picture, edited: Picture, chin: number):
 
 /** Only an opt-in fitting may call this editor. Return bytes for the usual checks.
  * Never persist the signed result link or expose it to the browser. */
-export async function fittedShirt(env: Env, photo: Photo, shirt: Picture, construction: Construction, person: Picture, signal: AbortSignal) {
+export async function fittedShirt(env: Env, photo: Photo, shirt: Picture, construction: Construction, person: Picture, cropped: boolean, signal: AbortSignal) {
+  const framing = cropped
+    ? " Keep the exact crop, camera angle, head size and position, shoulder tilt and hand positions. Do not add anything outside the frame. Use the product photo only for the shirt, never for the pose or background."
+    : "";
   const options = aiOptions({ ...env, AI_GATEWAY: "vesta-fitting" });
   const response = await env.AI!.run(shirtEditor.id as any, {
     person_image: `data:${photo.contentType};base64,${photo.base64}`,
     garment_images: ["data:image/jpeg;base64," + toBase64([save(shirt)])],
-    prompt: "Replace only the shirt with the product shown, preserving all other details of the original photograph and pose. " + shirtDetails(construction) + photoTreatment(person),
+    prompt: "Replace only the shirt with the product shown, preserving all other details of the original photograph and pose. " + shirtDetails(construction) + framing + photoTreatment(person),
     turbo: false, output_format: "jpg", output_quality: 96, preserve_input_size: true,
   } as any, options) as unknown as { result?: { image?: string }; image?: string };
   if (signal.aborted) throw signal.reason;
