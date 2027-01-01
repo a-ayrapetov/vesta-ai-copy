@@ -9,14 +9,14 @@ import { sellerFor, TryOn } from "./TryOn";
 
 // React also delivers close events from the Android photo chooser to the containing dialog.
 /** A whole look on the shopper's photo, one piece per garment. */
-export function LookSheet({ items, onClose }: { items: Item[]; onClose: () => void }) {
+export function LookSheet({ items, originalCount, onClose }: { items: Item[]; originalCount?: number; onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   useEffect(() => dialog.current!.showModal(), []);
   return (
     <dialog ref={dialog} className="sheet narrow" aria-labelledby="sheet-name" onClose={(e) => { if (e.target === e.currentTarget) onClose(); }} onClick={(e) => e.target === dialog.current && dialog.current!.close()}>
       <div className="sheet-in">
         <button className="round sheet-close" aria-label="Close" onClick={() => dialog.current!.close()}><Icon name="close" /></button>
-        <TryOn items={items} />
+        <TryOn items={items} originalCount={originalCount} />
       </div>
     </dialog>
   );

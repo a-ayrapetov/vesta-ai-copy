@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Item, Rail as RailData } from "../shared/types";
+import { offerKey } from "../shared/offerKey";
 import { lang, photoAt } from "./api";
 import { guardOfferGap, offerName, OfferPhoto, OfferSummary, Steps } from "./Offers";
 import { Hook, Icon } from "./icons";
@@ -8,13 +9,13 @@ import { LookSheet, Sheet } from "./Sheet";
 
 const Open = createContext<(item: Item) => void>(() => {});
 export const useOpenItem = () => useContext(Open);
-const Wear = createContext<(look: Item[]) => void>(() => {});
+const Wear = createContext<(look: Item[], originalCount?: number) => void>(() => {});
 export const useWear = () => useContext(Wear);
 
 /** Holds the one sheet: an item, or a whole look tried on. Anything inside can open it. */
 export function SheetHost({ children }: { children: ReactNode }) {
   const [item, setItem] = useState<Item | null>(null);
-  const [look, setLook] = useState<Item[] | null>(null);
+  const [look, setLook] = useState<{ items: Item[]; originalCount?: number } | null>(null);
   // Swiping back on an iPhone turns the page underneath; the sheet on top has to go with it. On Android, Back closes the sheet by itself
   useEffect(() => {
     const close = () => document.querySelectorAll<HTMLDialogElement>("dialog[open]").forEach((d) => d.close());
@@ -23,10 +24,10 @@ export function SheetHost({ children }: { children: ReactNode }) {
   }, []);
   return (
     <Open.Provider value={setItem}>
-      <Wear.Provider value={setLook}>
+      <Wear.Provider value={(items, originalCount) => setLook({ items, originalCount })}>
         {children}
         {item && <Sheet item={item} onItem={setItem} onClose={() => setItem(null)} />}
-        {look && <LookSheet items={look} onClose={() => setLook(null)} />}
+        {look && <LookSheet {...look} onClose={() => setLook(null)} />}
       </Wear.Provider>
     </Open.Provider>
   );
@@ -93,7 +94,7 @@ export function Rail({ label, items, level = 3 }: RailData & { level?: 2 | 3 }) 
         {(previous || next) && <Steps subject="item" previous={previous} next={next} move={move} />}
       </div>}
       <ul ref={track} className="track" tabIndex={0} aria-label={label || "Items"}>
-        {items.map((item) => <Card key={item.id} item={item} />)}
+        {items.map((item, index) => <Card key={index + ":" + offerKey(item)} item={item} />)}
       </ul>
     </section>
   );

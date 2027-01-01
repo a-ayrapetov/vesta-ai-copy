@@ -90,7 +90,9 @@ async function readPerson(env: Env, photo: Photo, p: Picture): Promise<{ layered
     photo,
     schema: { type: "object", properties: { layered: { type: "boolean" }, chest: { type: "string", enum: ["clear","blocked","uncertain"] }, subjects: { type: "string", enum: subjectCounts }, head: { type: ["object", "null"], properties: { left: { type: "number" }, top: { type: "number" }, right: { type: "number" }, bottom: { type: "number" } }, required: ["left", "top", "right", "bottom"] }, hips: { type: "boolean" }, feet: { type: "boolean" }, footwear: { type: "string", enum: footwearTypes, description: "What is actually visible on the feet? Socks only count as socks. Classify visible sock edges as socks even if toes are cropped. When neither feet nor socks are visible use out of frame." }, jewelry: { type: "string", enum: jewelryTypes, description: "Any visible necklace, watch, ring or bracelet on THIS shopper? Ignore buttons, clothing belts and buckles." }, necklace: { type: "string", enum: jewelryTypes, description: "Is an actual necklace, chain or pendant visible at the neck? Use none if none is visible. A clothing trim or strap does not count." }, belt: { type: "string", enum: beltTypes, description: "Is there a belt? A robe tie or matching coat sash is attached. A separate belt is an independent accessory." } }, required: ["layered", "subjects", "chest", "head", "hips", "feet", "footwear", "jewelry", "necklace", "belt"] },
     parse: (raw) => headSchema.safeParse(raw).data ?? null,
-    maxTokens: 220,
+    // The chin controls the preserved portrait area. Repeated readings of
+    // one frame should not sample different boundaries or chest visibility.
+    maxTokens: 220, temperature: 0,
   });
   if (!found) return null;
   const { subjects, hips, feet, head: h, jewelry, necklace, belt } = found;

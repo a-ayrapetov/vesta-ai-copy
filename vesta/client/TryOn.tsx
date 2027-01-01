@@ -72,7 +72,11 @@ function PhotoComparison({ photo, items }: { photo: string; items: Item[] }) {
   );
 }
 
-export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void }) {
+export function fittingCount(count: number, original: number, finished = false) {
+  return count + " of " + original + (finished ? " pieces shown" : " selected");
+}
+
+export function TryOn({ items, originalCount = items.length, onBack }: { items: Item[]; originalCount?: number; onBack?: () => void }) {
   const [mode, setMode] = useState<"camera" | "avatar">();
   // Review saved photos again before sending.
   const [last, setLast] = useState<string>();
@@ -363,7 +367,10 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
       {picture && <p className="quiet">Made by AI. It shows the style and color, not your size.</p>}
       {finishedLook && <h3>{pieces.length > 1 ? "Shop this look" : "Shop this piece"}</h3>}
       {choosing && (retry || (!photo && last)) && <div className="actions">{photoAction}</div>}
-      {choosing && <p className="piece-count" role="status">Choose pieces · {selected.length} of {items.length} selected</p>}
+      {(choosing || originalCount > items.length || (picture && pieces.length < originalCount)) &&
+        <p className="piece-count" role="status">
+          {originalCount > items.length ? "Partial look" : choosing ? "Choose pieces" : "Preview"} · {fittingCount(picture ? pieces.length : selected.length, originalCount, !!picture)}
+        </p>}
       {(!photo || problem || finishedLook) && (
         <ul className="fitting-items" aria-label={finishedLook ? "Pieces in this look" : "What you’re trying on"}>
           {pieces.map((item, index) => {

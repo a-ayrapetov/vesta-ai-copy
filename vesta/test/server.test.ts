@@ -6759,6 +6759,31 @@ test("dedicated framing: allow imprecise edges for a distant head while catching
   expect(portraitDrift(small,{left:26,right:74,top:7,bottom:46})).toBe(true);
 });
 
+test.each(["single", "multiple", "unclear chest", "uncertain result"] as const)(
+  "portrait reading: fix sampling and keep independent refusals for %s", async mode => {
+    const image=await changedShirt();
+    let count=0;
+    const {browser,aiCalls}=await server({env:{AI_GATEWAY:"vesta"},ai:call=>{
+      if(call.model==="pruna/p-image-try-on")return {result:{image}};
+      if(/find the head/i.test(call.input.messages?.[0]?.content??"")){
+        const original = count++===0;
+        const view=original && mode==="multiple" ? {subjects:"multiple"} :
+          original && mode==="unclear chest" ? {chest:"uncertain"} :
+          !original && mode==="uncertain result" ? {subjects:"uncertain"} : {};
+        return closeShirt({},view)(call);
+      }
+      return closeShirt()(call);
+    }});
+    const res=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));
+    const reads=aiCalls.filter(c=>/find the head/i.test(c.input.messages?.[0]?.content??""));
+    const validInput=mode==="single"||mode==="uncertain result";
+    expect(reads).toHaveLength(validInput?2:1);
+    expect(aiCalls.filter(c=>c.model==="pruna/p-image-try-on")).toHaveLength(validInput?1:0);
+    expect(aiCalls.filter(isTryOn)).toHaveLength(0);
+    expect(res.status===200).toBe(mode==="single");
+    for(const read of reads)expect(read.input.temperature).toBe(0);
+  });
+
 // One rejected pose cannot become a new paid fitting through a different failure.
 test.each(["other clothes", "coverage", "extra hand", "incomplete count", "adult", "pose only"] as const)(
   "dedicated framing: pose plus %s", async issue=>{
@@ -6856,4 +6881,97 @@ test("dedicated framing: keep the full body in the full-body path",async()=>{
   expect(edits).toHaveLength(1);
   expect(edits[0].input.prompt).not.toMatch(/close portrait|outside the frame/i);
   expect(res.status).toBe(200);
+});
+
+// The same product page can sell several sizes and colors at different prices.
+test.each(["second pants", "same page", "two changes", "stale", "too many", "explicit subset", "unknown price", "reference", "owned", "swim", "mixed row", "repeated offer"] as const)(
+  "chat outfit choice: %s",async scenario=>{
+    vi.stubGlobal("navigator",{userAgent:"test"});
+    vi.stubGlobal("matchMedia",()=>({matches:false}));
+    const {lookSlots,resolveLook}=await import("../client/Ask");
+    const {offerKey,lookTotal}=await import("../shared/offerKey");
+    const piece=(id:string,name:string,priceCents:number,listedSize:string,listedColor:string)=>({
+      id,name,priceCents,listedSize,listedColor,sizes:[listedSize],currency:"USD",store:"Cloth",sellerId:"cloth",
+      image:"https://cdn.shopify.com/s/files/"+id+".jpg",images:[],url:"https://shop.invalid/"+id,variantId:id,about:""
+    });
+    const jacket=piece("j","Leather biker jacket",12400,"34R","Black");
+    const brown={...jacket,listedColor:"Brown",variantId:"j2",priceCents:11500,image:jacket.image+"?brown"};
+    const pants=piece("p","Relaxed cotton cargo pants",6800,"34","Black");
+    const olive={...pants,variantId:"p2",listedColor:"Olive",priceCents:6200,listedSize:"32",sizes:["32"],image:pants.image+"?olive"};
+    const shirt=piece("s","Oxford shirt",3100,"L","White");
+    const shoes=piece("b","Leather boots",4500,"US 9","Black");
+    const hat=piece("h","Wool hat",1450,"L","Black");
+    const base=[{label:"Jackets",items:[jacket,brown]},{label:"Pants",items:[pants,olive]},{label:"Shirts",items:[shirt]}];
+    const big=[...base,{label:"Boots",items:[shoes]},{label:"Hats",items:[hat]}];
+    const choices=new Map<number,string|null>([[1,offerKey(olive)]]);
+    if(scenario==="owned") {
+      expect(lookSlots([{label:"Mine",items:[{...jacket,owned:true}]},...base])).toEqual([]);
+      return;
+    }
+    if(scenario==="swim"){
+      const top=piece("t","Bikini top",2500,"M","Blue");
+      const bottom=piece("d","Bikini bottom",2650,"M","Blue");
+      const slots=lookSlots([{label:"Swim",items:[top,shirt,piece("set","Bikini set",4000,"M","Blue")]},
+        {label:"Swim",items:[bottom,pants]}]);
+      expect(slots.map(s=>s.items)).toEqual([[top],[bottom]]);
+      return;
+    }
+    if(scenario==="unknown price"){
+      const slots=lookSlots([base[0],{label:"Pants",items:[{...olive,priceCents:undefined}]}]);
+      expect(lookTotal(resolveLook(slots,new Map())!)).toBeUndefined();
+      return;
+    }
+    if(scenario==="mixed row")base[1].items.push(shoes);
+    if(scenario==="repeated offer")base[1].items.push({...olive});
+    const large=scenario==="too many"||scenario==="explicit subset";
+    const slots=lookSlots(large?big:base);
+    if(large){
+      expect(slots).toHaveLength(5);
+      expect(resolveLook(slots,new Map())).toEqual([]);
+      const all=new Map(big.map((r,i)=>[i,offerKey(r.items[0])]));
+      expect(resolveLook(slots,all)).toBeUndefined();
+      if(scenario==="explicit subset"){
+        all.delete(2);
+        expect(resolveLook(slots,all)).toEqual([jacket,pants,shoes,hat]);
+      }
+      return;
+    }
+    expect(slots.map(s=>s.items)).toEqual([[jacket,brown],[pants,olive],[shirt]]);
+    if(scenario==="stale"){
+      const updated=lookSlots([base[0],{label:"Pants",items:[pants,{...olive,priceCents:9900}]},base[2]]);
+      expect(resolveLook(updated,choices)).toBeUndefined();
+      return;
+    }
+    if(scenario==="reference")expect(resolveLook(slots,new Map())).toEqual([jacket,pants,shirt]);
+    const changeBoth=scenario==="two changes";
+    if(changeBoth) choices.set(0,offerKey(brown));
+    const result=resolveLook(slots,choices)!;
+    expect(result).toEqual([changeBoth?brown:jacket,olive,shirt]);
+    expect(lookTotal(result)).toBe(changeBoth?20800:21700);
+    expect(result[1]).toBe(olive);
+    if(scenario==="same page")expect(result[1].url).toBe(pants.url);
+  });
+
+test.each([[4, 5, "4 of 5"], [1, 5, "1 of 5"], [2, 3, "2 of 3"]] as const)(
+  "chat outfit choice: keep the original count for %i of %i", async (selected, original, expected) => {
+    vi.stubGlobal("navigator", { userAgent: "test" });
+    vi.stubGlobal("matchMedia", () => ({ matches: false }));
+    const { fittingCount } = await import("../client/TryOn");
+    expect(fittingCount(selected, original)).toContain(expected);
+  });
+
+test("chat outfit choice: changing pants also locks the jacket to its original offer", async () => {
+  vi.stubGlobal("navigator", { userAgent: "test" });
+  vi.stubGlobal("matchMedia", () => ({ matches: false }));
+  const { lookSlots, resolveLook, pickOffer } = await import("../client/Ask");
+  const { offerKey } = await import("../shared/offerKey");
+  const jacket = { id: "a", name: "Denim jacket", priceCents: 11100, sizes: ["S"], image: "j.jpg", images: [], about: "" };
+  const pants = { ...jacket, id: "b", name: "Loose pants", image: "p.jpg" };
+  const green = { ...pants, variantId: "green", listedColor: "Green" };
+  const row = { label: "Pants", items: [pants, green] };
+  const slots = lookSlots([{ label: "Jackets", items: [jacket] }, row]);
+  const chosen = pickOffer(slots, new Map(), 1, offerKey(green));
+  const changed = lookSlots([{ label: "Jackets", items: [{ ...jacket, priceCents: 11900 }] }, row]);
+  expect(resolveLook(changed, chosen)).toBeUndefined();
+  expect(resolveLook(slots, chosen)).toEqual([jacket, green]);
 });

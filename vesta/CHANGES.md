@@ -1,5 +1,15 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Ask for a repeatable reading of the original frame
+
+- The same approved street selfie sent three times through the Qwen fallback had three different chin locations and one uncertain chest reading. That information controls eligibility and how much of a monochrome portrait can be kept unchanged. Use temperature zero whenever the existing reader measures a person, including the independent inspection of the finished picture. Keep the original resolution, model list, token limit and all refusal thresholds. Do not reuse an earlier answer.
+- With the same worker instructions and two original photographs, Cloudflare Qwen returned the same chin location and clear chest reading in all three trials per photo at the new setting. The twelve readings before and after used $0.009232 on the private test meter. The same four earlier monochrome results qualified for protection at the three observed boundaries. Shifting the assumed boundary down by another 26 pixels lost protection in all four, so leave the strict pixel comparison in place. No new generation. This cannot prove that a particular withheld picture was sound or predict another reviewer’s results.
+
+## 2027-01-01 UTC | Choose individual offers for a chat outfit
+
+- The fitting action used the first pants even when the shopper wanted the second and silently omitted a fifth item. Add a choice of offers in each recognized garment group and recalculate the total for the selected combination. Keep the first suggestions by default when they all fit. For more than four groups, ask which pieces to include and show the original count in the fitting room. Keep these choices within the current open reply. The saved outfit builder is unchanged.
+- The same test offers in a local browser reproduced both issues before the change. Choosing the second pants changed the total from $223 to $217 while keeping the same jacket and shirt. The fitting showed the matching seller, image, color, size and price. Confirmed four, three and one item out of five. Sixteen unit tests and eleven browser scenarios passed including narrow, enlarged text and desktop layouts. These checks do not verify seller availability or a rendered result. New chat messages and page reloads do not inherit the choice.
+
 ## 2027-01-01 UTC | Offer a wider photo before sending a tightly cropped shirt request
 
 - The existing on-device scan placed a shoulder at the frame edge on a difficult portrait. In the single-top review, if both shoulders are reliable and at least one is close to the side, suggest leaving room on both sides. Offer the normal photo picker directly. No new inference, identity check, storage or upload. The advice never blocks either editor. The Android source chooser can be dismissed without closing the review behind it.

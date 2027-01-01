@@ -328,6 +328,9 @@ main { min-width: 0; padding-bottom: var(--bottom); }
 }
 .pair-options label:has(:checked) { background: var(--blush); border-color: var(--wine); color: var(--wine); }
 .pair-options input { accent-color: var(--wine); flex: none; width: 1.1rem; height: 1.1rem; margin: 0; }
+.pair-options img { width: 3.25rem; height: 4rem; flex: none; border-radius: .45rem; object-fit: contain; }
+.pair-options span, .pair-options legend { min-width: 0; overflow-wrap: anywhere; }
+.pair-options label:has(:disabled) { cursor: default; color: var(--quiet); }
 .pair-options small { display: block; color: var(--quiet); font-size: .875rem; }
 .choice { border: 0; min-width: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .choice legend, .tape > label, .shape { font-weight: 500; margin-bottom: .4rem; }

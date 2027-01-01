@@ -4,7 +4,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState, type RefObject } f
 import type { ChatRequest, Idea, Item, Rail as ProductRail, Turn } from "../shared/types";
 import { swimPiece } from "../shared/swim";
 import { garmentOf } from "../worker/words";
-import { api, IN_APP, IPHONE, lang, money, shrink } from "./api";
+import { api, IN_APP, IPHONE, lang, money, photoAt, shrink } from "./api";
 import { Choice, SHOP_FOR } from "./Choice";
 import { useMine } from "./Mine";
 import * as store from "./store";
@@ -12,7 +12,7 @@ import { Icon } from "./icons";
 import { PhotoButton } from "./PhotoButton";
 import { PersonPicker } from "./PersonPicker";
 import { EmptyRail, Rail, useOpenItem, useWear } from "./Rail";
-import { offerName, offerPrice } from "./Offers";
+import { offerName, OfferPhoto, offerPrice } from "./Offers";
 import "./PhotoDraft.css";
 import { PhotoPrivacy } from "./PhotoPrivacy";
 
@@ -81,7 +81,7 @@ export function Ask({ turns, questions, opening, busy, onAsk, onAgain }: AskProp
           {turn.photo && <div className="sent"><img className="sent-photo" src={turn.photo} alt="The photo you sent" /><WearLook turn={turn} /></div>}
           <p className="reply" lang={lang(turn.reply)}>{turn.reply}</p>
           {!turn.photo && <WearLook turn={turn} />}
-          {turn.rails.map((rail) => <Rail key={rail.label} {...rail} />)}
+          {turn.rails.map((rail, index) => <Rail key={index + ":" + rail.label} {...rail} />)}
           {i === turns.length - 1 && !questions.length && !opening && !turn.photo && !turn.seen &&
             <FollowUp key={JSON.stringify([turn.ask, turn.rails.flatMap(rail => rail.items.map(offerKey))])} turn={turn} edit={text || photo || busy || attaching ? undefined : () => {
               setText(turn.ask);
@@ -184,50 +184,117 @@ export function firstLook(rails: ProductRail[]) {
     kinds.add(key);
     look.push(item);
   }
-  return look.slice(0, 4);
+  return look;
 }
 
-/** The first pick of each garment, on the shopper's own photo. Four rows of shoes are no look, and one pair of trousers is enough. */
+/** Group alternatives from this answer only. A swimsuit and a shirt are different choices. */
+export function lookSlots(rails: ProductRail[]) {
+  if (rails.some(row => row.items.some(item => item.owned))) return [];
+  const role = (item: Item) => {
+    const swim = swimPiece(item.name);
+    return swim ? "swim-" + swim : garmentOf(item.name);
+  };
+  return firstLook(rails).map(initial => {
+    const row = rails.find(r => r.items[0] === initial)!;
+    const kind = role(initial);
+    const options = new Map([[offerKey(initial), initial]]);
+    // Unknown titles cannot be substituted by heading. Keep accessories within their own row.
+    if (kind !== "unknown") {
+      for (const rail of rails) {
+        if (rail !== row && kind === "accessory") continue;
+        if (kind !== "hosiery" && (!rail.items[0] || role(rail.items[0]) !== kind)) continue;
+        for (const item of rail.items) {
+          if (role(item) === kind && !options.has(offerKey(item))) options.set(offerKey(item), item);
+        }
+      }
+    }
+    return { label: row.label, kind, items: [...options.values()] };
+  });
+}
+
+const fittingLimit = 4;
+type Choices = ReadonlyMap<number, string | null>;
+/** Missing choices default to the original suggestions only when the entire look fits. */
+export function resolveLook(slots: ReturnType<typeof lookSlots>, choices: Choices) {
+  if ([...choices.keys()].some(index => !slots[index])) return;
+  const selected: Item[] = [];
+  for (const [index, slot] of slots.entries()) {
+    const key = choices.get(index);
+    if (key === null || (key === undefined && slots.length > fittingLimit)) continue;
+    const item = key === undefined ? slot.items[0] : slot.items.find(i => offerKey(i) === key);
+    if (!item || selected.length === fittingLimit) return;
+    selected.push(item);
+  }
+  return selected;
+}
+
+/** As soon as one piece changes, keep the other suggested offers fixed too. */
+export function pickOffer(slots: ReturnType<typeof lookSlots>, choices: Choices, index: number, key: string | null) {
+  const next = new Map(choices);
+  slots.forEach((slot, i) => {
+    if (!next.has(i)) next.set(i, slots.length > fittingLimit ? null : offerKey(slot.items[0]));
+  });
+  return next.set(index, key);
+}
+
 function WearLook({ turn }: { turn: Turn }) {
   const wear = useWear();
   const group = useId();
-  // Bind the choice to this result list without holding onto a photo or a chat message.
-  const [choice, setChoice] = useState<{ rails: ProductRail[]; key: string }>();
+  const [choice, setChoice] = useState<{ rails: ProductRail[]; keys: Choices }>();
   const [expanded, setExpanded] = useState<ProductRail[]>();
-  // An answer about a garment of theirs: that garment would be missing in the picture
-  if (turn.rails.some((rail) => rail.items.some((item) => item.owned)) || (turn.seen && !turn.you && !/^(a|the) look they want/.test(turn.seen))) return null;
-  const initial = firstLook(turn.rails);
-  if (initial.length < 2) return null;
-  const slot = initial.findIndex(item => garmentOf(item.name) === "hosiery");
-  const pairs = new Map<string, Item>();
-  if (slot >= 0) {
-    for (const rail of turn.rails) for (const item of rail.items) {
-      if (garmentOf(item.name) === "hosiery") pairs.set(offerKey(item), item);
-    }
-  }
-  const selected = choice?.rails === turn.rails ? pairs.get(choice.key) : undefined;
-  const look = initial.map((item, index) => index === slot && selected ? selected : item);
-  const selectedKey = slot >= 0 ? offerKey(look[slot]) : undefined;
+  const [allPairs, setAllPairs] = useState<ProductRail[]>();
+  if (turn.seen && !turn.you && !/^(a|the) look they want/.test(turn.seen)) return null;
+  const slots = lookSlots(turn.rails);
+  if (slots.length < 2) return null;
+  const keys = choice?.rails === turn.rails ? choice.keys : new Map<number, string | null>();
+  const look = choice && choice.rails !== turn.rails ? undefined : resolveLook(slots, keys);
+  if (!look) return <div className="wear-look" role="status">These offers changed.
+    <button className="link" onClick={() => setChoice(undefined)}>Review the current pieces</button>
+  </div>;
+  const partial = slots.length > fittingLimit;
+  const editing = partial || expanded === turn.rails;
+  const canEdit = slots.some(slot => slot.kind !== "hosiery" && slot.items.length > 1);
+  const pick = (index: number, key: string | null) => setChoice({ rails: turn.rails, keys: pickOffer(slots, keys, index, key) });
   const together = lookTotal(look);
+  const from = look.some(item => item.sellerId === "rusclothing" && !item.listedSize);
+  const count = look.length + (look.length === 1 ? " piece" : " pieces");
   return <div className="wear-look">
-    {pairs.size > 1 && <fieldset className="pair-options">
-      <legend>Choose one pair</legend>
-      {Array.from(pairs, ([key, item], index) => {
-        if (index >= 2 && expanded !== turn.rails) return null;
-        const price = lookTotal([item]);
-        return <label key={key}>
-          <input type="radio" name={group} checked={selectedKey === key} onChange={() => setChoice({ rails: turn.rails, key })} />
-          <span>{offerName(item)}
-            <small>{[item.store, offerSizes(item, true), price === undefined ? "Check price" : money(price)].filter(Boolean).join(" · ")}</small>
-          </span>
-        </label>;
-      })}
-      {pairs.size > 2 && expanded !== turn.rails && <button type="button" className="link"
-        onClick={() => setExpanded(turn.rails)}>Show all {pairs.size} pairs</button>}
-    </fieldset>}
-    <button className="button main" onClick={() => wear(look)}><Icon name="photo" />See this look on me</button>
-    <p className="quiet small-print" aria-live="polite">{together === undefined ? "Check each price at the store." :
-      `${pairs.size > 1 ? look.length + " pieces" : "The first of each"}, ${money(together)} together.`}</p>
+    {partial && <p>Choose up to {fittingLimit} of {slots.length} pieces for this preview.</p>}
+    {!partial && canEdit && <button type="button" className="link" aria-expanded={editing}
+      onClick={() => setExpanded(editing ? undefined : turn.rails)}>{editing ? "Hide choices" : "Choose pieces"}</button>}
+    {slots.map(({ label, kind, items }, index) => {
+      const pairs = kind === "hosiery" && items.length > 1;
+      if (!editing && !pairs) return null;
+      const selected = keys.get(index);
+      const key = selected === undefined && !partial ? offerKey(items[0]) : selected;
+      const limited = pairs && items.length > 2 && allPairs !== turn.rails;
+      const full = !key && look.length === fittingLimit;
+      return <fieldset className="pair-options" key={index}>
+        <legend>{pairs ? "Choose one pair" : label}</legend>
+        {items.slice(0, limited ? 2 : items.length).map(item => {
+          const id = offerKey(item);
+          return <label key={id}>
+            <input type="radio" name={group + index} checked={key === id} disabled={full} onChange={() => pick(index, id)} />
+            {!pairs && <OfferPhoto src={photoAt(item.image, 180)} lazy />}
+            <span>{offerName(item)}
+              <small>{[item.store, offerSizes(item, true), lookTotal([item]) === undefined ? "Check price" : offerPrice(item)].filter(Boolean).join(" · ")}</small>
+            </span>
+          </label>;
+        })}
+        {limited && <button type="button" className="link"
+          onClick={() => setAllPairs(turn.rails)}>Show all {items.length} pairs</button>}
+        {partial && <label><input type="radio" name={group + index} checked={!key}
+          onChange={() => pick(index, null)} />Leave out of preview</label>}
+      </fieldset>;
+    })}
+    {look.length > 0 && <button className="button main" onClick={() => wear(look, slots.length)}><Icon name="photo" />
+      {partial ? "Try on " + count : "See this look on me"}</button>}
+    <p className="quiet small-print" aria-live="polite">
+      {partial ? look.length + " of " + slots.length + " pieces selected" : keys.size ? count : "The first of each"}
+      {look.length === 0 ? "." : together === undefined ? ". Check each price at the store." :
+        ", " + (from ? "from " : "") + money(together) + " together."}
+      {partial && look.length === fittingLimit && " Leave one out to add another."}
+    </p>
   </div>;
 }
 
