@@ -2535,6 +2535,56 @@ test("fitting room release: the approved daily ceiling is three dollars", async 
   expect(config).toMatch(/"AI_DOLLARS_PER_DAY":\s*"3"/);
 });
 
+test("dedicated fitting: use Pruna only after explicit one-time permission and full checks",async()=>{
+  const {browser,aiCalls,env}=await server({ai:c=>c.model==="pruna/p-image-try-on"?{result:{image:PHOTO}}:closeShirt()(c),env:{AI_GATEWAY:"vesta"}});
+  const run=vi.spyOn(env.AI!,"run");
+  const request={garments:[garment("White linen shirt")]};
+  const b=await browser();
+  const yes=await b.send("POST","/api/tryon",wear({...request,allowPruna:true}));
+  expect(yes.status).toBe(200);
+  const dedicated=run.mock.calls.filter(([id])=>String(id)==="pruna/p-image-try-on");
+  expect(dedicated).toHaveLength(1);
+  expect(dedicated[0][2]).not.toHaveProperty("signal");
+  expect(dedicated[0][2]).toMatchObject({gateway:{id:"vesta-fitting",collectLog:false,skipCache:true,retries:{maxAttempts:1}}});
+  expect(dedicated[0][1]).toMatchObject({person_image:PHOTO,garment_images:[expect.stringMatching(/^data:image\/jpeg;base64,/)],turbo:false,preserve_input_size:true});
+  expect(aiCalls.some(isTryOn)).toBe(false);
+  expect(aiCalls.some(c=>isEyes(c)&&c.input.questions.same)).toBe(true);
+  expect(await balance(env.DB)).toBeGreaterThan(31000);
+  expect((await b.send("POST","/api/tryon",wear(request))).status).toBe(200);
+  expect(aiCalls.filter(c=>c.model==="pruna/p-image-try-on")).toHaveLength(1);
+  expect(aiCalls.some(isTryOn)).toBe(true);
+});
+test("dedicated fitting: keep declined or ambiguous uploads away from external editors",async()=>{
+  const {browser,aiCalls}=await server({ai:closeShirt({adult:.1,minor:.99}),env:{AI_GATEWAY:"vesta"}});
+  const reply=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));
+  expect(reply.status).toBe(422);
+  expect(aiCalls.some(c=>c.model.includes("pruna"))).toBe(false);
+});
+test("dedicated fitting: untrusted result hosts stop the request and never reach a store",async()=>{
+  const {browser,aiCalls,env}=await server({ai:c=>c.model==="pruna/p-image-try-on"?{result:{image:"https://cdn.shopify.com/s/files/1/secret.jpg"}}:closeShirt()(c),env:{AI_GATEWAY:"vesta"}});
+  const reply=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));
+  expect(reply.status).toBe(503);
+  expect(reply.text).not.toContain("secret.jpg");
+  expect(aiCalls.some(isTryOn)).toBe(false);
+  expect(await balance(env.DB)).toBeGreaterThan(31000);
+});
+test("dedicated fitting: no preview when pose checks fail on both editors",async()=>{
+  const {browser,aiCalls}=await server({ai:c=>c.model==="pruna/p-image-try-on"?{result:{image:PHOTO}}:closeShirt({pose:.89})(c),env:{AI_GATEWAY:"vesta"}});
+  const reply=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));
+  expect(reply.status).toBe(503);
+  expect(aiCalls.filter(c=>c.model.includes("pruna"))).toHaveLength(1);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(1);
+});
+test("dedicated fitting: show optional sharing only at confirmation and start camera without a flat overlay",async()=>{
+  const {default: picker}=await import("../client/PersonPicker.tsx?raw");
+  const {default: camera}=await import("../client/LocalFitting.tsx?raw");
+  expect(picker).toContain("Pruna AI");
+  expect(picker).toContain("onSolo(\"me\", allowBasics, true)");
+  expect(camera).toContain("Show color sketch");
+  expect(camera).toContain("hidden={!sketch}");
+  expect(camera).toContain('pieces.length || mode === "camera"');
+});
+
 test("prepaid gateway: every live fitting call opts out of logging, caching and automatic retries", async () => {
   const { browser, env } = await server({ai: dresser(), env: { AI_GATEWAY: "vesta" }});
   const run = vi.spyOn(env.AI!, "run");

@@ -31,6 +31,10 @@ const MODELS: Record<string, { in: number; out: number; context: number; sees: b
   [INKLING]: { in: 0.3, out: 1, context: 1_048_576, sees: true, options: direct },
 };
 
+// https://developers.cloudflare.com/ai/models/pruna/p-image-try-on/
+// One output ($0.015) and exactly two inputs ($0.008 each).
+export const shirtEditor = { id: "pruna/p-image-try-on", microdollars: 31_000 } as const;
+
 const TIMEOUT_MS = 25_000;
 
 // FLUX.2 dev charges per 512px input and output tile, per step. Reserve in

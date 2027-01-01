@@ -1,3 +1,4 @@
+import { fittedShirt } from "./fittedShirt";
 import { pairReview } from "./pairReview";
 import { shirtLayer } from "./shirtLayer";
 import { currentListing, garmentFrame } from "./specialist";
@@ -11,7 +12,7 @@ import { swimPiece } from "../shared/swim";
  * Photos are never stored or logged, here or by Workers AI.
  */
 import * as z from "zod";
-import { ask, outfitEditor, reserveDrawing, type Photo } from "./ai";
+import { ask, outfitEditor, shirtEditor, reserveDrawing, type Photo } from "./ai";
 import { spentToday } from "./data";
 import { HttpError, type Env } from "./env";
 import { checkPanel, compare, fullOutfit, inspect, loadPhoto, isGrown, toBase64, type TryOnSelection } from "./eyes";
@@ -369,7 +370,7 @@ export function arrange(person: Picture, head: Box, garments: ({ name: string; p
   };
 }
 
-export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, garments: Garment[], allowBasics = false): Promise<Response> {
+export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, garments: Garment[], allowBasics = false, allowPruna = false): Promise<Response> {
   // All the checks and retries for this picture share the same ceiling. Leave the chat's settings alone.
   const limit = (Number(site.AI_DOLLARS_PER_DAY) || 0) * SHARE_OF_LIMIT;
   const deadline = Date.now() + 70_000;
@@ -620,6 +621,12 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   // person, and a woman who came back as the model from the jeans photo scored 0.30
   // With only a bag, shoes or a scarf to add, the clothes are meant to stay. "The Lynn" could be anything, so it counts as clothes
   const dressing = full || visible.some((g) => !["shoes", "bag", "accessory", "hosiery"].includes(g.kind) && !shoes.has(g) && !hats.has(g) && !WORN_WITH.test(g.name));
+  // The opt-in is per request. The first drawing may go to the shirt editor only
+  // after our own checks, with one top, one adult, and no additional layers.
+  const dedicated = allowPruna && site.AI_GATEWAY === "vesta" && garments.length === 1 &&
+    visible.length === 1 && visible[0].kind === "top" && !visible[0].part && !localized &&
+    body.subjects === "one" && body.chest === "clear" && body.layered === false &&
+    !needsCover && found.undressed < .5 && found.swim < .1 && pictures.length === 3;
   let why = "I couldn't get a picture that really looks like you this time. Try again, or use another photo.";
   let tries = 0, made = 0, canReview = false, refocus = false;
   while (tries++ < 3 && made < 2) {
@@ -631,20 +638,31 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
     const useDev = timeLeft >= 40_000 && ((single && visible[0].kind !== "dress" && tries === 1)
       || (intricate && (change === "top" || (products.length === 1 && products[0].panel)) && made === 1));
     let model = useDev ? outfitEditor : MODELS[portrait || full || intricate || localized || (tries > 1 && !refocus) ? 1 : 0];
+    const useShirt = dedicated && tries === 1;
     let dispatched = false;
     let finish: Awaited<ReturnType<typeof reserveDrawing>> = null;
     try {
       // A generation must leave enough allowance for the two parallel checks.
       // Only a definite refusal can select a less expensive model before dispatch.
-      const cost = "steps" in model ? model.cost(pictures, width, height) : Math.ceil(model.dollars * 1e6);
+      const cost = useShirt ? shirtEditor.microdollars : "steps" in model ? model.cost(pictures, width, height) : Math.ceil(model.dollars * 1e6);
       finish = await reserveDrawing(env, cost);
-      if (!finish && "steps" in model) {
+      if (!finish && !useShirt && "steps" in model) {
         model = MODELS[1];
         finish = await reserveDrawing(env, Math.ceil(model.dollars * 1e6));
       }
       if (!finish) throw new HttpError(503, "There isn't enough AI allowance left to make and check a preview today.");
       const { review } = finish;
-      let image = await make(model, () => { dispatched = true; });
+      let image: string;
+      if (useShirt) {
+        const until = Math.min(TIMEOUT_MS, deadline - Date.now() - 5000);
+        if (until < 1) throw new DrawTimeout();
+        const signal = AbortSignal.timeout(until);
+        dispatched = true;
+        image = await Promise.race([
+          fittedShirt(env, photo, pictures[2], signal),
+          new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(new DrawTimeout()), {once:true})),
+        ]);
+      } else image = await make(model, () => { dispatched = true; });
       made++;
       if (Date.now() >= deadline) break;
       let bytes = Uint8Array.from(atob(image), (c) => c.charCodeAt(0));
@@ -854,7 +872,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         continue;
       }
       if (pair ? pair.slim <= 0.35 && pair.proportions === "same" : seen.slim <= 0.35) {
-        return new Response(bytes, { headers: { "content-type": contentType, "cache-control": "no-store", "x-vesta-included": included, ...(note ? { "x-vesta-note": note } : {}) } });
+        return new Response(bytes, { headers: { "content-type": contentType, "cache-control": "no-store", "x-vesta-included": included, "x-vesta-editor": useShirt ? "pruna" : "flux", ...(note ? { "x-vesta-note": note } : {}) } });
       }
       why = "I couldn't keep your proportions in the picture. Here's the look laid out instead.";
       canReview = true;
@@ -866,7 +884,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         break;
       }
       const message = (error instanceof Error ? error.message : String(error)).slice(0, 300);
-      console.error(`${model.id} failed after ${Date.now() - started} ms`);
+      console.error(`${useShirt ? shirtEditor.id : model.id} failed after ${Date.now() - started} ms`);
       if (error instanceof DrawTimeout) {
         why = "The preview took too long. Please try again in a minute.";
         break;

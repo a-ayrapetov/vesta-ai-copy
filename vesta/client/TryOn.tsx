@@ -4,6 +4,7 @@ import type { Item } from "../shared/types";
 import { OfferColor, offerName, offerPrice } from "./Offers";
 import { Icon } from "./icons";
 import { PhotoButton } from "./PhotoButton";
+import { garmentOf } from "../worker/words";
 import { canSketch } from "./fittingShape";
 import { LocalFitting } from "./LocalFitting";
 import { PersonPicker } from "./PersonPicker";
@@ -74,7 +75,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
   const rows = items.flatMap((_, index) => excluded.includes(index) ? [] : [index + 1]);
   const selected = rows.map(row => items[row - 1]);
   // A send belongs to one confirmed photo and piece list. Editing the list cannot trigger it.
-  const [request, setRequest] = useState<{ photo: string; items: Item[]; rows: number[]; allowBasics: boolean }>();
+  const [request, setRequest] = useState<{ photo: string; items: Item[]; rows: number[]; allowBasics: boolean; allowPruna: boolean }>();
   const photo = request?.photo;
   const [picture, setPicture] = useState<string>();
   const [made, setMade] = useState<File>();
@@ -147,7 +148,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     setPicture(undefined);
     setProblem("");
     setRetry(undefined);
-    wear(request.photo, request.items, request.allowBasics, stop.signal).then(
+    wear(request.photo, request.items, request.allowBasics, stop.signal, request.allowPruna).then(
       (done) => {
         address = done.address;
         if (gone) return URL.revokeObjectURL(address);
@@ -172,10 +173,10 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     return () => { gone = true; stop.abort(); URL.revokeObjectURL(address); };
   }, [request]);
 
-  const usePhoto = (preview: string, basics = false) => {
+  const usePhoto = (preview: string, basics = false, allowPruna = false) => {
     if (preview !== saved) rememberMe(preview);
     setSolo(undefined);
-    setRequest({ photo: preview, items: selected, rows, allowBasics: basics });
+    setRequest({ photo: preview, items: selected, rows, allowBasics: basics, allowPruna });
   };
 
   // A replacement may fail to decode or be cancelled. Retire the old request
@@ -236,6 +237,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
 
   const retryOffline = async () => {
     if (!request || retry !== "offline" || reading || writing) return;
+    if (request.allowPruna) return reviewPhoto(request.photo);
     const current = ++version.current;
     setReading(true);
     try {
@@ -263,14 +265,14 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     }
   };
 
-  const confirmReview = async (basics = false) => {
+  const confirmReview = async (basics = false, allowPruna = false) => {
     if (!solo || reading) return;
     setSolo(undefined);
     const current = ++version.current;
     setReading(true);
     try {
       if (!await currentPhoto(solo.prior ?? solo.preview, current)) return;
-      usePhoto(solo.preview, basics);
+      usePhoto(solo.preview, basics, allowPruna);
     } catch {
       if (version.current === current) setStorageIssue("I couldn't check this photo. Choose a photo again.");
     } finally {
@@ -365,7 +367,8 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
         </>}
         {solo && <PersonPicker mode="tryon" file={solo.original} close={() => setSolo(undefined)}
           onCrop={solo.prior ? undefined : file => { setSolo(undefined); void choose(file, solo.preview); }}
-          onSolo={(_, basics) => void confirmReview(basics)} />}
+          shirt={selected.length === 1 && garmentOf(selected[0].name) === "top"}
+          onSolo={(_, basics, allowPruna) => void confirmReview(basics, allowPruna)} />}
         {onBack && <button className="button" onClick={onBack}>Back to the item</button>}
       </div>
       {photo && canSave && <label className="keep">

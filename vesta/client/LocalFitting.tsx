@@ -14,6 +14,8 @@ function Live({ pieces, snapshot }: { pieces: Pieces; snapshot: Snapshot }) {
   const video = useRef<HTMLVideoElement>(null);
   const overlay = useRef<HTMLCanvasElement>(null);
   const [active, setActive] = useState(false);
+  const [sketch, setSketch] = useState(false);
+  const drawSketch = useRef(false);
   const [ready, setReady] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -52,13 +54,18 @@ function Live({ pieces, snapshot }: { pieces: Pieces; snapshot: Snapshot }) {
       const guide = shirt ? "Face the camera alone. Show both shoulders and your chest." : "Face the camera alone. Show your shoulders and hips.";
       setMessage(guide);
       if (!pieces.length) return;
-      const { readPoses } = await import("./bodyPhoto");
       const frame = document.createElement("canvas");
       const silhouette = document.createElement("canvas");
       const mask = silhouette.getContext("2d")!;
       let alpha: ImageData | undefined;
       const pixels = frame.getContext("2d")!, ctx = layer.getContext("2d")!;
       while (!signal.aborted) {
+        if (!drawSketch.current) {
+          await new Promise<void>(resolve => { timer = window.setTimeout(resolve, 125); });
+          continue;
+        }
+        const { readPoses } = await import("./bodyPhoto");
+        if (signal.aborted) return;
         const w = camera.videoWidth, h = camera.videoHeight;
         if (w && h && camera.readyState >= 2) {
           if (layer.width !== w || layer.height !== h) {
@@ -138,20 +145,25 @@ function Live({ pieces, snapshot }: { pieces: Pieces; snapshot: Snapshot }) {
   return <>
     <div className="mirror" hidden={!active}>
       <video ref={video} muted autoPlay playsInline aria-label="Your live camera" />
-      <canvas ref={overlay} aria-hidden="true" />
+      <canvas ref={overlay} hidden={!sketch} aria-hidden="true" />
     </div>
     {active ? <>
-      <p role="status">{message}</p>
+      <p role="status">{ready && !sketch ? "Center yourself in the frame. Video stays on this device." : message}</p>
       <div className="actions">
         <button className="button main" type="button" disabled={!ready} onClick={capture}>Review a snapshot for AI</button>
+        {pieces.length > 0 && <button className="button" type="button" aria-pressed={sketch} onClick={() => {
+          drawSketch.current = !sketch;
+          setSketch(!sketch);
+        }}>{sketch ? "Hide color sketch" : "Show color sketch"}</button>}
         <button className="button" type="button" onClick={() => { setActive(false); setReady(false); }}>Stop camera</button>
       </div>
+      {sketch && <p className="quiet small-print">Color guide only. The sketch won’t appear in your photo.</p>}
       <p className="quiet">Only a snapshot you confirm goes to Cloudflare AI. We don’t save it on our servers.</p>
     </> : <>
-      <p>See a moving sketch over your clothes. Face the camera alone. {shirt ? "Show both shoulders and your chest." : "Stand back so your shoulders and hips are in view."} For adults 18 and over.</p>
+      <p>Take a photo for AI try-on. Face the camera alone. {shirt ? "Show both shoulders and your chest." : "Stand back so your shoulders and hips are in view."} For adults 18 and over.</p>
       <p className="quiet">Video stays on this device. Only a photo you confirm goes to Cloudflare AI. We don’t save it on our servers.</p>
       {error && <p role="alert">{error}</p>}
-      <button type="button" className="button main" onClick={() => setActive(true)}>Start live preview</button>
+      <button type="button" className="button main" onClick={() => { drawSketch.current = false; setSketch(false); setActive(true); }}>Start live preview</button>
       {error && <label className="button">Take a photo to review
         <input type="file" accept="image/*" capture="user" className="unseen" onChange={e => {
           const file = e.target.files?.[0];
@@ -211,9 +223,9 @@ export function LocalFitting({ mode, items, back, snapshot }: {
   return <div className="tryon local-fitting" ref={root}>
     <h2 id="sheet-name">{mode === "avatar" ? "My avatar" : "My camera"}</h2>
     {!pieces ? <p role="status">Reading the store photo on this device…</p> : <>
-      {pieces.length ? <>
+      {pieces.length || mode === "camera" ? <>
         {mode === "avatar" ? <Figure pieces={pieces} /> : <Live pieces={pieces} snapshot={snapshot} />}
-        <p className="quiet small-print">Approximate shapes and colours sampled from the photos. Prints, size and drape may differ.</p>
+        {mode === "avatar" && <p className="quiet small-print">Approximate shapes and colours sampled from the photos. Prints, size and drape may differ.</p>}
       </> : <p role="status">This piece doesn’t have a local sketch. Review a solo photo for AI try-on instead.</p>}
       <ul className="sketch-items">{selection.current.map((item,i) => <li key={i}>
         <img src={photoAt(item.image, 120)} alt="" />

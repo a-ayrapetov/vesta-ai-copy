@@ -374,6 +374,7 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, 
     case "POST tryon": {
       const input = await body(request, z.object({
         allowBasics: z.boolean().optional(),
+        allowPruna: z.boolean().optional(),
         photo: z.string().max(MAX_BODY),
         garments: z.array(z.object({ name: z.string().min(1).max(200), listedColor: listedColor.optional(),
           selection: z.object({id:z.string().max(90), url:https, priceCents:z.number().int().positive(), listedSize:z.string().max(20).optional(), variantId:z.string().max(80).optional()}).optional(),
@@ -386,7 +387,7 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, 
       if ((await data.countToday(db, `pictures:${await address(request, env)}`)) > (Number(env.PICTURES_PER_ADDRESS) || 40)) {
         throw new HttpError(429, "That's all the pictures for today from here. Here's your look, laid out meanwhile.");
       }
-      return tryOn(env, photo, input.garments, input.allowBasics);
+      return tryOn(env, photo, input.garments, input.allowBasics, input.allowPruna);
     }
     case "GET fit": return Response.json(data.fitView(await data.getFit(db, owner)));
     case "PUT fit": {

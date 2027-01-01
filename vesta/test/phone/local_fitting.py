@@ -126,6 +126,8 @@ def run(browser):
             return
         button("Start live preview").tap()
         expect(button("Review a snapshot for AI")).to_be_enabled()
+        expect(page.locator(".mirror canvas")).to_be_hidden()
+        button("Show color sketch").tap()
         expect(room.get_by_role("status")).to_contain_text("Live sketch")
         assert page.locator(".mirror canvas").evaluate("c => c.getContext('2d').getImageData(0,0,c.width,c.height).data.some(v=>v>0)")
         shot("live")

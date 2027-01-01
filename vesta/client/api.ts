@@ -69,8 +69,8 @@ export async function suggestClosetName(id: string, photo: string, immediate = f
 }
 
 /** The shopper's photo, dressed in these pieces. The caller frees the address when done. */
-export async function wear(photo: string, items: Item[], allowBasics: boolean, signal?: AbortSignal): Promise<{ address: string; picture: Blob; note: string; included: Item[] }> {
-  const res = await send("POST", "tryon", { photo, allowBasics, garments: items.map(i => ({
+export async function wear(photo: string, items: Item[], allowBasics: boolean, signal?: AbortSignal, allowPruna = false): Promise<{ address: string; picture: Blob; note: string; included: Item[] }> {
+  const res = await send("POST", "tryon", { photo, allowBasics, ...(allowPruna ? {allowPruna:true} : {}), garments: items.map(i => ({
     name:i.name, image:i.image, listedColor:i.listedColor,
     ...(specialistPhoto(i.image) ? {selection:{id:i.id,url:i.url,priceCents:i.priceCents,listedSize:i.listedSize,variantId:i.variantId}} : {}),
   })) }, "image/*", signal);

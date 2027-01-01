@@ -24,7 +24,7 @@ Analogy: Cloudflare is a shopping mall that rents a stall by the visit. The stal
 
 ## 2. The cheap AI plan
 
-Vesta now pays for Workers AI from [prepaid gateway credits](https://developers.cloudflare.com/ai-gateway/features/unified-billing/). On the vesta gateway enable Unified Billing for Workers AI. Leave request logs, retries and response caching off. The app checks its own $3 limit each UTC day. Hosting, databases, other applications and the 5% credit purchase fee are separate. Standard plan figures below are historical comparisons.
+Vesta now pays for Workers AI from [prepaid gateway credits](https://developers.cloudflare.com/ai-gateway/features/unified-billing/). On the vesta gateway enable Unified Billing for Workers AI. Leave request logs, retries and response caching off. The app checks its own $3 limit each UTC day. Hosting, databases, other applications and the 5% credit purchase fee are separate. The optional Pruna shirt route uses the separately authenticated vesta-fitting gateway with third-party Unified Billing enabled, request logging and caching off. It requires explicit consent on each photo. See the [model price](https://developers.cloudflare.com/ai/models/pruna/p-image-try-on/). Standard plan figures below are historical comparisons.
 
 Prices read 2026-12-26 at `developers.cloudflare.com/workers/platform/pricing/`, `.../workers/platform/limits/` and `.../workers-ai/platform/pricing/`:
 

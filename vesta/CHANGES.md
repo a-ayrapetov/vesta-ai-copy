@@ -1,5 +1,12 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Optional Pruna AI shirt fitting and plain camera view
+
+- Offer Try with Pruna AI for a single top at photo confirmation. The choice is opt-in, must be renewed when a failed submission is resubmitted, and never grants access to a whole detected group. Explain temporary processing by providers and link to the terms. Standard photo requests still use Workers AI.
+- Only after the original checks, one approved adult photo and one eligible shirt can use [P-Image Try-On](https://developers.cloudflare.com/ai/models/pruna/p-image-try-on/). Reserve $0.031 plus review allowance. Accept only a bounded image response or its signed Cloudflare output, without redirecting or exposing the address. Keep every review and at most two generations including any regular retry.
+- Start the camera with a clean view for an AI snapshot. Live color sketches are optional. No sketch goes into the snapshot. The camera can start even if the store swatch is unavailable.
+- A private Pruna result passed on a real indoor photo, then a repeat failed. Other shots stopped at the person and shirt checks before editing. A successful local selection or a positive product score is insufficient evidence of a usable fitting.
+
 ## 2027-01-01 UTC | Group photos and the prepaid Cloudflare account
 
 - Count faces as well as bodies locally. When a close selfie hides a body, try a second scan in disjoint regions, require a unique person in each and verify the masked portrait before offering it. The group does not go to the fitting service. An overlapping pair may still need a different shot. License the unchanged [Google short-range model](https://developers.google.com/edge/mediapipe/solutions/vision/face_detector/web_js) alongside the model in the app.

@@ -28,9 +28,10 @@ function StylingChoices({ choose, disabled }: { choose: (intent: "me" | "look") 
   </div>;
 }
 
-export function PersonPicker({ mode, file, close, onSolo, onCrop }: {
+export function PersonPicker({ mode, file, close, onSolo, onCrop, shirt }: {
   mode: "ask" | "tryon"; file: File; close: () => void;
-  onSolo: (intent?: "look" | "me", allowBasics?: boolean) => void;
+  shirt?: boolean;
+  onSolo: (intent?: "look" | "me", allowBasics?: boolean, allowPruna?: boolean) => void;
   onCrop?: (file: File) => void;
 }) {
   const [allowBasics, setAllowBasics] = useState(false);
@@ -134,6 +135,10 @@ export function PersonPicker({ mode, file, close, onSolo, onCrop }: {
           <button type="button" aria-describedby="photo-notice" className="button main" onClick={() => onSolo("me", allowBasics)}>
             Use my solo photo
           </button>}
+        {mode === "tryon" && shirt && <>
+          <button type="button" className="button" aria-describedby="shirt-privacy" onClick={() => onSolo("me", allowBasics, true)}>Try with Pruna AI</button>
+          <p id="shirt-privacy" className="quiet small-print">Optional for single tops. This also lets Pruna process this photo through Cloudflare. Providers may retain copies for up to 30 days. <PhotoPrivacy short /></p>
+        </>}
         <button type="button" className="link" onClick={close}>Cancel photo</button>
       </> : problem ? <>
         <p role="alert" className="problem">{problem}</p>

@@ -11,6 +11,6 @@ export function PhotoPrivacy({ short = false }: { short?: boolean }) {
     <button className="link" type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
       {short ? "Privacy" : "Photos and privacy"}
     </button>
-    {open && <span> Only use a photo you have permission to share. Vesta uses Cloudflare AI to process the image you confirm. Stores may get a clothing description. They never get your photo. Cancel if the preview includes someone else.</span>}
+    {open && <span> Only use a photo you have permission to share. Vesta uses Cloudflare AI to process the image you confirm. Choosing Pruna AI also allows Pruna to process that photo. Providers may retain copies for up to 30 days. Stores may get a clothing description. They never get your photo. Cancel if the preview includes someone else.</span>}
   </>;
 }
