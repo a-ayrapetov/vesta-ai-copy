@@ -135,9 +135,24 @@ export function torsoPoint(points: {x:number; y:number; visibility:number}[], wi
     p.visibility >= .8 && p.x > 0 && p.x < 1 && p.y > 0 && p.y < 1)) {
     const span = Math.abs(a.x-b.x) * width;
     const room = (1 - Math.max(a.y,b.y)) * height;
-    if (span >= 20 && room >= span * .22 && Math.abs(a.y-b.y) * height < span * .5) {
-      x = Math.round((a.x+b.x) * width / 2);
-      y = Math.round((a.y+b.y) * height / 2 + span * .17);
+    const tilt = (a.y-b.y) * height * Math.sign(a.x-b.x);
+    if (span >= 20 && Math.abs(tilt) < span * .5) {
+      const cx = (a.x+b.x) * width / 2, cy = (a.y+b.y) * height / 2;
+      if (room >= span * .22) {
+        x = Math.round(cx);
+        y = Math.round(cy + span * .17);
+      } else {
+        // For a tilted close-up, measure below the shoulder midpoint and
+        // step perpendicular to the shoulder line. Require a visible head
+        // above both shoulders and clearance for the full diagonal span.
+        const nose = points[0];
+        if (nose?.visibility >= .9 && nose.y > 0 && nose.y < Math.min(a.y,b.y) &&
+            nose.x > Math.min(a.x,b.x) && nose.x < Math.max(a.x,b.x) &&
+            height-cy >= Math.hypot(span,tilt) * .22) {
+          x = Math.round(cx - tilt * .17);
+          y = Math.round(cy + span * .17);
+        }
+      }
     }
   }
   if (!(x >= 0 && x < width && y >= 0 && y < height)) throw new Error("Person out of frame");

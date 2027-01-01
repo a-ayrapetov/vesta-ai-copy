@@ -1,5 +1,10 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Follow the slope of both shoulders on a close selfie
+
+- Four near-identical tilted group selfies produced only one review. On three, the pose reader put the hips far below the image. Measuring clearance below the lower shoulder rejected a visible chest either during separation or during the final review. Keep the existing path when both sides have space. Otherwise require a high-confidence nose between and above the shoulders, and the same 22 percent clearance at the chest using the longer diagonal shoulder span. Step perpendicular to the shoulder line. No inferred hips are added to the picture.
+- Three measured layouts failed before this change. All 22 focused checks passed afterward, including mirror cases, missing or misplaced heads and shoulders, and insufficient space. In a local mobile browser all four evening shots reached a solo review. Nine of twelve real photos offered one crop each, up from six. The other three had touching or overlapping face regions and stayed blocked. These are clustered examples, not twelve independent scenes. Crops can still cut off clothing or include edge fragments. No photo upload or fitting draw was needed for this check.
+
 ## 2027-01-01 UTC | Recover a reviewable portrait when a group outline fails
 
 - The old picker could find both people, fail both masks and never try individual scans. A face crossing the frame edge could also block every choice. When nothing is usable, scan nonoverlapping areas independently. Use blank space for the detector on a tight crop. Never count that space as part of the subject or borrow pixels from a neighbor. Subtract the other known body masks, match face locations, then require an isolated torso and one person on recheck. Keep the original photo on the device. No automatic submission.

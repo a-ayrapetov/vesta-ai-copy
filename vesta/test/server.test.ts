@@ -2712,6 +2712,28 @@ test("live selfie: place the review marker inside the visible torso when the hip
   pts[23]=pts[24]={x:.5,y:.8,visibility:.99};
   expect(torsoPoint(pts,400,320)).toEqual({x:200,y:144});
 });
+test.each([
+  [984,928,.89,.87,.19,.62],
+  [912,944,.90,.83,.08,.72],
+  [928,944,.92,.87,.14,.72],
+])("close selfie: measure visible chest beneath the shoulder midpoint in a %i x %i tilted portrait",async(w,h,x1,y1,x2,y2)=>{
+  const {torsoPoint}=await import("../client/subjects");
+  const pts=Array.from({length:33},()=>({x:.5,y:1.8,visibility:.01}));
+  pts[0]={x:.71,y:.54,visibility:.99};
+  pts[11]={x:x1,y:y1,visibility:.99};
+  pts[12]={x:x2,y:y2,visibility:.99};
+  const center=torsoPoint(pts,w,h);
+  expect(center.y).toBeGreaterThan((y1+y2)*h/2);
+  expect(center.y).toBeLessThan(h);
+  expect(center.x).toBeLessThan((x1+x2)*w/2);
+  expect(center.x).toBeGreaterThan(x2*w);
+  const mirror=pts.map(p=>({...p,x:1-p.x}));
+  expect(torsoPoint(mirror,w,h)).toEqual({x:w-center.x,y:center.y});
+  for(const [id,field,n] of [[0,"visibility",.4],[0,"x",.02],[0,"y",.87],[11,"visibility",.39],[11,"y",1.08],[12,"y",.94]] as const){
+    const altered=pts.map((p,i)=>i===id?{...p,[field]:n}:p);
+    expect(()=>torsoPoint(altered,w,h)).toThrow("Person out of frame");
+  }
+});
 test("live selfie: a shirt follows visible shoulders when the hips are below the camera", async () => {
   const { cameraPose, tracked } = await import("../client/fittingShape");
   const model = Array.from({length:33},()=>({x:.5, y:1.2, visibility:.1}));
