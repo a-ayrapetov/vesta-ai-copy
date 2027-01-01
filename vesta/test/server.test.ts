@@ -2252,6 +2252,32 @@ test("cheaper means cheaper: the stylist sees the old prices and can cap one gar
   expect(String(aiCalls.filter(isPlan)[1].input.messages[1].content)).toContain(`${first.name} $${first.priceCents / 100}`);
 });
 
+test("fitting recovery: offer an immediate avatar for supported clothing ahead of a second upload", async () => {
+  const { canSketch } = await import("../client/fittingShape");
+  expect(canSketch("LINEN SHIRT - WHITE")).toBe(true);
+  expect(canSketch("Chino Pants - Navy")).toBe(true);
+  expect(canSketch("Shoulder bag")).toBe(false);
+  expect(canSketch("Bikini top")).toBe(false);
+  const { default: ui } = await import("../client/TryOn.tsx?raw");
+  expect(ui).toContain('selected.some(item => canSketch(item.name))');
+  expect(ui.indexOf("Preview on my avatar")).toBeGreaterThan(ui.indexOf("ref={refusal}"));
+  expect(ui.indexOf("Preview on my avatar")).toBeLessThan(ui.indexOf("<PhotoComparison photo="));
+});
+
+test("group cutout: keep a cropped figure flush against the lower edge and give shoulders room", async () => {
+  const { portraitFrame } = await import("../client/groupPhoto");
+  expect(portraitFrame(578,1100,true)).toEqual({width:891,height:1144,x:156,y:44});
+  expect(portraitFrame(578,1100,false)).toEqual({width:891,height:1188,x:156,y:44});
+  expect(portraitFrame(600,400,false)).toEqual({width:648,height:448,x:24,y:24});
+});
+
+test("group cutout: discard every background pixel and keep white garments visible against an opaque matte", async () => {
+  const { fillBackdrop } = await import("../client/groupPhoto");
+  const pixels = new Uint8ClampedArray([255,20,35,0,28,5,255,1]);
+  fillBackdrop(pixels);
+  expect(Array.from(pixels)).toEqual([214,211,207,255,214,211,207,255]);
+});
+
 test("private selection: offer isolated previews only when Try On detects a group", async () => {
   const { default: picker } = await import("../client/PersonPicker.tsx?raw");
   const { default: room } = await import("../client/TryOn.tsx?raw");

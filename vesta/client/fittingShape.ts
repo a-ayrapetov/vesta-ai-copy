@@ -1,3 +1,9 @@
+import { garmentOf } from "../worker/words";
+import { swimPiece } from "../shared/swim";
+
+export const layers = ["hosiery", "bottom", "dress", "top", "outerwear", "shoes"];
+export const canSketch = (name: string) => layers.includes(garmentOf(name)) && !swimPiece(name);
+
 // Front widths in a 1,000 unit sketch. A circumference is not a pattern or a size.
 // Approximate the outline with an oval, using the same vertical scale throughout.
 const limit = (n: number, low: number, high: number) => Math.max(low, Math.min(high, n));

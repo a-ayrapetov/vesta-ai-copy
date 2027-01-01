@@ -1,5 +1,11 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Isolated framing and a route around a failed preview
+
+- Start a selected portrait on opaque neutral pixels, include space for sleeves and preserve the lower edge of cropped photos. Recheck the isolated person on the device before offering the separate confirmation. Keep the original group out of fitting requests. Local detection can miss or merge people, especially if they overlap.
+- Offer a My Fit avatar beside a reviewable photo failure for supported clothing. Use the same selected items, show sample values where measurements are missing and keep review available. Opening or closing this sketch cannot trigger another upload.
+- Two fictional people in one image could each be isolated. Some real Workers AI trials of the white shirt on the second person passed. Others were withheld, including results with insufficient skin or pose confidence. Navy chinos on a shopper holding a stick also remained unreliable. A larger editor and experimental pixel blending did not show consistent gains in these trials. Keep the existing model order, acceptance thresholds and review budget.
+
 ## 2027-01-01 UTC | Local portrait choices, live sleeves and trousers
 
 - Only Try On offers individual previews after a group is detected. Use the checked isolated image as the button and the review source. Open a new solo review, require explicit consent again and discard the original on exit. Keep group actions off the main screen, chat and My Fit. Ambiguous or overlapping people may be missing and require a solo photo.

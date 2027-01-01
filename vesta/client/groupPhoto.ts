@@ -82,6 +82,26 @@ export async function closerLook(group: GroupPhoto, x: number, y: number) {
   return cutout({ source: tile, people, width, height, signal }, selected, Math.floor(ty) * width + Math.floor(tx));
 }
 
+/** An opaque studio background separates white and dark fabrics from the
+ * surround. No color or texture is sampled from the other people. */
+export function fillBackdrop(data: Uint8ClampedArray) {
+  for (let i = 0; i < data.length; i += 4) {
+    data[i] = 214;
+    data[i+1] = 211;
+    data[i+2] = 207;
+    data[i+3] = 255;
+  }
+}
+
+/** A narrow silhouette needs space for sleeves. End the image where the
+ * camera cut off a subject, without inventing a gap below the legs. */
+export function portraitFrame(w: number, h: number, cropped: boolean) {
+  const pad = Math.ceil(Math.max(w, h) * .04);
+  const full = h + 2 * pad;
+  const width = Math.max(w + 2 * pad, Math.ceil(full * .75));
+  return { width, height: cropped ? h + pad : full, x: Math.floor((width - w) / 2), y: pad };
+}
+
 /** Start blank. Copy only confident pixels from the chosen component.
  * Only this cutout is eligible for submission from the group picker. */
 export async function cutout(group: GroupPhoto, selected: number, tapped?: number): Promise<File | null> {
@@ -91,20 +111,21 @@ export async function cutout(group: GroupPhoto, selected: number, tapped?: numbe
   if (!part || (tapped !== undefined && !part.alpha[tapped])) return null;
   const w = part.right - part.left + 1, h = part.bottom - part.top + 1;
   const scale = Math.min(source.width / width, source.height / height, 1100 / Math.max(w, h));
-  const pad = Math.ceil(Math.max(w, h) * scale * .04);
-  const out = canvas(Math.round(w * scale) + 2 * pad, Math.round(h * scale) + 2 * pad);
+  const cols = Math.round(w * scale), rows = Math.round(h * scale);
+  const frame = portraitFrame(cols, rows, part.bottom === height - 1);
+  const out = canvas(frame.width, frame.height);
   const pen = out.getContext("2d")!;
   const pixels = pen.createImageData(out.width, out.height);
-  pixels.data.fill(255);
+  fillBackdrop(pixels.data);
   // Round outward in source pixels. Keep the original sampling grid and mask exactly.
   const left = Math.floor(part.left * source.width / width), top = Math.floor(part.top * source.height / height);
   const right = Math.ceil((part.right + 1) * source.width / width), bottom = Math.ceil((part.bottom + 1) * source.height / height);
   const input = source.getContext("2d")!.getImageData(left, top, right - left, bottom - top);
-  for (let y = pad; y < out.height - pad; y++) {
-    const gy = part.top + (y - pad) / scale;
+  for (let y = frame.y; y < frame.y + rows; y++) {
+    const gy = part.top + (y - frame.y) / scale;
     const sy = Math.floor(gy * source.height / height);
-    for (let x = pad; x < out.width - pad; x++) {
-      const gx = part.left + (x - pad) / scale;
+    for (let x = frame.x; x < frame.x + cols; x++) {
+      const gx = part.left + (x - frame.x) / scale;
       if (!part.alpha[Math.floor(gy) * width + Math.floor(gx)]) continue;
       const from = ((sy - top) * input.width + Math.floor(gx * source.width / width) - left) * 4;
       const to = (y * out.width + x) * 4;

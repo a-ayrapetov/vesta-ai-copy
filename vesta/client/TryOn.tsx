@@ -4,6 +4,7 @@ import type { Item } from "../shared/types";
 import { OfferColor, offerName, offerPrice } from "./Offers";
 import { Icon } from "./icons";
 import { PhotoButton } from "./PhotoButton";
+import { canSketch } from "./fittingShape";
 import { LocalFitting } from "./LocalFitting";
 import { PersonPicker } from "./PersonPicker";
 import { ANDROID_APP, fileFrom, IPHONE, Offline, photoAt, PhotoReviewRequired, shrink, wear } from "./api";
@@ -283,6 +284,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
   const finishedLook = !!picture && multiple;
   const choosing = multiple && (!photo || !!problem);
   const pieces = picture ? includedItems : items;
+  const offerAvatar = !!problem && retry === "review" && selected.some(item => canSketch(item.name));
   const photoAction = (
     <>
       {!photo && last && <button type="button" className="button last-photo" disabled={reading || writing} onClick={() => void reviewPhoto(last)}>
@@ -290,7 +292,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
       </button>}
       {retry === "offline" && photo && <button type="button" className="button" disabled={reading || writing}
         onClick={() => void retryOffline()}>Try again</button>}
-      {(retry === "review" || retry === "selection") && photo && <button type="button" className="button main" disabled={reading || writing}
+      {(retry === "review" || retry === "selection") && photo && <button type="button" className={offerAvatar ? "button" : "button main"} disabled={reading || writing}
         onClick={() => void reviewPhoto(photo)}>Review this photo again</button>}
     </>
   );
@@ -298,6 +300,12 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     <div className="tryon">
       <h2 id="sheet-name">{multiple ? "This look on you" : "Try it on"}</h2>
       {problem && <p ref={refusal} tabIndex={-1} role="alert">{problem}</p>}
+      {offerAvatar && <div className="actions">
+        <button type="button" className="button main" disabled={reading || writing} onClick={() => setMode("avatar")}>
+          <Icon name="fit" />Preview on my avatar
+        </button>
+        <span className="quiet small-print">See a sketch with My Fit measurements. No photo upload.</span>
+      </div>}
       {problem && (retry === "review" || retry === "front") && request && !solo && !reading && (
         <PhotoComparison photo={request.photo} items={request.items} />
       )}
@@ -351,9 +359,9 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
           <button type="button" className="button" disabled={reading || writing} onClick={() => setMode("camera")}>
             <Icon name="camera" />Use my camera
           </button>
-          <button type="button" className="button" disabled={reading || writing} onClick={() => setMode("avatar")}>
+          {!offerAvatar && <button type="button" className="button" disabled={reading || writing} onClick={() => setMode("avatar")}>
             <Icon name="fit" />Use an avatar
-          </button>
+          </button>}
         </>}
         {solo && <PersonPicker mode="tryon" file={solo.original} close={() => setSolo(undefined)}
           onCrop={solo.prior ? undefined : file => { setSolo(undefined); void choose(file, solo.preview); }}

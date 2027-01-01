@@ -1,20 +1,18 @@
 import { garmentOf } from "../worker/words";
-import { swimPiece } from "../shared/swim";
 import type { Item } from "../shared/types";
 import { photoAt } from "./api";
-import { proportions, tracked } from "./fittingShape";
+import { canSketch, layers, proportions, tracked } from "./fittingShape";
 
 export type Shape = ReturnType<typeof proportions>;
 type Canvas = CanvasRenderingContext2D;
 type Piece = { item: Item; kind: ReturnType<typeof garmentOf>; swatch: HTMLCanvasElement };
-const layers = ["hosiery", "bottom", "dress", "top", "outerwear", "shoes"];
 
 // Sample fabric, never paste a retailer's model onto the shopper. Pose detection on
 // the product runs locally. Flat lays use the centre. Keep video and product canvases
 // separate so a store image can never be included in a snapshot.
 async function swatch(item: Item, signal: AbortSignal): Promise<Piece | undefined> {
   const kind = garmentOf(item.name);
-  if (!layers.includes(kind) || swimPiece(item.name)) return;
+  if (!canSketch(item.name)) return;
   const source = photoAt(item.image, 512);
   const image = new Image();
   image.referrerPolicy = "no-referrer";

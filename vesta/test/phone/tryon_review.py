@@ -240,6 +240,13 @@ def check(browser, case):
                 send()
             expect(alert).to_have_text("Preview unavailable")
             shot("failed")
+            avatar = button("Preview on my avatar")
+            expect(avatar).to_be_in_viewport()
+            avatar.tap()
+            expect(page.locator(".sketch canvas")).to_be_visible(timeout=20000)
+            shot("fallback")
+            button("Back to try-on").tap()
+            assert len(attempts) == 1 and not saved_photo()
             expect(again).to_be_visible()
             assert not offline.count() and len(attempts) == 1
             compare = button("Compare with my photo")

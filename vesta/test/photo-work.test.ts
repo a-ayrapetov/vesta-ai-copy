@@ -149,10 +149,13 @@ test("a cutout reads only its part of an odd-sized source and keeps every sample
   expect(await cutout({ source, width, height, people: [{ x: 208, y: 90, mask }] }, 0)).toBeNull();
   expect(close).toHaveBeenCalledOnce();
   const scale = Math.min(sw / width, sh / height), pad = Math.ceil(100 * scale * .04);
+  const cols = Math.round(60 * scale), start = Math.floor((result.width - cols) / 2);
+  expect(result.height).toBe(Math.round(100 * scale) + pad);
+  expect(result.width).toBe(Math.ceil((result.height + pad) * .75));
   let mismatches = 0;
-  for (let y = pad; y < result.height - pad; y++) for (let x = pad; x < result.width - pad; x++) {
+  for (let y = pad; y < result.height; y++) for (let x = start; x < start+cols; x++) {
     const i = 4 * (y * result.width + x);
-    const sx = Math.floor((188 + (x - pad) / scale) * sw / width);
+    const sx = Math.floor((188 + (x - start) / scale) * sw / width);
     const sy = Math.floor((60 + (y - pad) / scale) * sh / height);
     if (result.data[i] !== sx % 255 || result.data[i + 1] !== sy % 255) mismatches++;
   }
