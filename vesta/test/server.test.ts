@@ -2700,6 +2700,24 @@ test.each([
   if(status===200)expect(r.headers.get("x-vesta-editor")).toBe(first===sold?"pruna":"flux");
 });
 
+test("last fitting: a response arriving after clear cannot re-create a local shortcut",async()=>{
+  const {recentFitting}=await import("../client/recentFitting");
+  const last=recentFitting();
+  const item={id:"23",image:JACKET,images:[JACKET],name:"Shirt",sizes:[],about:""};
+  const before=last.generation();
+  last.clear();
+  last.keep([item],{picture:new Blob(["preview"],{type:"image/jpeg"}),note:"",included:[item]},before);
+  expect(last.get([item])).toBeUndefined();
+});
+test("last fitting: require a complete reviewed response with the expected editor for replay",async()=>{
+  const {replayable}=await import("../client/recentFitting");
+  const res=(extra:Record<string,string>={},status=200)=>new Response("result",{status,headers:{"content-type":"image/jpeg","x-vesta-editor":"flux","x-vesta-included":"0,1",...extra}});
+  expect(replayable(res(),2,false)).toBe(true);
+  expect(replayable(res({"x-vesta-editor":"pruna","x-vesta-included":"0"}),1,true)).toBe(true);
+  expect(replayable(res({"x-vesta-editor":"pruna","x-vesta-included":"0"}),1,false)).toBe(false);
+  for (const reply of [res({},206),res({"x-vesta-editor":""}),res({"x-vesta-included":"0"}),res({"x-vesta-included":"1,0"}),res({"x-vesta-review":"photo"}),res({"x-vesta-editor":"other"}),res({"content-type":"image/svg+xml"}),res({"x-vesta-editor":"pruna"})])
+    expect(replayable(reply,2,true)).toBe(false);
+});
 test("last fitting: only the identical complete look can be reopened, only in memory", async () => {
   const { recentFitting } = await import("../client/recentFitting");
   const item = {id:"13",variantId:"10",image:JACKET,images:[JACKET],listedColor:"White",listedSize:"M",name:"Linen shirt",sizes:["M"],about:"",store:"Seller A"};

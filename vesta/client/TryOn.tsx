@@ -154,14 +154,15 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     setPicture(undefined);
     setProblem("");
     setRetry(undefined);
+    const started = recent.generation();
     const result = request.local
-      ? Promise.resolve({ ...request.local, address: URL.createObjectURL(request.local.picture), included: request.items })
+      ? Promise.resolve({ ...request.local, address: URL.createObjectURL(request.local.picture), included: request.items, canReplay: false })
       : wear(request.photo, request.items, request.allowBasics, stop.signal, request.allowPruna);
     result.then(
       (done) => {
         address = done.address;
         if (gone) return URL.revokeObjectURL(address);
-        if (!request.local && request.photo === me) recent.keep(request.items, done);
+        if (done.canReplay && request.photo === me) recent.keep(request.items, done, started);
         setMade(new File([done.picture], done.picture.type === "image/png" ? "Vesta look.png" : "Vesta look.jpg", { type: done.picture.type }));
         setIncludedItems(done.included);
         setNote(done.note);

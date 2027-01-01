@@ -3,6 +3,7 @@
 ## 2027-01-01 UTC | Reopen an approved fitting without another paid edit
 
 - Add View last try-on when the current tab still has the same unsaved photo and exactly the same items in order. Retain at most one complete, checked preview in tab memory for ten minutes. Changing the current photo, saving it or leaving the page clears the shortcut. Never reuse consent, send another upload or renew the timer on playback.
+- A late response after the page was hidden could recreate a cleared shortcut. Invalidate pending saves when clearing the preview. Require a complete successful response, the correct list of items, a permitted editor and a JPEG or PNG for replay. Old or partial responses have no shortcut.
 - With one approved image replayed in a 384 by 740 test, three local reopens required one initial request and no additional fitting requests. In separate real model comparisons the three matching indoor Pruna attempts passed and the three matching street attempts failed. The model remains opt-in. No cross-shopper storage or change to review thresholds.
 
 ## 2027-01-01 UTC | Reject invented shirt pockets

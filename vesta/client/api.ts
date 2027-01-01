@@ -1,3 +1,4 @@
+import { replayable } from "./recentFitting";
 import { drawPhoto } from "./photoCanvas";
 import { localKey, visitorScope } from "./workspace";
 import type { ChatEvent, ChatRequest, Item, Turn } from "../shared/types";
@@ -69,7 +70,7 @@ export async function suggestClosetName(id: string, photo: string, immediate = f
 }
 
 /** The shopper's photo, dressed in these pieces. The caller frees the address when done. */
-export async function wear(photo: string, items: Item[], allowBasics: boolean, signal?: AbortSignal, allowPruna = false): Promise<{ address: string; picture: Blob; note: string; included: Item[] }> {
+export async function wear(photo: string, items: Item[], allowBasics: boolean, signal?: AbortSignal, allowPruna = false): Promise<{ address: string; picture: Blob; note: string; included: Item[]; canReplay: boolean }> {
   const res = await send("POST", "tryon", { photo, allowBasics, ...(allowPruna ? {allowPruna:true} : {}), garments: items.map(i => ({
     name:i.name, image:i.image, listedColor:i.listedColor,
     ...(specialistPhoto(i.image) ? {selection:{id:i.id,url:i.url,priceCents:i.priceCents,listedSize:i.listedSize,variantId:i.variantId}} : {}),
@@ -89,7 +90,7 @@ export async function wear(photo: string, items: Item[], allowBasics: boolean, s
   }
   const warning = included.length < items.length && !note
     ? `Only ${included.length} of ${items.length} selected pieces are in this preview.` : note;
-  return { address: URL.createObjectURL(blob), picture: blob, note: warning, included };
+  return { address: URL.createObjectURL(blob), picture: blob, note: warning, included, canReplay: replayable(res, items.length, allowPruna) };
 }
 
 /** An old recommendation cannot be sent, or arrive as current, after a fit edit. */
