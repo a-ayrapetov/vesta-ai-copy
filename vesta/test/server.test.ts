@@ -2982,13 +2982,42 @@ test("dedicated fitting: untrusted result hosts stop the request and never reach
   expect(aiCalls.some(isTryOn)).toBe(false);
   expect(await balance(env.DB)).toBeGreaterThan(31000);
 });
-test("dedicated fitting: no preview when pose checks fail on both editors",async()=>{
+test("dedicated fitting: failed pose goes straight to review without paying for a different editor",async()=>{
   const image=await changedShirt();
-  const {browser,aiCalls}=await server({ai:c=>c.model==="pruna/p-image-try-on"?{result:{image}}:closeShirt({pose:.89})(c),env:{AI_GATEWAY:"vesta"}});
+  const {browser,aiCalls,env}=await server({ai:c=>c.model==="pruna/p-image-try-on"?{result:{image}}:closeShirt({pose:.89})(c),env:{AI_GATEWAY:"vesta"}});
   const reply=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));
   expect(reply.status).toBe(503);
+  expect(reply.headers.get("x-vesta-review")).toBe("photo");
+  expect(reply.data.message).toMatch(/pose/i);
   expect(aiCalls.filter(c=>c.model.includes("pruna"))).toHaveLength(1);
-  expect(aiCalls.filter(isTryOn)).toHaveLength(1);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(0);
+  expect(await balance(env.DB)).toBeLessThan(40000);
+});
+test("dedicated fitting: distinguish the first garment miss from a second pose miss without recording photos",async()=>{
+  const image=await changedShirt();
+  let second=false;
+  const {browser,aiCalls}=await server({env:{AI_GATEWAY:"vesta"},ai:c=>{
+    if (c.model==="pruna/p-image-try-on") return {result:{image}};
+    if (isTryOn(c)) second=true;
+    return closeShirt(second?{pose:.89}:{match3:.84})(c);
+  }});
+  const log=vi.spyOn(console,"log").mockImplementation(()=>{});
+  try {
+    const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));
+    expect(r.status).toBe(503);
+    expect(aiCalls.filter(isTryOn)).toHaveLength(1);
+    const events=log.mock.calls.filter(([s])=>typeof s==="string" && s.includes('"tryon":')).map(([s])=>JSON.parse(s));
+    expect(events).toEqual([
+      {tryon:1,editor:"pruna",stage:"garment",ms:expect.any(Number)},
+      {tryon:2,editor:"flux",stage:"pose",ms:expect.any(Number)}
+    ]);
+  } finally { log.mockRestore(); }
+});
+test("dedicated fitting: show the specialist first for one top and retain a clear Cloudflare-only choice",async()=>{
+  const {default: picker}=await import("../client/PersonPicker.tsx?raw");
+  expect(picker).toContain('className="button main" aria-describedby="shirt-privacy"');
+  expect(picker.indexOf("Try with Pruna AI")).toBeLessThan(picker.indexOf('onSolo("me", allowBasics)'));
+  expect(picker).toContain("Cloudflare only");
 });
 test("dedicated fitting: show optional sharing only at confirmation and start camera without a flat overlay",async()=>{
   const {default: picker}=await import("../client/PersonPicker.tsx?raw");
@@ -5361,14 +5390,14 @@ test("visitor mode never imports, writes or deletes personal data and leaves a m
 test("fitting allowance: keep the first review reason when a second draw cannot be funded",async()=>{
   const image=await changedShirt();
   const {browser,aiCalls,env}=await server({env:{AI_GATEWAY:"vesta",AI_DOLLARS_PER_DAY:"0.4625"},
-    ai:c=>c.model==="pruna/p-image-try-on"?{result:{image}}:closeShirt({pose:.89})(c)});
+    ai:c=>c.model==="pruna/p-image-try-on"?{result:{image}}:closeShirt({match3:.84})(c)});
   const reply=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));
   expect(reply.status).toBe(503);
   expect(aiCalls.filter(c=>c.model.includes("pruna"))).toHaveLength(1);
   expect(aiCalls.filter(isTryOn)).toHaveLength(0);
   expect(await balance(env.DB)).toBeLessThan(40000);
   expect(reply.headers.get("x-vesta-review")).toBeNull();
-  expect(reply.data.message).toMatch(/pose.*allowance/i);
+  expect(reply.data.message).toMatch(/match.*allowance/i);
   expect(reply.data.localOnly).toBe(true);
 });
 test("fitting allowance: check a visitor before sending a photo, never charge for checking",async()=>{

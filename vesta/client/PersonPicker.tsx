@@ -101,6 +101,7 @@ export function PersonPicker({ mode, file, close, onSolo, onCrop, shirt }: {
 
   const photoNotice = mode === "ask" ? (styling ? "Tap either choice to send the whole photo to Vesta now." :
     "If anyone is visible, cancel and choose a clearer solo photo. Sending shares the whole photo with Vesta.") :
+    shirt ? "Both choices send this photo to Vesta now for try-on." :
     "“Use my solo photo” sends this whole photo to Vesta now for try-on.";
   const reviewOptions = mode === "tryon" && <label className="keep coverage">
     <input type="checkbox" checked={allowBasics} onChange={e => setAllowBasics(e.target.checked)} />
@@ -141,14 +142,16 @@ export function PersonPicker({ mode, file, close, onSolo, onCrop, shirt }: {
             </label>
             <button type="button" className="button main" aria-describedby="photo-notice" disabled={clothingOnly !== file}
               onClick={() => clothingOnly === file && onSolo()}>Send clothing only</button>
-          </> :
-          <button type="button" aria-describedby="photo-notice" className="button main" onClick={() => onSolo("me", allowBasics)}>
-            Use my solo photo
-          </button>}
-        {mode === "tryon" && shirt && <>
-          <p id="shirt-privacy" className="quiet small-print">For this top, you can also send your photo to Pruna AI through Cloudflare. Providers may keep copies for up to 30 days. <PhotoPrivacy short /></p>
-          <button type="button" className="button" aria-describedby="shirt-privacy" onClick={() => onSolo("me", allowBasics, true)}>Try with Pruna AI</button>
-        </>}
+          </> : <>
+            {shirt && <>
+              <p id="shirt-privacy" className="quiet small-print">For one clear top, this lets Cloudflare send your photo to Pruna AI for fitting. Providers may keep copies for up to 30 days. <PhotoPrivacy short /></p>
+              <button type="button" className="button main" aria-describedby="shirt-privacy" onClick={() => onSolo("me", allowBasics, true)}>Try with Pruna AI</button>
+            </>}
+            <button type="button" aria-labelledby="solo-label" aria-describedby={shirt ? "solo-editor photo-notice" : "photo-notice"}
+              className={shirt ? "button" : "button main"} onClick={() => onSolo("me", allowBasics)}>
+              <span id="solo-label">Use my solo photo</span>{shirt && <small id="solo-editor">Cloudflare only</small>}
+            </button>
+          </>}
         <button type="button" className="link" onClick={close}>Cancel photo</button>
       </> : problem ? <>
         <p role="alert" className="problem">{problem}</p>

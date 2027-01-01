@@ -1,5 +1,11 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Offer dedicated shirt fitting first and stop buying a redraw on a Pruna pose miss
+
+- The prominent solo action always took the general editor path. For one selected top, show the sharing notice and Pruna action first, with Cloudflare only labeled on the separate solo button. No photo goes to Pruna without that specific choice and server eligibility checks. Other items keep their usual flow.
+- A failed Pruna pose check now withholds the draft and goes directly to review, comparison and avatar. Keep corrective garment retries, all safety checks and the original thresholds. Record the editor and a fixed check label alongside existing attempt timing, never the photo, prompt, link or score. The two historical jobs that ended at a FLUX pose check do not identify which check rejected their first drafts.
+- Three reproductions failed before this change. All 63 focused tests passed after it. At 384 by 740 in Chromium with a real portrait and intercepted responses, only the specialist button requested sharing, a pose failure offered the local choices, and three reopens triggered no new fitting. No new live quality claim.
+
 ## 2027-01-01 UTC | Keep exact My fit measurements on the device for recommendations and chat
 
 - Saving a profile or reopening My fit sent the saved numbers to the recommendations service. Similar items and stylist messages also included the saved profile. The phone now runs the same fit calculation used by the Worker and sends only the six validated matching categories. Keep exact values locally for the avatar, edits and checks for changes in other tabs. Message text is unchanged.

@@ -657,6 +657,8 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
     let model = useDev ? outfitEditor : MODELS[portrait || full || intricate || localized || (tries > 1 && !refocus) ? 1 : 0];
     const useShirt = !!construction && tries === 1;
     let dispatched = false;
+    // Fixed labels only. Keep each attempt distinct even if a retry fails differently.
+    let stage = "editor";
     let finish: Awaited<ReturnType<typeof reserveDrawing>> = null;
     try {
       // A generation must leave enough allowance for the two parallel checks.
@@ -684,6 +686,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
           new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(new DrawTimeout()), {once:true})),
         ]);
       } else image = await make(model, () => { dispatched = true; });
+      stage = "review";
       made++;
       if (Date.now() >= deadline) break;
       let bytes = Uint8Array.from(atob(image), (c) => c.charCodeAt(0));
@@ -691,6 +694,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         const edited = open(bytes);
         if (edited.width !== person.width || edited.height !== person.height ||
             edited.data.every((value, i) => value === person.data[i])) {
+          stage = "frame";
           why = "The editor returned an unchanged photo or a different frame. Your photo is unchanged.";
           break;
         }
@@ -735,17 +739,18 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         compare(review, { content_type: photo.contentType, base64: photo.base64 }, { content_type: contentType, base64: image }, { ...selection, detail, evidence, scene }),
         countHands(review, { contentType, base64: image }),
       ]);
-      console.log(JSON.stringify({ tryon: tries, ms: Date.now() - started }));
       if (!seen || hands === null) {
         why = "Trying on isn't working right now. Try again in a minute.";
         break;
       }
       if (seen.person < 0.5 || !isGrown(seen)) {
+        stage = "adult";
         why = "I couldn't verify that the preview shows one adult. Here's the look laid out instead.";
         break;
       }
       // Whatever a title or a photo made the model do: nobody is shown undressed
       if (seen.bare >= 0.5 || seen.covered < 0.9) {
+        stage = "coverage";
         why = "I couldn't verify clothing coverage in the preview. Try a different item or a clear, front-facing photo in opaque clothes.";
         if (change === "top" && !visible[0].part) {
           prompt += " Keep the shirt fully fastened, with opaque fabric across the chest, and preserve the original fully covered lower body. Never copy an open front from a store pose.";
@@ -754,6 +759,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       }
       if (seen.skin < 0.9 || seen.foreground < 0.9) {
         canReview = true;
+        stage = seen.skin < 0.9 ? "skin" : "foreground";
         why = seen.skin < 0.9 ? "I couldn't keep your skin appearance consistent. Your original photo is unchanged."
           : "The preview changed something in your hands or in front of you. Try a photo with your hands to the sides.";
         prompt += " Copy the original skin appearance and the position of all objects in front of the clothes exactly from image 0.";
@@ -761,12 +767,14 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       }
       if (seen.baseKept < 0.9) {
         canReview = true;
+        stage = "base";
         why = "I couldn't keep your original clothing unchanged while adding hosiery. Choose a photo with the hem and legs clearly visible.";
         prompt += " Keep the exact original lower garment, edges and coverage. Change only visible leg surfaces for hosiery. Do not invent clothing.";
         continue;
       }
       if ((change && seen.preserved < 0.9) || (!full && selection.keepRest && seen.rest < 0.9)) {
         canReview = true;
+        stage = "unselected";
         why = "The preview changed clothing you didn’t select. " + (garments.length > 1
           ? "Try one piece at a time or choose a photo where each piece will be visible."
           : "Try a photo where the rest of your outfit is clearly visible.");
@@ -780,12 +788,14 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       }
       if (hands > 2) {
         canReview = true;
+        stage = "hands";
         why = "The picture came out wrong this time. Try again, or use another photo.";
         prompt += " Important: the person has exactly two arms and two hands, in the same place as in image 0. The last try added a third.";
         continue;
       }
       if ((change || dressing) && seen.changed < 0.5) {
         canReview = true;
+        stage = "unchanged";
         why = "The new clothes didn't take this time. Try again, or try fewer pieces.";
         prompt += " Important: replace only the selected clothing with the new pieces. Leave everything else unchanged.";
         continue;
@@ -793,19 +803,25 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       // A change alone can be the wrong piece. Use the same exact-item bar as the store photo comparison.
       if (seen.selectedOnly < 0.9) {
         canReview = true;
+        stage = "layers";
         why = "I couldn't verify the selected swimsuit without extra layers. Choose another listing or photo.";
         prompt += " Show only the selected opaque outfit. Keep unselected accessories unchanged.";
         continue;
       }
       if (seen.pose < 0.9) {
         canReview = true;
-        why = croppedShirt ? "I couldn't keep your pose. Try a straight-on photo with both shoulders in view."
+        stage = "pose";
+        why = croppedShirt ? "I couldn't verify your pose. Try a straight-on photo with both shoulders in view."
           : "I couldn't verify your pose and proportions. Try a photo with your arms and legs clearly visible.";
+        // A different editor cannot resolve an uncertain shopper pose reliably.
+        // Return to the photo review and its local alternatives without a second charge.
+        if (useShirt) break;
         prompt += " Preserve every visible limb and the exact stance and proportions of image 0.";
         continue;
       }
       if (seen.print < 0.85 || seen.legs < 0.85) {
         canReview = true;
+        stage = "pattern";
         why = seen.print < 0.85
           ? "I couldn't verify the shirt design. Try a photo where the front of the shirt is visible."
           : "I couldn't verify the hosiery pattern. Try a photo with more of your legs visible.";
@@ -826,6 +842,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       }
       if (seen.match < 0.85) {
         canReview = true;
+        stage = "garment";
         why = "I couldn't match the selected pieces closely enough. Here's the look laid out instead.";
         prompt += " Important: show each selected piece with the exact color, cut, pattern and details from its own product photo. Keep everything else unchanged.";
         continue;
@@ -842,17 +859,20 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       // count cannot be offset by a high identity score or a better second draw.
       if (after && after.subjects !== "one") {
         canReview = true;
+        stage = "subjects";
         why = "I couldn't verify one person in the preview. Your original photo is unchanged.";
         break;
       }
       if ((portrait || croppedShirt) && (after?.hips || after?.feet)) {
         canReview = true;
+        stage = "crop";
         why = "I couldn't keep the original framing. Use a photo that shows your shoulders and chest.";
         prompt += " Keep the exact original crop. Do not add a waist, hips or feet.";
         continue;
       }
       if (after?.head && rendered && (after.head.bottom - after.head.top) / rendered.height < 0.7 * ((head.bottom - head.top) / person.height)) {
         canReview = true;
+        stage = "scale";
         why = "I couldn't get a picture that really looks like you this time. Try again, or use a photo from the knees up.";
         prompt += " Important: the last try moved the camera back and made up parts of the body that image 0 does not show. Frame it exactly like image 0.";
         continue;
@@ -860,6 +880,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       // A hat can obscure the haircut. It never excuses a different face.
       if (seen.face < 0.85 || (!hat && (seen.same < 0.85 || seen.hair < 0.75))) {
         canReview = true;
+        stage = "identity";
         why = "I couldn't get a picture that really looks like you this time. Try again, or use another photo.";
         // The model from a store photo took over. Without her head she can't
         if (made === 1 && reference) {
@@ -882,6 +903,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       if (pair?.changes.some(c => c === "extra hand" || c === "extra arm" || c === "extra wrap")) {
         // Never use a draft with invented anatomy or draped fabric as the new source.
         canReview = true;
+        stage = "anatomy";
         why = "I couldn't keep your pose and outfit accurate. Try a photo with both arms clearly visible.";
         prompt += " Keep two arms, no more than two hands and the original pose. Leave hidden hands hidden. No added shawl, wrap or fabric over the arms.";
         continue;
@@ -893,6 +915,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         || pair.preview.some(item => !requested(item) && !pair.original.includes(item)));
       if (pair && (pair.rest < 0.9 || pair.changes.length || inventoryMismatch)) {
         canReview = true;
+        stage = "accessories";
         why = "I couldn't keep your shoes and accessories consistent in this preview. Your selected piece is below.";
         if (single && made === 1 && (pair.changes.length || inventoryMismatch) && pair.proportions === "same" && pair.slim <= 0.35) {
           // The selected outfit and identity already passed. Correct the named discrepancy
@@ -917,19 +940,23 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         // A folded or open collar can show just one tip. Require the pair only
         // when both are confirmed on the store shirt. Do not buy a collar retry.
         if (construction.collarPoints === "both" && (actual === "unclear" || actual.collarPoints !== "both")) {
+          stage = "collar";
           why = "I couldn't match the collar buttons on the store shirt. Your photo is unchanged.";
           canReview = true;
           break;
         }
         if (actual === "unclear" || actual.pockets !== construction.pockets) {
+          stage = "pockets";
           why = "I couldn't match the pockets on the store shirt. Try another shirt or photo.";
           canReview = true;
           continue;
         }
       }
       if (pair ? pair.slim <= 0.35 && pair.proportions === "same" : seen.slim <= 0.35) {
+        stage = "approved";
         return new Response(bytes, { headers: { "content-type": contentType, "cache-control": "no-store", "x-vesta-included": included, "x-vesta-editor": useShirt ? "pruna" : "flux", ...(note ? { "x-vesta-note": note } : {}) } });
       }
+      stage = "proportions";
       why = "I couldn't keep your proportions in the picture. Here's the look laid out instead.";
       canReview = true;
       prompt += " Important: keep the full width of the waist, belly, hips, arms and thighs of image 0. The clothes are cut in exactly that size; a slimmer body is wrong.";
@@ -952,6 +979,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         : "Trying on isn't working right now. Try again in a minute.";
       break;
     } finally {
+      if (dispatched) console.log(JSON.stringify({ tryon: tries, editor: useShirt ? "pruna" : "flux", stage, ms: Date.now() - started }));
       // Settle once on success, refusal, retry or timeout. A lost acknowledgement
       // may be a committed refund. Do not refund again or purchase another draw.
       try {
