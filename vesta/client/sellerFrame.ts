@@ -23,9 +23,45 @@ export function sellerTop(poses: Point[][]): number | undefined {
   return top >= 80 && top <= 245 ? top : undefined;
 }
 
+// A fixed number of horizontal bounds from the public seller image only.
+// No image bytes, points on the face or shopper measurements in the hint.
+export function sellerOutline(poses: Point[][], mask: Float32Array, width: number, height: number) {
+  const top = sellerTop(poses);
+  if (!top || width < 160 || height < 300 || mask.length !== width * height) return;
+  const p = poses[0];
+  const mid = Math.round((p[11].x + p[12].x) * 500);
+  const y = Math.round((p[11].y + p[12].y) * 500);
+  const span = Math.round((p[11].x - p[12].x) * 1000);
+  // A wrist in front of the buttons needs an earlier cut. A wrist to the
+  // side can sit above a sleeve. The Worker checks the lower edge again.
+  const wrist = (i:15|16) => p[i].y*1000 + (Math.abs(p[i].x*1000-mid) < .5*span ? -75 : 20);
+  const bottom = Math.round(Math.min(wrist(15),wrist(16),p[23].y*1000-85,p[24].y*1000-85));
+  if (mid < 390 || mid > 610 || span < 330 || span > 600 || bottom < y+225 || bottom > 810) return;
+  const sides: number[] = [];
+  for (let i=0; i<=40; i++) {
+    const row = Math.floor((top + (bottom-top)*i/40)*height/1000) * width;
+    let l=0, r=width-1;
+    while (l<r && !(mask[row+l] >= .5)) l++;
+    while (r>l && !(mask[row+r] >= .5)) r--;
+    if (r-l < width*.07 || r-l > width*.95) return;
+    sides.push(Math.round(l*1000/width),Math.round((r+1)*1000/width));
+  }
+  return {mid, y, span, bottom, sides};
+}
+
+// Keep the original reference on the first attempt. Only vary it on a
+// confirmed retry of the same selection after a photo review refusal.
+export function retryOutline(
+  prior: {photo: string; items: readonly object[]; allowPruna: boolean} | undefined,
+  recovery: string | undefined, photo: string, items: readonly object[], allowPruna: boolean,
+) {
+  return !!prior?.allowPruna && allowPruna && recovery === "review" && prior.photo === photo &&
+    items.length === 1 && prior.items.length === 1 && items[0] === prior.items[0];
+}
+
 // This optional hint is derived solely from the public product. No shopper
 // pixels, model landmarks, cookies or referrer go to the retailer.
-export async function sellerFrame(address: string, signal?: AbortSignal) {
+export async function sellerFrame(address: string, signal?: AbortSignal, tryOutline = false) {
   try {
     const url = new URL(address);
     if (url.origin !== "https://cdn.shopify.com" || url.username || url.password || !url.pathname.startsWith("/s/files/")) return;
@@ -40,12 +76,12 @@ export async function sellerFrame(address: string, signal?: AbortSignal) {
     const stopped = new Promise<undefined>(resolve => { abandon = () => resolve(undefined); });
     stop.addEventListener("abort",abandon,{once:true});
     try {
-      return await Promise.race([stopped, inspectSeller(url,stop)]);
+      return await Promise.race([stopped, inspectSeller(url,stop,tryOutline)]);
     } finally { stop.removeEventListener("abort",abandon); }
   } catch { return; } // Optional. Preserve the full reference if unavailable.
 }
 
-async function inspectSeller(url: URL, stop: AbortSignal) {
+async function inspectSeller(url: URL, stop: AbortSignal, tryOutline: boolean) {
   const response = await fetch(url.href,{ method:"GET",signal:stop,credentials:"omit",redirect:"error",referrerPolicy:"no-referrer",headers:{accept:"image/jpeg,image/png"} });
   const type = response.headers.get("content-type")?.split(";")[0];
   const size = Number(response.headers.get("content-length"));
@@ -63,9 +99,15 @@ async function inspectSeller(url: URL, stop: AbortSignal) {
     grid.getContext("2d")!.drawImage(image,0,0,grid.width,grid.height);
   } finally { image.close(); }
   const {readPoses} = await import("./bodyPhoto");
-  const top = await readPoses(grid, r=>sellerTop(r.landmarks),stop);
-  if (!top || stop.aborted) return;
+  const result = await readPoses(grid, r=>{
+    const top = sellerTop(r.landmarks);
+    if (!top) return;
+    const mask = tryOutline ? r.segmentationMasks?.[0] : undefined;
+    const outline = mask && sellerOutline(r.landmarks,mask.getAsFloat32Array(),mask.width,mask.height);
+    return {top, outline};
+  },stop);
+  if (!result || stop.aborted) return;
   const digest = await crypto.subtle.digest("SHA-256", data);
   if (stop.aborted) return;
-  return {top,sha:Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,"0")).join("")};
+  return {...result,sha:Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,"0")).join("")};
 }

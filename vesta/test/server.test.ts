@@ -3101,6 +3101,87 @@ test.each(["eligible","stale","wider portrait","distant face","no hint","out of 
   expect(r.status).toBe(mode==="rejected output"?503:200);
   expect(aiCalls.filter(isTryOn)).toHaveLength(0);
 });
+test.each(["clear","bad pose","belt","cuff gap","dark","shadow","blocked chest","missing","too short","stale","narrow","jagged","oversize","wide shopper","patterned"] as const)(
+  "shirt outline: %s keeps the exact listing for approval",async mode=>{
+    const data=new Uint8Array(240*400*3).fill(65);
+    for(let y=0;y<400;y++)for(let x=0;x<240;x++){
+      const neck=Math.abs(x-120)<25&&y<(mode==="blocked chest"?245:149);
+      const cloth=y>=105&&x>=40&&x<200&&!neck&&!((mode==="belt"||mode==="cuff gap"&&y<267)&&y>=220&&x>=65&&x<90);
+      const shade=mode==="dark"||mode==="shadow"&&x<120;
+      const c=cloth ? (shade?45:225) : neck ? 107:65;
+      data.fill(c,3*(y*240+x),3*(y*240+x+1));
+    }
+    // A dark sewn button enclosed by fabric should survive.
+    for(let y=190;y<202;y++)data.fill(35,(y*240+115)*3,(y*240+126)*3);
+    const png=encodePng({width:240,height:400,data,channels:3});
+    const sha=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",new Uint8Array(png))),n=>n.toString(16).padStart(2,"0")).join("");
+    const image=await changedShirt();
+    const {browser,aiCalls}=await server({env:{AI_GATEWAY:"vesta"},
+      image:()=>new Response(new Uint8Array(png),{headers:{"content-type":"image/png"}}),
+      ai:c=>c.model==="pruna/p-image-try-on"?{result:{image}}:closeShirt({
+        pose:mode==="bad pose" ? .2 : .98,visibleFront:mode==="patterned" ? .99 : .1,
+      },{head:{left:32,right:65,top:4,bottom:mode==="wide shopper"?34:46}})(c)});
+    const sides:number[]=Array.from({length:mode==="oversize"?100:82},(_,i)=>i%2?830:170);
+    if(mode==="jagged")sides[50]=422;
+    const outline=mode==="missing"?undefined:{mid:500,span:mode==="narrow"?120:450,y:340,bottom:mode==="too short"?440:680,sides};
+    const sellerFrame={sha:mode==="stale"?"f".repeat(64):sha,top:200,outline};
+    const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment(mode==="patterned"?"Striped linen shirt":"White linen shirt")],allowPruna:true,sellerFrame}));
+    const draws=aiCalls.filter(c=>c.model==="pruna/p-image-try-on"||isTryOn(c));
+    expect(draws).toHaveLength(1);
+    expect(draws[0].input.person_image).toBe(PHOTO);
+    const ref=open(Uint8Array.from(atob(draws[0].input.garment_images[0].split(",")[1]),ch=>ch.charCodeAt(0)));
+    const isolated=mode==="clear"||mode==="bad pose";
+    expect([ref.width,ref.height]).toEqual(isolated?[510,408]:[mode==="stale"||mode==="wide shopper"?306:383,510]);
+    if(isolated){
+      const at=(x:number,y:number)=>ref.data[(x+y*ref.width)*4];
+      expect(at(255,54)).toBeGreaterThan(160);
+      expect(at(15,240)).toBeGreaterThan(160);
+      expect(at(175,240)).toBeGreaterThan(213);
+      expect(at(255,247)).toBeLessThan(57);
+    }
+    const catalog=btoa(String.fromCharCode(...png));
+    const original=aiCalls.find(c=>c.input.messages?.[0].content.startsWith("Inspect the construction"));
+    expect(original?.input.messages[1].content[0].image_url.url).toBe("data:image/png;base64,"+catalog);
+    const match=aiCalls.find(c=>isEyes(c)&&c.input.questions.match3);
+    expect(match?.input.images.at(-1).base64).toBe(catalog);
+    expect(r.status).toBe(mode==="bad pose"?503:200);
+  });
+
+test("shirt outline: require a fresh opt-in after review of the same photo and exact item",async()=>{
+  const {retryOutline}=await import("../client/sellerFrame");
+  const shirt={image:"shirt.jpg",size:"M"};
+  const prior={photo:"first",items:[shirt],allowPruna:true};
+  expect(retryOutline(prior,"review","first",[shirt],true)).toBe(true);
+  expect(retryOutline(undefined,undefined,"first",[shirt],true)).toBe(false);
+  for(const stage of [undefined,"offline","selection","isolate","local","front"])
+    expect(retryOutline(prior,stage,"first",[shirt],true)).toBe(false);
+  expect(retryOutline({...prior,allowPruna:false},"review","first",[shirt],true)).toBe(false);
+  expect(retryOutline(prior,"review","first",[shirt],false)).toBe(false);
+  expect(retryOutline(prior,"review","other",[shirt],true)).toBe(false);
+  expect(retryOutline(prior,"review","first",[{...shirt,size:"L"}],true)).toBe(false);
+  expect(retryOutline(prior,"review","first",[shirt,{}],true)).toBe(false);
+  expect(retryOutline({...prior,items:[shirt,{}]},"review","first",[shirt],true)).toBe(false);
+});
+
+test("shirt outline: only supply compact edges from one reliable public product pose",async()=>{
+  const {sellerOutline}=await import("../client/sellerFrame");
+  const points=Array.from({length:33},()=>({x:.5,y:.6,visibility:.99}));
+  for(const [i,x,y] of [[2,.42,.16],[5,.48,.16],[0,.44,.19],[9,.44,.22],[10,.47,.22],[11,.73,.37],[12,.27,.36],
+    [15,.75,.77],[16,.21,.8],[23,.64,.86],[24,.35,.82]])points[i]={x,y,visibility:.99};
+  const body=new Float32Array(256*512);
+  for(let y=0;y<512;y++)body.fill(.98,y*256+42,y*256+214);
+  const good=sellerOutline([points],body,256,512);
+  expect(good?.sides).toHaveLength(82);
+  expect(good).toMatchObject({mid:500,span:460,y:365,bottom:735});
+  points[16]={x:.45,y:.77,visibility:.99};
+  expect(sellerOutline([points],body,256,512)?.bottom).toBe(695);
+  expect(sellerOutline([points,points],body,256,512)).toBeUndefined();
+  expect(sellerOutline([points],body,255,512)).toBeUndefined();
+  expect(sellerOutline([points],body.fill(0),256,512)).toBeUndefined();
+  points[16].y=.43;
+  expect(sellerOutline([points],body.fill(.98),256,512)).toBeUndefined();
+});
+
 test.each(["deadline","cancel"])("seller portrait: a stalled decoder releases the fitting on %s", async mode=>{
   const {sellerFrame}=await import("../client/sellerFrame");
   const deadline = new AbortController(), cancel = new AbortController();

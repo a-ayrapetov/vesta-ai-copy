@@ -1,4 +1,5 @@
 import { privacy } from "./privacy";
+import { shirtOutline } from "./shirtFront";
 /** The public shop and the private app, API and MCP endpoint. */
 import * as z from "zod";
 import { https, itemSchema, listedColor } from "../shared/offer";
@@ -389,7 +390,8 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, 
       const input = await body(request, z.object({
         allowBasics: z.boolean().optional(),
         allowPruna: z.boolean().optional(),
-        sellerFrame: z.object({sha:z.string().regex(/^[a-f0-9]{64}$/),top:z.number().int().min(80).max(245)}).optional().catch(undefined),
+        sellerFrame: z.object({sha:z.string().regex(/^[a-f0-9]{64}$/),top:z.number().int().min(80).max(245),
+          outline:shirtOutline.optional().catch(undefined)}).optional().catch(undefined),
         photo: z.string().max(MAX_BODY),
         garments: z.array(z.object({ name: z.string().min(1).max(200), listedColor: listedColor.optional(),
           selection: z.object({id:z.string().max(90), url:https, priceCents:z.number().int().positive(), listedSize:z.string().max(20).optional(), variantId:z.string().max(80).optional()}).optional(),

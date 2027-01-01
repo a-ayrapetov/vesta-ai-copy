@@ -76,7 +76,7 @@ export async function suggestClosetName(id: string, photo: string, immediate = f
 }
 
 /** The shopper's photo, dressed in these pieces. The caller frees the address when done. */
-export async function wear(photo: string, items: Item[], allowBasics: boolean, signal?: AbortSignal, allowPruna = false, savedSource?: string): Promise<{ address: string; picture: Blob; note: string; included: Item[]; canReplay: boolean }> {
+export async function wear(photo: string, items: Item[], allowBasics: boolean, signal?: AbortSignal, allowPruna = false, savedSource?: string, tryOutline = false): Promise<{ address: string; picture: Blob; note: string; included: Item[]; canReplay: boolean }> {
   if (visitorScope) {
     // No photo, item or measurements in this request. A tab can close or be
     // cleared while the read is in flight. send() also rechecks ownership.
@@ -97,7 +97,7 @@ export async function wear(photo: string, items: Item[], allowBasics: boolean, s
       throw new PhotoReviewRequired(why + " Your photo stayed on this device.", undefined, "local");
     }
   }
-  const frame = allowPruna && items.length === 1 ? await sellerFrame(items[0].image, signal) : undefined;
+  const frame = allowPruna && items.length === 1 ? await sellerFrame(items[0].image, signal, tryOutline) : undefined;
   if (signal?.aborted) throw new Offline();
   const payload = { photo, allowBasics, ...(allowPruna ? {allowPruna:true, sellerFrame:frame} : {}), garments: items.map(i => ({
     name:i.name, image:i.image, listedColor:i.listedColor,

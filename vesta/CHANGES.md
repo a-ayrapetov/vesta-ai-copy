@@ -1,5 +1,11 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Vary the store reference on a confirmed shirt retry
+
+- A close portrait could go back to Pruna with the same seller's neck, hands and trouser pose. Keep the first reference. On a photo review refusal, let a fresh Pruna confirmation for the same photo and exact shirt supply edge positions from the existing public listing scan. The Worker checks its own copy of the listing, crops only eligible light plain shirt fronts, and falls back on uncertain edges or colors. The full listing remains the source for construction and final comparison. No extra automatic call or persistent photo.
+- The new reference took effect in two of 15 controlled cases including a pose rejection. The initial crop checks and the new retry control failed before implementation. 38 focused checks passed. At 384 by 740 a local interception with two real photos verified the confirmed repeat, Cloudflare only, cancel and replacement paths. No second submission on reopening.
+- Six of 31 public listings produced an alternate crop in a complete pass before the garment checks. A separate Clef comparison in both image orders found less of the seller and slightly less garment information in all six. The linen shirt detail scores fell from 0.9258 and 0.8928 to 0.8320 and 0.8271. Keep the original first. The effect on paid fittings remains unverified.
+
 ## 2027-01-01 UTC | Stop spending on a rejected shirt portrait
 
 - When the independent check of the shopper’s skin or foreground failed on a close Pruna portrait, the Worker still asked for a garment comparison and hand count. If coverage also failed it could pay for another drawing. Inspect the shopper for adult status and coverage, then end the request. A rejection carries no garment or identity approval. Keep every check on a potentially usable image and the existing behavior for the other editors.

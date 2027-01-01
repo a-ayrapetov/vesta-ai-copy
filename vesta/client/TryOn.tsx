@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { retryOutline } from "./sellerFrame";
 import { offerSizes } from "../shared/offerKey";
 import type { Item } from "../shared/types";
 import { OfferColor, offerName, offerPrice } from "./Offers";
@@ -85,7 +86,7 @@ export function TryOn({ items, originalCount = items.length, onBack }: { items: 
   const rows = items.flatMap((_, index) => excluded.includes(index) ? [] : [index + 1]);
   const selected = rows.map(row => items[row - 1]);
   // A send belongs to one confirmed photo and piece list. Editing the list cannot trigger it.
-  const [request, setRequest] = useState<{ photo: string; items: Item[]; rows: number[]; allowBasics: boolean; allowPruna: boolean; savedSource?: string; local?: Preview }>();
+  const [request, setRequest] = useState<{ photo: string; items: Item[]; rows: number[]; allowBasics: boolean; allowPruna: boolean; tryOutline?: boolean; savedSource?: string; local?: Preview }>();
   const photo = request?.photo;
   const [picture, setPicture] = useState<string>();
   const [made, setMade] = useState<File>();
@@ -161,7 +162,7 @@ export function TryOn({ items, originalCount = items.length, onBack }: { items: 
     const started = recent.generation();
     const result = request.local
       ? Promise.resolve({ ...request.local, address: URL.createObjectURL(request.local.picture), included: request.items, canReplay: false })
-      : wear(request.photo, request.items, request.allowBasics, stop.signal, request.allowPruna, request.savedSource);
+      : wear(request.photo, request.items, request.allowBasics, stop.signal, request.allowPruna, request.savedSource, request.tryOutline);
     result.then(
       (done) => {
         address = done.address;
@@ -198,7 +199,8 @@ export function TryOn({ items, originalCount = items.length, onBack }: { items: 
   const usePhoto = (preview: string, basics = false, allowPruna = false, savedSource?: string) => {
     if (!savedSource && preview !== saved) rememberMe(preview);
     setSolo(undefined);
-    setRequest({ photo: preview, items: selected, rows, allowBasics: basics, allowPruna, savedSource });
+    const tryOutline = retryOutline(request, retry, preview, selected, allowPruna);
+    setRequest({ photo: preview, items: selected, rows, allowBasics: basics, allowPruna, savedSource, tryOutline });
   };
 
   // A replacement may fail to decode or be cancelled. Retire the old request

@@ -1,6 +1,7 @@
 import { encode as encodePng } from "fast-png";
 import { shirtConstruction, fittedShirt, shirtDetails, protectPortrait, visibleShirtChange } from "./fittedShirt";
 import { pairReview } from "./pairReview";
+import { shirtFront, type ShirtOutline } from "./shirtFront";
 import { shirtLayer } from "./shirtLayer";
 import { currentListing, garmentFrame } from "./specialist";
 import { swimPiece } from "../shared/swim";
@@ -395,12 +396,12 @@ export function arrange(person: Picture, head: Box, garments: ({ name: string; p
   };
 }
 
-type SellerFrame = {sha:string;top:number};
+type SellerFrame = {sha:string;top:number;outline?:ShirtOutline};
 
 // Only the dedicated editor can use this optional crop. The caller keeps
 // the original product for construction checks, comparisons and any retry.
 async function portraitShirt(sold: {photo: {base64:string}; picture: Picture}, frame: SellerFrame,
-  body: NonNullable<Awaited<ReturnType<typeof readPerson>>>, height: number) {
+  body: NonNullable<Awaited<ReturnType<typeof readPerson>>>, height: number, plain: boolean) {
   // A low chin alone can also mean a distant person under a large sky.
   if (body.hips || body.feet || !body.chin || !body.head || body.chin < height * .4 ||
       body.head.bottom - body.head.top < height * .5) return;
@@ -411,6 +412,10 @@ async function portraitShirt(sold: {photo: {base64:string}; picture: Picture}, f
   const digest = await crypto.subtle.digest("SHA-256",bytes);
   const sha = Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,"0")).join("");
   if (sha !== frame.sha) return;
+  if (plain && frame.outline) {
+    const front=shirtFront(picture,frame.top,frame.outline,SMALL);
+    if (front) return front;
+  }
   return within(picture, SMALL, {left:0, right:picture.width, top:Math.floor(picture.height * frame.top / 1000), bottom:picture.height});
 }
 
@@ -684,7 +689,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   if (dedicated && !construction) throw new HttpError(503, "I couldn't check the store shirt. Please try again later.");
   if (construction) prompt += " " + shirtDetails(construction);
   const croppedReference = construction && sellerFrame && !products[0].panel && !frames[0]
-    ? await portraitShirt(visible[0], sellerFrame, body, person.height) : undefined;
+    ? await portraitShirt(visible[0], sellerFrame, body, person.height, portrait) : undefined;
   let why = "I couldn't get a picture that really looks like you this time. Try again, or use another photo.";
   let tries = 0, made = 0, canReview = false, refocus = false;
   // A second editor cannot preserve these exact portrait pixels.
