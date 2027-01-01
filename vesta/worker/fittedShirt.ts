@@ -2,7 +2,7 @@ import * as z from "zod";
 import { ask, aiOptions, canReviewImage, shirtEditor, type Photo } from "./ai";
 import type { Env } from "./env";
 import { toBase64 } from "./eyes";
-import { save, type Picture } from "./pictures";
+import { save, type Box, type Picture } from "./pictures";
 
 const counts = ["zero", "one", "two", "unclear"] as const;
 const collarPoints = ["both", "one", "neither", "unclear"] as const;
@@ -56,6 +56,78 @@ function monochrome({data}: Picture) {
 function photoTreatment(person: Picture) {
   if (!monochrome(person)) return "";
   return " The original photograph is black and white. Keep the face, skin, hair, surroundings and every other object exactly black and white with the original brightness, shadows and grain. Preserve all visible hands and objects. Use the shirt's real color only on the replacement shirt.";
+}
+
+// A provider may nudge the image by a pixel. Only compensate if the
+// upper frame strongly supports the same displacement. Never move pixels
+// in the image that goes to the reviewers or the shopper.
+function alignment(person: Picture, edited: Picture, chin: number) {
+  const {width,data}=person;
+  let best=Infinity, delta=0;
+  for (const step of [0,-1,1,width,-width,width-1,width+1,-width-1,1-width]) {
+    let error=0,count=0;
+    for(let y=1;y+1<chin;y+=7) for(let x=1;x+1<width;x+=7) {
+      const i=4*(y*width+x)+1;
+      error+=(data[i+step*4]-edited.data[i])**2;
+      count++;
+    }
+    if (!count) return 0;
+    if (!step && error<=25*count) return 0;
+    if (error/count<best) { best=error/count; delta=step*4; }
+  }
+  return best<=25 ? delta : 0;
+}
+
+// Estimate a small change in lighting or tint per channel using the same
+// upper frame. Ignore unreliable estimates, including nearly flat inputs.
+function lighting(person: Picture, edited: Picture, chin: number, delta: number, channel: number) {
+  let n=0,s=0,t=0,ss=0,st=0,tt=0;
+  for(let y=1;y+1<chin;y+=5) for(let x=1;x+1<person.width;x+=5) {
+    const i=4*(y*person.width+x)+channel;
+    const a=person.data[i+delta], b=edited.data[i];
+    n++; s+=a; t+=b; ss+=a*a; st+=a*b; tt+=b*b;
+  }
+  if (!n) return;
+  const variance=ss-s*s/n;
+  if (variance<n*100) return;
+  const gain=(st-s*t/n)/variance, offset=(t-gain*s)/n;
+  if (Math.abs(gain-1)>.2 || Math.abs(offset)>24 || tt-t*t/n-gain*gain*variance>25*n) return;
+  return {gain,offset};
+}
+
+// JPEG noise, a change above the chin or a global exposure shift alone
+// do not show a new shirt. Check complete 8x8 blocks in the upper body.
+// This can only veto a result. All identity and product reviews still apply.
+export function visibleShirtChange(person: Picture, result: Picture, head: Box, chin: number) {
+  const {width,height,data}=person;
+  if (result.width!==width || result.height!==height || !(chin>0 && chin<height)) return false;
+  const middle=(head.left+head.right)/2, span=(head.right-head.left)/1.6;
+  const delta=alignment(person,result,chin), margin=delta ? 1 : 0;
+  const bottom=Math.min(height-margin,chin+1.8*span);
+  const lights=[0,1,2].map(c=>lighting(person,result,chin,delta,c));
+  let changes=0, blocks=0, small=0;
+  for(let y=Math.ceil(chin/8)*8;y+8<=bottom;y+=8) {
+    // Include sleeves at shoulder height. Exclude the lower corners.
+    const reach=y<chin+(bottom-chin)*.7 ? 1.1*span : Math.min(width*.35,.9*span);
+    const left=Math.max(margin,middle-reach), right=Math.min(width-margin,middle+reach);
+    for(let x=Math.ceil(left/8)*8;x+8<=right;x+=8) {
+      let shift=0;
+      for(let c=0;c<3;c++) {
+        let a=0,b=0;
+        for(let v=y;v<y+8;v++) for(let i=4*(v*width+x)+c,end=i+32;i<end;i+=4) {
+          a+=data[i+delta];
+          b+=result.data[i];
+        }
+        const diff=Math.abs(a-b)/64, light=lights[c];
+        shift=Math.max(shift, light ? Math.min(diff,Math.abs((a*light.gain-b)/64+light.offset)) : diff);
+      }
+      // A small high-contrast detail, a narrow strip or a broad subtle shift.
+      if (shift>=16 || (shift>=9 && ++changes>=2)) return true;
+      if (shift>=3) small++;
+      blocks++;
+    }
+  }
+  return small>=Math.max(8,blocks*.15);
 }
 
 /** Leave a black and white selfie intact above the shirt. Use only the

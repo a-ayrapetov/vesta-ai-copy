@@ -6592,3 +6592,87 @@ test.each([["size S",1],["XL",0],["under $35",0]] as const)("traditional shirt k
   expect(storeCalls.some(c=>/kosovorotka/i.test(c.query))).toBe(true);
   expect(allItems(data)).toHaveLength(count);
 });
+
+// A changed file does not prove that the editor fitted a shirt.
+test.each(["recompressed", "tinted head", "restored head", "corner", "one speck", "real panel", "new trim"] as const)(
+  "portrait shirt evidence: %s", async mode => {
+    const {save} = await import("../worker/pictures");
+    const width=256, height=400;
+    const data=new Uint8Array(width*height*4);
+    for(let y=0;y<height;y++) for(let x=0;x<width;x++) {
+      const v=60+((y*5+x*2)%110);
+      data.set([v,v,mode==="tinted head"?v+10:v,255],4*(y*width+x));
+    }
+    const after=data.slice();
+    for(let y=0;y<height;y++) for(let x=0;x<width;x++) {
+      const j=4*(y*width+x);
+      if (mode==="tinted head" && y<135) after[j+1]+=42;
+      if (mode==="restored head" && y<165) after[j]+=16;
+      if (mode==="corner" && x<22 && y>350) after[j]+=83;
+      if (mode==="one speck" && x===128 && y===245) after[j]=240;
+      if (mode==="real panel" && y>=226 && Math.abs(x-128)<56) after[j+2]+=42;
+      if (mode==="new trim" && y>=220 && y<290 && x>=123 && x<128) after[j]+=84;
+    }
+    const photo="data:image/png;base64,"+Buffer.from(encodePng({width,height,data,channels:4})).toString("base64");
+    const image="data:image/jpeg;base64,"+Buffer.from(save({width,height,data:after})).toString("base64");
+    const {browser,aiCalls}=await server({env:{AI_GATEWAY:"vesta"},ai:c=>
+      c.model==="pruna/p-image-try-on" ? {result:{image}} :
+        closeShirt({}, {head:{left:29,right:70,top:7,bottom:46}})(c)});
+    const res=await (await browser()).send("POST","/api/tryon",wear({photo,garments:[garment("White linen shirt")],allowPruna:true}));
+    const changed=mode==="real panel"||mode==="new trim";
+    expect(res.status).toBe(changed?200:503);
+    if (!changed) {
+      expect(res.data.message).toMatch(/shirt|change/i);
+      expect(res.headers.get("x-vesta-review")).toBe("photo");
+      expect(aiCalls.some(c=>isEyes(c)&&c.input.questions.same)).toBe(false);
+    }
+    expect(aiCalls.filter(c=>c.model==="pruna/p-image-try-on")).toHaveLength(1);
+    expect(aiCalls.filter(isTryOn)).toHaveLength(0);
+  });
+
+// Changes to exposure alone do not show a different shirt.
+test.each(["exposure", "contrast", "sleeve", "subtle color", "button", "shift", "cast", "shifted trim", "outer sleeve"] as const)(
+  "portrait shirt evidence under compression: %s", async mode=>{
+    const {visibleShirtChange}=await import("../worker/fittedShirt");
+    const {save}=await import("../worker/pictures");
+    const width=288,height=400,chin=172, head={left:48,right:240,top:0,bottom:210};
+    const data=new Uint8Array(width*height*4), after=data.slice();
+    for(let y=0;y<height;y++) for(let x=0;x<width;x++){
+      const j=4*(y*width+x),v=mode.startsWith("shift") ? (x%16<8 ? 65 : 145) : 32+Math.floor((y*1.4+x*.43)%170);
+      data.set([v,v+8,v+5,255],j);
+      after.set(data.subarray(j,j+4),j);
+      if ((mode==="shift" || mode==="shifted trim") && x>0) after.set(data.subarray(j-4,j),j);
+      if (mode==="shifted trim" && x>143 && x<151 && y>210 && y<315) after[j]+=40;
+      if (mode==="cast") after[j]+=12;
+      if (mode==="outer sleeve" && x<28 && y>228 && y<298) after[j]+=56;
+      if (mode==="exposure" || mode==="contrast") {
+        for (let c=j;c<j+3;c++) after[c]=mode==="exposure"?data[c]+9:Math.round(data[c]*1.1-12);
+      }
+      if (mode==="sleeve" && x>=48 && x<64 && y>222 && y<300) after[j]+=45;
+      if (mode==="subtle color" && y>210 && Math.abs(x-144)<58) after[j+1]+=4;
+      if (mode==="button" && Math.hypot(x-139,y-239)<4) after[j]+=120;
+    }
+    const source={width,height,data};
+    const result=open(save({width,height,data:after}));
+    expect(visibleShirtChange(source,result,head,chin)).toBe(!["exposure","contrast","shift","cast"].includes(mode));
+  });
+
+test("portrait shirt evidence: restored portrait with only an exposure shift never buys a review",async()=>{
+  const {save}=await import("../worker/pictures");
+  const width=256,height=400;
+  const data=new Uint8Array(width*height*4), after=data.slice();
+  for (let j=0;j<data.length;j+=4) {
+    const v=40+Math.floor(j/4)%113;
+    data.set([v,v,v,255],j);
+    after.set([v+10,v+10,v+10,255],j);
+  }
+  const photo="data:image/png;base64,"+Buffer.from(encodePng({width,height,data,channels:4})).toString("base64");
+  const image="data:image/jpeg;base64,"+Buffer.from(save({width,height,data:after})).toString("base64");
+  const {browser,aiCalls}=await server({env:{AI_GATEWAY:"vesta"},ai:c=>
+    c.model==="pruna/p-image-try-on"?{result:{image}}:closeShirt({},{head:{left:29,right:70,top:7,bottom:46}})(c)});
+  const res=await (await browser()).send("POST","/api/tryon",wear({photo,garments:[garment("White linen shirt")],allowPruna:true}));
+  expect(res.status).toBe(503);
+  expect(res.headers.get("x-vesta-review")).toBe("photo");
+  expect(aiCalls.some(c=>isEyes(c)&&c.input.questions.same)).toBe(false);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(0);
+});

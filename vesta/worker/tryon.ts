@@ -1,5 +1,5 @@
 import { encode as encodePng } from "fast-png";
-import { shirtConstruction, fittedShirt, shirtDetails, protectPortrait } from "./fittedShirt";
+import { shirtConstruction, fittedShirt, shirtDetails, protectPortrait, visibleShirtChange } from "./fittedShirt";
 import { pairReview } from "./pairReview";
 import { shirtLayer } from "./shirtLayer";
 import { currentListing, garmentFrame } from "./specialist";
@@ -724,6 +724,14 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
             edited.data.every((value, i) => value === person.data[i])) {
           stage = "frame";
           why = "The editor returned an unchanged photo or a different frame. Your photo is unchanged.";
+          break;
+        }
+        // Estimate exposure before restoring the head. The shirt samples
+        // below the chin are never touched by portrait protection.
+        if (portrait && body.chin && !visibleShirtChange(person, edited, head, body.chin)) {
+          stage = "unchanged";
+          why = "I couldn't see a clear change to your shirt. Your original photo is unchanged.";
+          canReview = true;
           break;
         }
         // All downstream checks must inspect the exact final image.

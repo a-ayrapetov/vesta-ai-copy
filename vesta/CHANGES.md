@@ -1,5 +1,10 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Detect an unchanged shirt returned as a different JPEG
+
+- In the dedicated close portrait path, changing a few pixels or just the file compression could survive the old equality check. Six simulated successes without a visible shirt change passed that check and scripted positive reviews. A narrow new trim and a changed front panel were positive controls. Compare blocks across the shirt before restoring any portrait pixels. Account for exposure, color cast and a one-pixel shift only when supported by the upper frame. This is a rejection check only. An uncertain change stops with a review option and no paid retry. A visible change still needs all final image checks.
+- The 36 focused tests passed. Using two real original photos already approved for testing, the same code rejected 16 JPEG recompressions and detected changes in 12 earlier drawings across nine estimates of the head region per case. That measures visible changes alone. Some of those drawings have incorrect clothing. No new remote inference in the comparison. Faint color changes, off-center shirts and larger position shifts can still fool this estimate. Independent testing on one public portrait missed four changes of only two color levels.
+
 ## 2027-01-01 UTC | Give the shopper the local time of a confirmed daily reset
 
 - A visitor who had reached a shared request limit saw a generic service error. Keep the uncached availability answer compatible. When only waiting for a later UTC day can free a request count, include that next UTC midnight in the response headers without counters, keys, photos or balances. Do not predict a reset for temporary spending holds, an unavailable service, a malformed reply or an invalid date. The client independently checks the next UTC day and formats the date on the device. Keep the local comparison and measurement sketch available.
