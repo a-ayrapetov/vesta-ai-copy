@@ -329,7 +329,7 @@ async function visitorAPI(request: Request, env: Env, url: URL, ctx: ExecutionCo
   const limits = { day, device: "browser:" + await token("browser:" + visit.scope), network: "network:" + await token("network:" + network) };
   if (url.pathname === "/api/tryon-ready") {
     const available = !!env.AI && await data.canStartFitting(env.DB, limits, network,
-      Number(env.PICTURES_PER_ADDRESS) || 40, fittingLimit(env), minimumDrawing);
+      Number(env.PICTURES_PER_ADDRESS) || 40, fittingLimit(env), minimumDrawing(env));
     return Response.json({available}, {headers:{"cache-control":"private, no-store"}});
   }
   return api(request, { ...env, visitLimits: limits }, ctx, url, "visit:" + visit.scope);

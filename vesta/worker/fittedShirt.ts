@@ -38,18 +38,73 @@ export function shirtDetails({pockets:count, collarPoints}: Construction) {
   const tips = collarPoints === "both"
     ? " Fasten the button-down collar with one visible button on each collar tip, separate from the center row of buttons."
     : "";
-  return "The shirt has " + count + " chest pocket" + (count === "one" ? "" : "s") +
-    ". Copy its exact collar, button placement, sleeves, cuffs, pocket placement and visible trim. Do not add any decoration." + tips;
+  const chest = count === "zero"
+    ? "The shirt has zero chest pockets. Keep continuous fabric on each side of the front opening, without added patch edges or openings."
+    : "The shirt has " + count + " chest pocket" + (count === "one" ? "" : "s") + ". Copy the exact pocket placement.";
+  return chest + " Copy its exact collar, button placement, sleeves, cuffs and visible trim. Do not add any decoration." + tips;
+}
+
+// The assessor compares the shopper's actual appearance. Never infer the
+// original colors of a monochrome portrait or make a color photo grayscale.
+function monochrome({data}: Picture) {
+  for (let i=0; i<data.length; i+=4) {
+    if (data[i] !== data[i+1] || data[i] !== data[i+2]) return false;
+  }
+  return true;
+}
+
+function photoTreatment(person: Picture) {
+  if (!monochrome(person)) return "";
+  return " The original photograph is black and white. Keep the face, skin, hair, surroundings and every other object exactly black and white with the original brightness, shadows and grain. Preserve all visible hands and objects. Use the shirt's real color only on the replacement shirt.";
+}
+
+/** Leave a black and white selfie intact above the shirt. Use only the
+ * original pixels at their original positions, and only if the editor's
+ * framing and luminance still line up. Never touch the garment here. */
+export function protectPortrait(source: Picture, edited: Picture, chin: number): Picture | undefined {
+  const {width,height,data}=source;
+  if (!(chin >= height*.4 && chin <= height*.8) || width*height > 1_500_000 ||
+      edited.width!==width || edited.height!==height || !monochrome(source)) return;
+  const rows=Math.floor(chin);
+  const feather=Math.max(6,Math.round(rows*.05));
+  // Check each block so a similar background cannot hide a moved head.
+  let sum=0, squares=0;
+  for(let y=0;y<rows;y+=64) for(let x=0;x<width;x+=64){
+    let error=0, large=0;
+    const bottom=Math.min(rows,y+64),right=Math.min(width,x+64);
+    for(let j=y;j<bottom;j++)for(let i=x;i<right;i++){
+      const k=4*(j*width+i),v=data[k];
+      const gray=(77*edited.data[k]+150*edited.data[k+1]+29*edited.data[k+2]+128)>>8;
+      sum+=v;
+      squares+=v*v;
+      const diff=Math.abs(gray-v);
+      error+=diff;
+      if(diff>40)large++;
+    }
+    const size=(bottom-y)*(right-x);
+    if(error>size*16 || large>size*.08)return;
+  }
+  const count=width*rows;
+  if(squares/count-(sum/count)**2 < 144)return;
+  const out=edited.data.slice();
+  out.set(data.subarray(0,(rows-feather)*width*4));
+  for(let y=rows-feather;y<rows;y++){
+    const a=(rows-y)/(feather+1);
+    for(let k=4*width*y;k<4*width*(y+1);k++){
+      out[k]=Math.round(data[k]*a+out[k]*(1-a));
+    }
+  }
+  return {width,height,data:out};
 }
 
 /** Only an opt-in fitting may call this editor. Return bytes for the usual checks.
  * Never persist the signed result link or expose it to the browser. */
-export async function fittedShirt(env: Env, photo: Photo, shirt: Picture, construction: Construction, signal: AbortSignal) {
+export async function fittedShirt(env: Env, photo: Photo, shirt: Picture, construction: Construction, person: Picture, signal: AbortSignal) {
   const options = aiOptions({ ...env, AI_GATEWAY: "vesta-fitting" });
   const response = await env.AI!.run(shirtEditor.id as any, {
     person_image: `data:${photo.contentType};base64,${photo.base64}`,
     garment_images: ["data:image/jpeg;base64," + toBase64([save(shirt)])],
-    prompt: "Replace only the shirt with the product shown, preserving all other details of the original photograph and pose. " + shirtDetails(construction),
+    prompt: "Replace only the shirt with the product shown, preserving all other details of the original photograph and pose. " + shirtDetails(construction) + photoTreatment(person),
     turbo: false, output_format: "jpg", output_quality: 96, preserve_input_size: true,
   } as any, options) as unknown as { result?: { image?: string }; image?: string };
   if (signal.aborted) throw signal.reason;

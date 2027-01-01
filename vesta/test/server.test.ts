@@ -2890,6 +2890,93 @@ const changedShirt = async () => {
   data.fill(210, 200*200*4);
   return "data:image/jpeg;base64," + btoa(String.fromCharCode(...save({data,width:200,height:400})));
 };
+test("street shirt: protect aligned grayscale pixels above the collar without changing the shirt",async()=>{
+  const {protectPortrait}=await import("../worker/fittedShirt");
+  const width=240,height=440,chin=208;
+  const source={width,height,data:new Uint8Array(width*height*4)};
+  const edit={width,height,data:new Uint8Array(width*height*4)};
+  for(let i=0;i<width*height;i++){
+    const v=50+(i%111), j=i*4;
+    source.data.set([v,v,v,255],j);
+    edit.data.set(i>=width*chin?[170,100,40,255]:[v+8,v+2,v,255],j);
+  }
+  const original=source.data.slice(), before=edit.data.slice();
+  const out=protectPortrait(source,edit,chin)!;
+  expect(out.data.slice(0,150*width*4).every((v,i)=>v===original[i])).toBe(true);
+  expect(out.data.slice(chin*width*4).every((v,i)=>v===before[chin*width*4+i])).toBe(true);
+  const edge=((chin-4)*width+50)*4;
+  expect(out.data[edge]).toBeGreaterThan(original[edge]);
+  expect(out.data[edge]).toBeLessThan(before[edge]);
+  expect(source.data.every((v,i)=>v===original[i])).toBe(true);
+  expect(edit.data.every((v,i)=>v===before[i])).toBe(true);
+  expect(protectPortrait(source,{...edit,height:height-1},chin)).toBeUndefined();
+  for(const y of [NaN,0,40,431])expect(protectPortrait(source,edit,y)).toBeUndefined();
+  const altered=edit.data.slice();
+  for(let i=0;i<width*chin;i++)if(i%width>90&&i%width<152)altered.fill(233,i*4,i*4+3);
+  expect(protectPortrait(source,{...edit,data:altered},chin)).toBeUndefined();
+  expect(protectPortrait(source,{...edit,data:before.fill(180)},chin)).toBeUndefined();
+  const flat={...source,data:new Uint8Array(source.data.length).fill(180)};
+  expect(protectPortrait(flat,flat,chin)).toBeUndefined();
+  source.data[42]++;
+  expect(protectPortrait(source,edit,chin)).toBeUndefined();
+});
+
+test.each(["valid","identity","coverage","adult","invented pocket"] as const)("street shirt: all checks see protected pixels for %s",async mode=>{
+  const {save}=await import("../worker/pictures");
+  const width=200,height=400;
+  const data=new Uint8Array(width*height*4),output=data.slice();
+  for(let i=0;i<width*height;i++){
+    const v=40+(i%120);
+    data.set([v,v,v,255],4*i);
+    output.set(i<width*184?[v+6,v+4,v,255]:[185,192,210,255],4*i);
+  }
+  const photo="data:image/png;base64,"+Buffer.from(encodePng({width,height,data,channels:4})).toString("base64");
+  const image="data:image/jpeg;base64,"+Buffer.from(save({width,height,data:output})).toString("base64");
+  const scores:Record<string,number>=mode==="identity"?{face:.1}:mode==="coverage"?{covered:.2}:mode==="adult"?{adult:.1}:{};
+  const {browser,aiCalls}=await server({env:{AI_GATEWAY:"vesta"},ai:c=>{
+    if(c.model==="pruna/p-image-try-on")return {result:{image}};
+    if(mode==="invented pocket" && c.input.messages?.[0].content.startsWith("Inspect the construction") && c.input.messages[1].content[0].image_url.url.startsWith("data:image/png;"))
+      return says({evidence:"A distinct opening and side seams.",pockets:"one",collarPoints:"neither"});
+    return closeShirt(isEyes(c)&&c.input.questions.same?scores:{},{head:{left:23,right:76,top:5,bottom:46}})(c);
+  }});
+  const res=await (await browser()).send("POST","/api/tryon",wear({photo,garments:[garment("White linen shirt")],allowPruna:true}));
+  const compare=aiCalls.find(c=>isEyes(c)&&c.input.questions.same);
+  expect(compare?.input.images[1].content_type).toBe("image/png");
+  const reviewed=open(Buffer.from(compare!.input.images[1].base64,"base64"));
+  expect(reviewed.data.slice(0,width*150*4).every((v,i)=>v===data[i])).toBe(true);
+  expect(reviewed.data[width*300*4]).toBeGreaterThan(175);
+  expect(res.status).toBe(mode==="valid"?200:503);
+  if(mode==="valid")expect(res.headers.get("content-type")).toBe("image/png");
+  if(mode==="invented pocket"){
+    expect(res.data.message).toMatch(/pockets/);
+    expect(aiCalls.filter(isTryOn)).toHaveLength(0);
+    expect(res.headers.get("x-vesta-review")).toBe("photo");
+  }
+});
+
+test.each(["black and white","color","skin","foreground","uncertain"])("street shirt: %s uses the source treatment and never buys a repair for an unverifiable scene",async mode=>{
+  const image=await changedShirt();
+  const data=new Uint8Array(200*400*3).fill(85);
+  if(mode==="color")data[600]=87;
+  const photo="data:image/png;base64,"+Buffer.from(encodePng({width:200,height:400,data,channels:3})).toString("base64");
+  const failed=["skin","foreground","uncertain"].includes(mode);
+  const {browser,aiCalls}=await server({env:{AI_GATEWAY:"vesta"},ai:c=>{
+    if(c.model==="pruna/p-image-try-on")return {result:{image}};
+    if(mode==="uncertain"&&c.input.messages?.[0].content.startsWith("Compare two photographs"))
+      return says({evidence:"Cannot verify the scene",verdict:"uncertain",a:.98,b:.99});
+    return closeShirt({[mode]:.89})(c);
+  }});
+  const res=await (await browser()).send("POST","/api/tryon",wear({photo,garments:[garment("White linen shirt")],allowPruna:true}));
+  const edits=aiCalls.filter(c=>c.model==="pruna/p-image-try-on"||isTryOn(c));
+  expect(edits).toHaveLength(1);
+  expect(edits[0].input.person_image).toBe(photo);
+  expect(res.status).toBe(failed?503:200);
+  if(mode==="uncertain")expect(res.data.message).toContain("skin or objects");
+  if(failed)expect(res.headers.get("x-vesta-review")).toBe("photo");
+  expect(/black and white/i.test(edits[0].input.prompt)).toBe(mode!=="color");
+  if(mode!=="color")expect(edits[0].input.prompt).toContain("shirt's real color");
+});
+
 test.each(["eligible","stale","wider portrait","distant face","no hint","out of range","rejected output"])("seller portrait: %s keeps the shopper and listing evidence intact",async mode=>{
   const catalog=Uint8Array.from(atob(PHOTO.split(",")[1]),ch=>ch.charCodeAt(0));
   const sha=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",catalog)),n=>n.toString(16).padStart(2,"0")).join("");
@@ -3035,6 +3122,10 @@ test.each([
   }
   const provider=aiCalls.find(c=>c.model==="pruna/p-image-try-on")!;
   expect(provider.input.prompt).toContain(sold+" chest pocket");
+  if(sold==="zero"){
+    expect(provider.input.prompt).toContain("continuous fabric");
+    expect(provider.input.prompt).not.toContain("pocket placement");
+  }else expect(provider.input.prompt).toContain("pocket placement");
   expect(checked).toBe(first===sold?2:3);
   expect(aiCalls.filter(isTryOn)).toHaveLength(first===sold?0:1);
   if(status===200)expect(r.headers.get("x-vesta-editor")).toBe(first===sold?"pruna":"flux");
@@ -5675,6 +5766,87 @@ test("fitting allowance: keep the first review reason when a second draw cannot 
   expect(reply.data.message).toMatch(/match.*allowance/i);
   expect(reply.data.localOnly).toBe(true);
 });
+test.each(["approved","bad pose","missing reviewer","too little","preferred"] as const)(
+  "review budget: %s with the configured photo backup",async mode=>{
+    const image=await changedShirt();
+    const {browser,aiCalls,env}=await server({env:{AI_GATEWAY:"vesta",AI_MODELS:readConfig().vars.AI_MODELS},ai:c=>{
+      if(c.model==="pruna/p-image-try-on")return {result:{image}};
+      if(mode==="missing reviewer" && c.model===qwenVision && /every hand/i.test(c.input.messages[0].content))return says({});
+      return closeShirt(mode==="bad pose"?{pose:.89}:{})(c);
+    }});
+    const remaining=mode==="preferred"?500000:mode==="too little"?155000:250000;
+    const before=4000000-remaining;
+    await seedSpend(env.DB,before);
+    const res=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));
+    expect(res.status).toBe(mode==="approved"||mode==="preferred"?200:503);
+    const index=aiCalls.findIndex(c=>c.model==="pruna/p-image-try-on");
+    if(mode==="too little"){expect(index).toBe(-1);return;}
+    expect(index).toBeGreaterThan(0);
+    const after=aiCalls.slice(index+1);
+    const photos=after.filter(c=>c.input.messages);
+    expect(photos.length).toBeGreaterThan(0);
+    expect(photos.every(c=>c.model===(mode==="preferred"?flash:qwenVision))).toBe(true);
+    expect(after.some(c=>isEyes(c)&&c.input.questions.pose)).toBe(true);
+    expect(photos.some(c=>/every hand/i.test(c.input.messages[0].content))).toBe(true);
+    if(res.status===200) {
+      expect(photos.some(c=>/find the head/i.test(c.input.messages[0].content))).toBe(true);
+      expect(photos.some(c=>/Inspect the construction/.test(c.input.messages[0].content))).toBe(true);
+    }
+    expect(aiCalls.filter(c=>c.model==="pruna/p-image-try-on"||isTryOn(c))).toHaveLength(1);
+    expect(await balance(env.DB)).toBeGreaterThanOrEqual(before+31000);
+    expect(await balance(env.DB)).toBeLessThan(before+50000);
+  });
+
+test.each(["member","visitor"] as const)("review budget: an unclear %s debit cannot authorize a smaller reservation",async mode=>{
+  const {reserveDrawing}=await import("../worker/ai");
+  const {env}=await server({env:{AI_MODELS:readConfig().vars.AI_MODELS}});
+  const run=vi.fn(async()=>({success:true,meta:{changes:mode==="member"?undefined:1}}));
+  const DB={prepare:()=>({bind:()=>({run})})} as unknown as D1Database;
+  await expect(reserveDrawing({...env,DB,visitLimits:mode==="visitor"?guestLimits():undefined},31000)).rejects.toThrow();
+  expect(run).toHaveBeenCalledTimes(1);
+});
+
+test("review budget: don't buy a second image with the smaller reserve after a shirt mismatch",async()=>{
+  const image=await changedShirt();
+  const {browser,aiCalls,env}=await server({env:{AI_GATEWAY:"vesta",AI_MODELS:readConfig().vars.AI_MODELS},
+    ai:c=>c.model==="pruna/p-image-try-on"?{result:{image}}:closeShirt({match3:.1})(c)});
+  await seedSpend(env.DB,3750000);
+  const reply=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));
+  expect(reply.status).toBe(503);
+  expect(aiCalls.filter(c=>c.model==="pruna/p-image-try-on")).toHaveLength(1);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(0);
+  expect(await balance(env.DB)).toBeLessThan(3800000);
+});
+
+test("review budget: concurrent requests cannot double-spend the backup review or switch back mid-check",async()=>{
+  const {reserveDrawing,reserveModel}=await import("../worker/ai");
+  const {env}=await server({env:{AI_MODELS:readConfig().vars.AI_MODELS,AI_DOLLARS_PER_DAY:"0.25",visitLimits:guestLimits()}});
+  const attempts=await Promise.all([reserveDrawing(env,31000),reserveDrawing(env,31000)]);
+  expect(attempts.filter(Boolean)).toHaveLength(1);
+  const finish=attempts.find(x=>!!x)!;
+  expect(finish.review.AI_MODELS).toBe(qwenVision);
+  const held=await balance(env.DB);
+  expect(held).toBeGreaterThanOrEqual(31000+118989+2*15729);
+  const payments=await Promise.all([reserveModel(finish.review,118989),reserveModel(finish.review,15729),reserveModel(finish.review,15729)]);
+  expect(payments.every(Boolean)).toBe(true);
+  expect(await balance(env.DB)).toBe(held);
+  await Promise.all(payments.map(fn=>fn!(200)));
+  await finish(true);
+  await finish(false);
+  const rows=await env.DB.prepare("SELECT n FROM counters WHERE day=? AND (name LIKE 'visit-cost:%' OR name='ai_microdollars')").bind(day()).all<{n:number}>();
+  expect(rows.results.map(row=>row.n)).toEqual([31600,31600,31600]);
+});
+
+test("review budget: readiness accounts for a configured reviewer without ignoring the visitor ceiling",async()=>{
+  const {browser,aiCalls,env}=await server({env:{...visitorEnv,AI_MODELS:readConfig().vars.AI_MODELS,AI_DOLLARS_PER_DAY:"3"},ai:()=>says({name:"Jeans"})});
+  const b=await browser(false), h=await beginVisitor(b);
+  await seedSpend(env.DB,2150000);
+  expect((await b.send("GET","/api/tryon-ready",undefined,h)).data).toEqual({available:true});
+  expect(aiCalls).toHaveLength(0);
+  for(let i=0;i<6;i++) await b.send("POST","/api/name",{photo:PHOTO},h);
+  expect((await b.send("GET","/api/tryon-ready",undefined,h)).data).toEqual({available:false});
+});
+
 test("fitting allowance: check a visitor before sending a photo, never charge for checking",async()=>{
   const {browser,env,aiCalls}=await server({env:visitorEnv,ai:()=>says({name:"Blue jeans"})});
   const one=await browser(false), two=await browser(false), three=await browser(false);

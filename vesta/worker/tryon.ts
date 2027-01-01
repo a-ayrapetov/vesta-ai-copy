@@ -1,4 +1,5 @@
-import { shirtConstruction, fittedShirt, shirtDetails } from "./fittedShirt";
+import { encode as encodePng } from "fast-png";
+import { shirtConstruction, fittedShirt, shirtDetails, protectPortrait } from "./fittedShirt";
 import { pairReview } from "./pairReview";
 import { shirtLayer } from "./shirtLayer";
 import { currentListing, garmentFrame } from "./specialist";
@@ -12,7 +13,7 @@ import { swimPiece } from "../shared/swim";
  * Photos are never stored or logged, here or by Workers AI.
  */
 import * as z from "zod";
-import { ask, canReviewImage, drawingChecks, outfitEditor, shirtEditor, reserveDrawing, type Photo } from "./ai";
+import { ask, canReviewImage, minimumChecks, outfitEditor, shirtEditor, reserveDrawing, type Photo } from "./ai";
 import { spentToday } from "./data";
 import { HttpError, type Env } from "./env";
 import { checkPanel, compare, fullOutfit, inspect, loadPhoto, isGrown, toBase64, type TryOnSelection } from "./eyes";
@@ -39,7 +40,7 @@ const SHARE_OF_LIMIT = 0.8;
 // A positive answer never authorizes spending. The actual editor, reviews and
 // concurrent requests are still admitted atomically when we know the item.
 export const fittingLimit = (env: Env) => (Number(env.AI_DOLLARS_PER_DAY) || 0) * SHARE_OF_LIMIT;
-export const minimumDrawing = drawingChecks + Math.ceil(Math.min(...MODELS.map(m => m.dollars)) * 1e6);
+export const minimumDrawing = (env: Env) => minimumChecks(env) + Math.ceil(Math.min(...MODELS.map(m => m.dollars)) * 1e6);
 export class FittingAllowance extends HttpError {}
 
 export type Garment = Parameters<typeof currentListing>[0];
@@ -666,7 +667,10 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
     ? await portraitShirt(visible[0], sellerFrame, body, person.height) : undefined;
   let why = "I couldn't get a picture that really looks like you this time. Try again, or use another photo.";
   let tries = 0, made = 0, canReview = false, refocus = false;
-  while (tries++ < 3 && made < 2) {
+  // A second editor cannot preserve these exact portrait pixels.
+  // Keep the original review reason instead of charging for that switch.
+  let protectedPortrait = false;
+  while (!protectedPortrait && tries++ < 3 && made < 2) {
     const timeLeft = deadline - Date.now();
     if (timeLeft < MIN_DRAW_WINDOW_MS) break;
     const priorMismatch = canReview;
@@ -685,10 +689,12 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       // A generation must leave enough allowance for the two parallel checks.
       // Only a definite refusal can select a less expensive model before dispatch.
       const cost = useShirt ? shirtEditor.microdollars : "steps" in model ? model.cost(pictures, width, height) : Math.ceil(model.dollars * 1e6);
-      finish = await reserveDrawing(env, cost);
+      // Preserve the cheaper editor fallback before trying the smaller
+      // review reservation. Never use the extra headroom to buy a redraw.
+      finish = await reserveDrawing(env, cost, made === 0 && (useShirt || !("steps" in model)));
       if (!finish && !useShirt && "steps" in model) {
         model = MODELS[1];
-        finish = await reserveDrawing(env, Math.ceil(model.dollars * 1e6));
+        finish = await reserveDrawing(env, Math.ceil(model.dollars * 1e6), made === 0);
       }
       if (!finish) {
         const message = priorMismatch ? why + " There isn't enough AI allowance for a second preview."
@@ -703,7 +709,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         const signal = AbortSignal.timeout(until);
         dispatched = true;
         image = await Promise.race([
-          fittedShirt(env, photo, croppedReference ?? pictures[2], construction, signal),
+          fittedShirt(env, photo, croppedReference ?? pictures[2], construction, person, signal),
           new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(new DrawTimeout()), {once:true})),
         ]);
       } else image = await make(model, () => { dispatched = true; });
@@ -718,6 +724,18 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
           stage = "frame";
           why = "The editor returned an unchanged photo or a different frame. Your photo is unchanged.";
           break;
+        }
+        // All downstream checks must inspect the exact final image.
+        const locked = portrait && body.chin ? protectPortrait(person, edited, body.chin) : undefined;
+        if (locked) {
+          if (locked.data.every((v,i)=>v===person.data[i])) {
+            stage = "unchanged";
+            why = "The shirt didn't change. Your original photo is unchanged.";
+            break;
+          }
+          protectedPortrait = true;
+          bytes = new Uint8Array(encodePng({...locked,channels:4}));
+          image = toBase64([bytes]);
         }
       }
       if (localized && body.chin) {
@@ -780,9 +798,13 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       }
       if (seen.skin < 0.9 || seen.foreground < 0.9) {
         canReview = true;
-        stage = seen.skin < 0.9 ? "skin" : "foreground";
-        why = seen.skin < 0.9 ? "I couldn't keep your skin appearance consistent. Your original photo is unchanged."
+        // The pair reviewer withholds both scores when the shared verdict
+        // is uncertain. It cannot tell us which detail was responsible.
+        stage = seen.skin < 0.9 && seen.foreground < 0.9 ? "scene" : seen.skin < 0.9 ? "skin" : "foreground";
+        why = stage === "scene" ? "I couldn't verify the skin or objects in the preview. Your original photo is unchanged."
+          : seen.skin < 0.9 ? "I couldn't keep your skin appearance consistent. Your original photo is unchanged."
           : "The preview changed something in your hands or in front of you. Try a photo with your hands to the sides.";
+        if (useShirt) break;
         prompt += " Copy the original skin appearance and the position of all objects in front of the clothes exactly from image 0.";
         continue;
       }
@@ -967,7 +989,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
           break;
         }
         if (actual === "unclear" || actual.pockets !== construction.pockets) {
-          stage = "pockets";
+          stage = actual === "unclear" ? "pockets-unclear" : "pockets";
           why = "I couldn't match the pockets on the store shirt. Try another shirt or photo.";
           canReview = true;
           continue;

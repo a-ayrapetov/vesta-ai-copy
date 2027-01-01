@@ -142,6 +142,14 @@ export async function canStartFitting(db: D1Database, limits: VisitLimits, addre
   return rows.results.every(row => row.n <= caps.get(row.name)!);
 }
 
+// Only an acknowledged zero-row conditional write means there was no
+// reservation. A missing or partial receipt must not fund another attempt.
+function confirmedDebit(result: D1Result, expected: number) {
+  if (result.success !== true || (result.meta.changes !== 0 && result.meta.changes !== expected))
+    throw new Error("Could not confirm the allowance reservation");
+  return result.meta.changes === expected;
+}
+
 export async function admitVisit(db: D1Database, day: string, limits: VisitLimits, cost?: { amount: number; site: number }) {
   // The two privacy-preserving IDs rotate at midnight. Never debit new rows with old IDs.
   if (limits.day !== day || day !== today()) return false;
@@ -154,7 +162,7 @@ export async function admitVisit(db: D1Database, day: string, limits: VisitLimit
     "SELECT 1 FROM budgets b LEFT JOIN counters c ON c.day=?1 AND c.name=b.k WHERE COALESCE(c.n,0)+?2>b.ceiling" +
     ") ON CONFLICT(day, name) DO UPDATE SET n=n+excluded.n"
   ).bind(day, cost?.amount ?? 1, prefix + limits.device, prefix + limits.network, ...(cost ? [cost.site] : [])).run();
-  return result.meta.changes === (cost ? 3 : 2);
+  return confirmedDebit(result, cost ? 3 : 2);
 }
 
 /** Reserve before contacting AI. A single conditional write prevents two shoppers spending the same money.
@@ -163,10 +171,10 @@ export async function reserveAI(db: D1Database, limitDollars: number, maximum: n
   const limit = Math.floor(limitDollars * 1e6);
   if (!Number.isSafeInteger(limit) || !Number.isSafeInteger(maximum) || maximum <= 0 || maximum > limit) return null;
   const day = today();
-  const held = visit ? await admitVisit(db, day, visit, { amount: maximum, site: limit }) : (await db.prepare(
+  const held = visit ? await admitVisit(db, day, visit, { amount: maximum, site: limit }) : confirmedDebit(await db.prepare(
     "INSERT INTO counters (day, name, n) VALUES (?1, 'ai_microdollars', ?2) " +
     "ON CONFLICT (day, name) DO UPDATE SET n = n + ?2 WHERE n <= ?3 - ?2"
-  ).bind(day, maximum, limit).run()).meta.changes === 1;
+  ).bind(day, maximum, limit).run(), 1);
   if (!held) return null;
 
   let settled = false;

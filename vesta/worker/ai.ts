@@ -63,16 +63,31 @@ export function reserveModel(env: Env, maximum: number) {
     : reserveAI(env.DB, Number(env.AI_DOLLARS_PER_DAY), maximum, env.visitLimits);
 }
 
-export const drawingChecks = 315_000 + Math.ceil(65_536 * 0.24);
+const comparison = Math.ceil(65_536 * 0.24);
+export const drawingChecks = 315_000 + comparison;
+
+// A photo review uses at most 320 output tokens. Reserve the configured
+// backup's entire input window, two simultaneous comparisons and room for
+// an earlier check. Each actual call must still reserve its full maximum.
+const backup = MODELS[VISION];
+const backupChecks = Math.ceil(backup.context * backup.in + 320 * backup.out) + 3 * comparison;
+export function minimumChecks(env: Env) {
+  return modelOrder(env.AI_MODELS, true).includes(VISION) ? backupChecks : drawingChecks;
+}
 
 /** Hold the drawing and its checks together. Refunding before inspection lets
  * another request take the funds between the refund and the next debit. */
-export async function reserveDrawing(env: Env, cost: number) {
-  const checks = drawingChecks;
+export async function reserveDrawing(env: Env, cost: number, allowBackup = true) {
+  let checks = drawingChecks;
   if (!Number.isSafeInteger(cost) || cost <= 0 || !Number.isSafeInteger(cost + checks)) throw new RangeError("Invalid drawing price");
   const day = today();
   const limit = Number(env.AI_DOLLARS_PER_DAY);
-  const settle = await reserveAI(env.DB, limit, cost + checks, env.visitLimits);
+  const primary = await reserveAI(env.DB, limit, cost + checks, env.visitLimits);
+  // A rejected atomic debit is safe to retry. A thrown or uncertain write
+  // must stop here. Keep the same day, device, network and site ceilings.
+  if (!primary && allowBackup && day === today()) checks = minimumChecks(env);
+  const settle = primary ?? (checks < drawingChecks
+    ? await reserveAI(env.DB, limit, cost + checks, env.visitLimits) : null);
   if (!settle) return null;
   let available = checks;
   let closed = false;
@@ -106,7 +121,7 @@ export async function reserveDrawing(env: Env, cost: number) {
     closed = true;
     await settle((dispatched === false ? 0 : cost) + checks - available);
   };
-  return Object.assign(finish, { review: { ...env, reserveReview } });
+  return Object.assign(finish, { review: { ...env, AI_MODELS: primary ? env.AI_MODELS : VISION, reserveReview } });
 }
 
 // A refusal (3030) or shared quota (3036) applies to the entire question.
