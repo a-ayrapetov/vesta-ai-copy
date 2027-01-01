@@ -42,6 +42,7 @@ describe("production release", () => {
     { assets: { ...config.assets, binding: "OTHER" } },
     { name: "other" }, { d1_databases: [{ binding: "DB", database_name: "vesta", database_id: "other" }] },
     { r2_buckets: [{ binding: "PHOTOS", bucket_name: "other" }] },
+    { vars: { ...config.vars, AI_GATEWAY: "default" } }, { vars: { ...config.vars, AI_GATEWAY: undefined } },
     { vars: { ...config.vars, AI_DOLLARS_PER_DAY: "6" } }, { assets: { run_worker_first: false } },
     { routes: ["example.invalid/*"] },
     { vars: { ...config.vars, SITE_KEY: "must never be a plain variable" } },

@@ -257,7 +257,7 @@ async function storeSearch(request: Request, env: Env, url: URL): Promise<Respon
 
 const VISIT_PAGES = new Set(["/", "/fit", "/closet", "/saved"]);
 const VISIT_FILES = new Set(["/vendor/mediapipe/vision_wasm_internal.js", "/vendor/mediapipe/vision_wasm_internal.wasm",
-  "/models/pose_landmarker_full.task"]);
+  "/models/pose_landmarker_full.task", "/models/blaze_face_short_range.tflite", "/models/blaze_face_license.txt"]);
 const VISIT_ACTIONS = new Set(["POST /api/chat", "POST /api/search", "POST /api/similar",
   "POST /api/tryon", "POST /api/picks", "POST /api/name", "GET /api/ideas"]);
 

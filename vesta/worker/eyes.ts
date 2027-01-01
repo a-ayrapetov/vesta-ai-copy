@@ -6,7 +6,7 @@
  */
 import { specialistPhoto } from "../shared/specialist";
 import { approvedImage } from "./specialist";
-import { reserveModel } from "./ai";
+import { aiOptions, reserveModel } from "./ai";
 import { spentToday } from "./data";
 import type { Env } from "./env";
 import type { Garment } from "./words";
@@ -95,7 +95,7 @@ async function judge(env: Env, state: string, images: Picture[], questions: Reco
       return null;
     }
     const result: any = await Promise.race([
-      env.AI!.run(MODEL as any, { model: "clef-2", state, images, questions: Object.fromEntries(Object.entries(questions).map(([id, instructions]) => [id, { type: "noul", instructions }])) } as any),
+      env.AI!.run(MODEL as any, { model: "clef-2", state, images, questions: Object.fromEntries(Object.entries(questions).map(([id, instructions]) => [id, { type: "noul", instructions }])) } as any, aiOptions(env)),
       new Promise((_, no) => setTimeout(() => no(new Error("too slow")), left)),
     ]);
     const tokens = result?.usage?.input_tokens;

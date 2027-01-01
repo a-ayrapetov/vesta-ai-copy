@@ -603,9 +603,14 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
     if (remaining < MIN_DRAW_WINDOW_MS) throw new Error("No time left for review");
     // Keep a review margin. A timed-out dispatch may still be running at the provider.
     const left = Math.min("steps" in model ? 35_000 : TIMEOUT_MS, remaining - 5_000);
+    // Workers AI rejects ReadableStreams with the JSON gateway option.
+    // Route FLUX via the same binding using the gateway request headers instead.
+    const routing = env.AI_GATEWAY ? { extraHeaders: {
+      "cf-aig-gateway-id": env.AI_GATEWAY, "cf-aig-skip-cache": "true", "cf-aig-collect-log": "false",
+    }} : undefined;
     markSent();
     const result: any = await Promise.race([
-      env.AI!.run(id as any, { multipart: { body: packed.body, contentType: packed.headers.get("content-type") } } as any),
+      env.AI!.run(id as any, { multipart: { body: packed.body, contentType: packed.headers.get("content-type") } } as any, routing),
       new Promise((_, no) => setTimeout(() => no(new DrawTimeout()), left)),
     ]);
     if (!result?.image) throw new Error("no picture in the reply");
@@ -780,7 +785,8 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       }
       // A selfie that came back as a whole person: the face is right, the body is somebody else's. The head gives it away, it got
       // smaller. Asking the eyes was too close to call: a good picture scored 0.43 (2026-12-25)
-      const after = body.hips ? null : await readPerson(review, { contentType: photo.contentType, base64: image }, { ...person, width: side(person.width), height: side(person.height) });
+      const rendered = body.hips ? null : open(bytes);
+      const after = rendered ? await readPerson(review, { contentType, base64: image }, rendered) : null;
       if (!body.hips && !after?.head) {
         why = "Trying on isn't working right now. Try again in a minute.";
         break;
@@ -791,7 +797,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         prompt += " Keep the exact original crop. Do not add a waist, hips or feet.";
         continue;
       }
-      if (after?.head && (after.head.bottom - after.head.top) / side(person.height) < 0.7 * ((head.bottom - head.top) / person.height)) {
+      if (after?.head && rendered && (after.head.bottom - after.head.top) / rendered.height < 0.7 * ((head.bottom - head.top) / person.height)) {
         canReview = true;
         why = "I couldn't get a picture that really looks like you this time. Try again, or use a photo from the knees up.";
         prompt += " Important: the last try moved the camera back and made up parts of the body that image 0 does not show. Frame it exactly like image 0.";

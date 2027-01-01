@@ -53,15 +53,16 @@ export function PersonPicker({ mode, file, close, onSolo, onCrop }: {
     void import("./groupPhoto").then(async m => {
       const data = await m.groupPhoto(file, signal);
       if (signal.aborted) return;
-      if (data.people.length > 1) {
+      if (data.group) {
         // A group never enters the submit-ready state. The shopper chooses a
         // specific image, not a position that can shift as the layout changes.
         if (mode === "tryon" && onCrop) {
           setSeparating(true);
           const options = [];
-          for (let index = 0; index < data.people.length; index++) {
+          const portraits = await m.separatePortraits(data);
+          for (let index = 0; index < portraits.length; index++) {
             if (signal.aborted) return;
-            const isolated = await m.cutout(data, index).catch(() => null);
+            const isolated = portraits[index];
             if (!isolated || signal.aborted) continue;
             const url = URL.createObjectURL(isolated);
             urls.push(url);

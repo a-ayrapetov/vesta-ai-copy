@@ -2260,6 +2260,17 @@ const closeShirt = (scores: Record<string,number> = {}, view: Record<string,unkn
     ? says({ head:{left:32,top:4,right:65,bottom:38},hips:false,feet:false,subjects:"one",chest:"clear",layered:false,...view })
     : dresser({visibleFront:.1,...scores})(call);
 
+test("close portrait: the last head check uses the returned file format",async()=>{
+  const { encode } = await import("fast-png");
+  const png = encode({width:200,height:400,data:new Uint8Array(200*400*3).fill(120),channels:3});
+  const {browser,aiCalls}=await server({ai: c => isTryOn(c) ? {image:btoa(String.fromCharCode(...png))} : closeShirt()(c)});
+  const response=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")]}));
+  expect(response.status).toBe(200);
+  const shots=aiCalls.filter(c=>!isEyes(c)&&!isTryOn(c)&&/find the head/i.test(c.input.messages[0].content));
+  expect(shots).toHaveLength(2);
+  expect(JSON.stringify(shots[1].input.messages)).toContain("data:image/png;base64,");
+});
+
 test("close portrait: a plain shirt needs an unobstructed upper chest and a separate product check",async()=>{
   const {browser,aiCalls}=await server({ai:closeShirt()});
   const reply=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")]}));
@@ -2358,7 +2369,10 @@ test("private selection: offer isolated previews only when Try On detects a grou
   const { default: room } = await import("../client/TryOn.tsx?raw");
   const { default: chat } = await import("../client/Ask.tsx?raw");
   expect(picker).toContain("Only the preview you confirm");
-  expect(picker).toContain("cutout(");
+  expect(picker).toContain("separatePortraits(data)");
+  const {default: groups} = await import("../client/groupPhoto.ts?raw");
+  expect(groups).toContain("cutout(photo, i)");
+  expect(groups).toContain("cutout({source: tile");
   expect(room).toContain("onCrop=");
   expect(chat).not.toContain("onCrop=");
 });
@@ -2395,6 +2409,26 @@ test("private selection: live sleeves follow visible elbows and wrists and omit 
   expect(arms?.[0].elbow.x).toBeCloseTo(.78*320);
 });
 
+test("real groups: a second face prevents an original from reaching the solo form even when bodies are missed",async()=>{
+  const {requiresIsolation,faceLanes}=await import("../client/subjects");
+  expect(requiresIsolation(0,2)).toBe(true);
+  expect(requiresIsolation(1,2)).toBe(true);
+  expect(requiresIsolation(2,0)).toBe(true);
+  expect(requiresIsolation(1,1)).toBe(false);
+  const lanes=faceLanes([{x:512,width:287},{x:216,width:227}],1024);
+  expect(lanes).toHaveLength(2);
+  expect(lanes[0].left).toBe(0);
+  expect(lanes[0].right).toBeLessThanOrEqual(lanes[1].left);
+  expect(lanes[0].right).toBeGreaterThan(443);
+  expect(lanes[1].left).toBeLessThan(512);
+  expect(lanes[1].right).toBe(1024);
+  expect(faceLanes([{x:0,width:404},{x:398,width:287}],768)).toEqual([]);
+  expect(faceLanes([{x:120,width:90},{x:NaN,width:100}],500)).toEqual([]);
+  expect(faceLanes([{x:120,width:90}],500)).toEqual([]);
+  const {default:picker}=await import("../client/PersonPicker.tsx?raw");
+  expect(picker).toContain("data.group");
+  expect(picker).toContain("separatePortraits");
+});
 test("live selfie: cropped sleeve coverage follows the silhouette beyond both shoulder joints",async()=>{
   const { shoulderPanel }=await import("../client/fittingShape");
   expect(shoulderPanel("Button-down Oxford shirt")).toBe(true);
@@ -2496,9 +2530,29 @@ test("simpler fitting: three options, private photo notices and no group picker"
 
 // ---------- try it on ----------
 
-test("fitting room release: the approved daily ceiling is two dollars", async () => {
+test("fitting room release: the approved daily ceiling is three dollars", async () => {
   const { default: config } = await import("../wrangler.jsonc?raw");
-  expect(config).toMatch(/"AI_DOLLARS_PER_DAY":\s*"2"/);
+  expect(config).toMatch(/"AI_DOLLARS_PER_DAY":\s*"3"/);
+});
+
+test("prepaid gateway: every live fitting call opts out of logging, caching and automatic retries", async () => {
+  const { browser, env } = await server({ai: dresser(), env: { AI_GATEWAY: "vesta" }});
+  const run = vi.spyOn(env.AI!, "run");
+  const result = await (await browser()).send("POST", "/api/tryon", wear({garments:[garment("LINEN SHIRT - WHITE")]}));
+  expect(result.status).toBe(200);
+  expect(run.mock.calls.some(([model]) => String(model).includes("clef"))).toBe(true);
+  expect(run.mock.calls.some(([model]) => String(model).includes("flux"))).toBe(true);
+  expect(run.mock.calls.some(([model]) => String(model).includes("deepseek"))).toBe(true);
+  for (const [, request, options] of run.mock.calls) {
+    if (request && typeof request === "object" && "multipart" in request) {
+      // Cloudflare rejects streamed FLUX inputs with the JSON-only gateway option.
+      expect(options).toEqual({extraHeaders:{"cf-aig-gateway-id":"vesta","cf-aig-skip-cache":"true","cf-aig-collect-log":"false"}});
+      continue;
+    }
+    expect(options).toEqual({gateway:{id:"vesta",skipCache:true,collectLog:false,retries:{maxAttempts:1}}});
+  }
+  const {default: settings} = await import("../wrangler.jsonc?raw");
+  expect(settings).toMatch(/"AI_GATEWAY":\s*"vesta"/);
 });
 
 test("fitting room release: shopper identity and coverage never see a store model for a single shirt", async () => {
@@ -4616,6 +4670,7 @@ const visitorEnv = {
   ASSETS: shopAssets(r => {
     const path = new URL(r.url).pathname;
     if (path === "/shop/index.html") return shopHTMLResponse();
+    if (path === "/models/blaze_face_short_range.tflite") return new Response("face model", {headers:{"content-type":"application/octet-stream"}});
     if (path === "/sw.js" || path === "/assets/main.js") return new Response("app", { headers: { "content-type": "application/javascript" } });
     return shopHTMLResponse(guestPage);
   }),
@@ -4745,6 +4800,15 @@ test("private API reads cannot replay a previous account's photos or saved items
   }
 });
 
+test("real groups: expose only the pinned face model to active visitors",async()=>{
+  const {browser}=await server({env:visitorEnv});
+  const one=await browser(false);
+  const path="/models/blaze_face_short_range.tflite";
+  expect((await one.send("GET",path)).status).toBe(401);
+  await beginVisitor(one);
+  expect((await one.send("GET",path)).status).toBe(200);
+  expect((await one.send("GET","/models/secret.tflite")).status).toBe(401);
+});
 test("visitor mode binds the same isolated browser to the app pages but excludes privileged routes", async () => {
   const { browser, env, aiCalls } = await server({ env: visitorEnv });
   const one = await browser(false), two = await browser(false);
@@ -4961,7 +5025,7 @@ test("stylist photo review: explain both choices and exactly when the photo leav
   expect(picker).toContain("Use my photo to suggest outfits.");
   expect(picker).toContain("Find similar pieces in stores.");
   expect(picker).toContain("send the whole photo to Vesta now");
-  expect(picker).toContain("people.length > 1");
+  expect(picker).toContain("if (data.group)");
   expect(picker).toContain("Choose a solo photo");
 });
 

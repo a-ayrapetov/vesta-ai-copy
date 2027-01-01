@@ -12,6 +12,8 @@ export interface Env {
   BUILD?: string;
   /** Workers AI models, best first; prices are in ai.ts. */
   AI_MODELS?: string;
+  /** Account-local Cloudflare gateway with Workers AI Unified Billing. */
+  AI_GATEWAY?: string;
   /** The most AI may cost in a day, for the whole site. After that chat goes on without AI. */
   AI_DOLLARS_PER_DAY?: string;
   /** Pictures of a shopper one internet address may ask for in a day. 40 when not set. */

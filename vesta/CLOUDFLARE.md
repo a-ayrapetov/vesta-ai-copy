@@ -17,14 +17,14 @@ Analogy: Cloudflare is a shopping mall that rents a stall by the visit. The stal
 | Rate limiter | binding `LIMITER`, 20 a minute | `wrangler.jsonc` | Per visitor |
 | Cron | `17 8 * * *` UTC | `wrangler.jsonc` | Daily clean-up |
 | Secrets | `SITE_KEY`, `SESSION_SECRET` | `scripts/deploy.mjs`, once | The password in the link; the signature under cookies. Never change on a running site |
-| Plain settings | `AI_MODELS`, `AI_DOLLARS_PER_DAY` | `wrangler.jsonc` | Models in order; the daily stop, $2 |
+| Plain settings | `AI_MODELS`, `AI_DOLLARS_PER_DAY`, `AI_GATEWAY` | `wrangler.jsonc` | Model order, $3 daily estimate and vesta gateway |
 | Address | `vesta.aglitch.workers.dev` | Cloudflare | Free `workers.dev` address. No domain of its own yet |
 
 `wrangler.jsonc` describes all of it except the two secrets. `wrangler` is Cloudflare's command line tool, installed by `npm ci`.
 
 ## 2. The cheap AI plan
 
-Analogy: a prepaid phone. $5 a month keeps the line open, every day starts with some free minutes, after that each question costs a fraction of a cent, and the app hangs up by itself at a limit.
+Vesta now pays for Workers AI from [prepaid gateway credits](https://developers.cloudflare.com/ai-gateway/features/unified-billing/). On the vesta gateway enable Unified Billing for Workers AI. Leave request logs, retries and response caching off. The app checks its own $3 limit each UTC day. Hosting, databases, other applications and the 5% credit purchase fee are separate. Standard plan figures below are historical comparisons.
 
 Prices read 2026-12-26 at `developers.cloudflare.com/workers/platform/pricing/`, `.../workers/platform/limits/` and `.../workers-ai/platform/pricing/`:
 
@@ -57,7 +57,7 @@ What a month costs, calculated from that (10,000 free neurons are worth 11 cents
 | Limit `AI_DOLLARS_PER_DAY` = 1 reached every day | at most about $27 to $30 | at most about $35 |
 | Limit = 5 (today) reached every day | at most about $147 to $150 | at most about $155 |
 
-The limit is the real plan: whatever happens, AI stops there and the app goes on with plain rules. Arkadiy's site stays at 5 until he changes it. For a new copy in Anisa's account start at `"AI_DOLLARS_PER_DAY": "1"` in `wrangler.jsonc`.
+The limit is the real plan: whatever happens, AI stops there and the app goes on with plain rules. The production cap is now $3 a day. For a new copy in Anisa's account start at `"AI_DOLLARS_PER_DAY": "1"` in `wrangler.jsonc`.
 
 ### Model selection
 

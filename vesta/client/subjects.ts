@@ -1,5 +1,24 @@
 /** Coordinates and confidence masks are in the detector's pixel grid, never in CSS pixels. */
 export interface Person { x: number; y: number; mask: Uint8Array }
+export type FaceSpan = { x: number; width: number };
+export const requiresIsolation = (bodies: number, faces: number) => bodies > 1 || faces > 1;
+
+/** Use separated faces to locate a second pass. These strips never leave the device. */
+export function faceLanes(faces: FaceSpan[], width: number) {
+  if (faces.length < 2 || faces.length > 6 || !Number.isFinite(width) ||
+    faces.some(f => !(f.x >= 0 && f.width > 0 && f.x + f.width <= width))) return [];
+  const sorted = [...faces].sort((a,b) => a.x - b.x);
+  const edges = [0];
+  for (let i = 1; i < sorted.length; i++) {
+    const end = sorted[i-1].x + sorted[i-1].width;
+    const start = sorted[i].x;
+    if (start - end < Math.max(4, .08 * Math.min(sorted[i].width, sorted[i-1].width))) return [];
+    edges.push(Math.round((end + start) / 2));
+  }
+  edges.push(width);
+  return sorted.map((_, i) => ({ left: edges[i], right: edges[i+1] }));
+}
+
 /** A close snapshot can have both inferred hips a full frame below the camera.
  * Use a point just below the shoulders in that case. Never clamp a missing torso to an edge. */
 export function torsoPoint(points: {x:number; y:number; visibility:number}[], width: number, height: number) {

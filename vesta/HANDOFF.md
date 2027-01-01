@@ -31,6 +31,12 @@ Each open picker has a separate cancellation signal. Close a decoded bitmap even
 
 Run `test/photo-work.test.ts` for delayed decoding, shared engine reuse and exact pixels at odd dimensions.
 
+## Workers AI billing and photo checks, 2027-01-01 UTC
+
+Production uses the authenticated **vesta** AI Gateway with Unified Billing for Workers AI, provider zero retention selected and request logs, retries and caching off. Keep the gateway ID pinned. Gateway usage has billing records. The public Worker has no access path to third-party image editors. The separate comparison gateway is for owner-approved private trials only. A credit shortage should stop paid work. Do not quietly switch to standard billing.
+
+The local picker now counts faces as well as poses before it offers a solo review. The short-range face detector is stored with its license in client/public/models. It locates faces without identifying anyone. In 11 initial group tests, five offered a usable choice and six required a different shot. Even a successful selection can still fail a later fitting check.
+
 ## Private fitting room, 2027-01-01 UTC
 
 Shop opens the existing chat through **Ask my stylist**. Direct store search stays on the Shop page. The web app launches on /shop. The Android native start screen has its own choices.
@@ -156,7 +162,7 @@ A shopper opens the app on a phone, optionally adds a photo of themselves, and s
 | Her feedback | Not in yet. Expect it to become the next work list |
 | Deploys | From his laptop, any clean clone, section 14. Without the laptop: open job in the same section |
 | Next owner | Codex in the ChatGPT desktop app on his laptop, from 2026-12-26 evening. First job: `START HERE.md` in the handoff package |
-| Money | Daily allowance of $2 for all AI. Spent so far, nearly all by testing: 12-24 $4.26, 12-25 $1.63, 12-26 $2.14 (days are UTC) |
+| Money | Current daily allowance of $3 for all AI. Spent so far, nearly all by testing: 12-24 $4.26, 12-25 $1.63, 12-26 $2.14 (days are UTC) |
 
 ## 3. How to work with Arkadiy
 
@@ -293,7 +299,7 @@ Routes under `/api` require private access except `health` and `store-search`. S
 |---|---|---|
 | `SITE_KEY`, `SESSION_SECRET` | Cloudflare secrets | Set. Never change |
 | `AI_MODELS` | `wrangler.jsonc` | DeepSeek V4.1 Flash 1214, 1017, GLM 5.3, Inkling 2 small |
-| `AI_DOLLARS_PER_DAY` | `wrangler.jsonc` | `2`. Counter: D1 table `counters`, name `ai_microdollars`, one row per UTC day |
+| `AI_DOLLARS_PER_DAY` | `wrangler.jsonc` | `3`. Counter: D1 table `counters`, name `ai_microdollars`, one row per UTC day |
 | `PICTURES_PER_ADDRESS` | optional | 40 |
 | Rate limit | `wrangler.jsonc` `ratelimits` | 20 questions a minute |
 

@@ -1,6 +1,26 @@
 import { drawPhoto } from "./photoCanvas";
 import { readPoses } from "./bodyPhoto";
-import { closerView, isolate, orderedPeople, personAt, torsoPoint, type Person } from "./subjects";
+import { faceLanes, requiresIsolation, closerView, isolate, orderedPeople, personAt, torsoPoint, type Person } from "./subjects";
+
+let detector: Promise<import("@mediapipe/tasks-vision").FaceDetector> | undefined;
+
+/** Body detection misses people in close selfies. Count faces independently, on this device. */
+async function faceSpans(grid: HTMLCanvasElement, signal?: AbortSignal) {
+  detector ??= import("@mediapipe/tasks-vision").then(({ FaceDetector }) => FaceDetector.createFromOptions({
+    wasmLoaderPath: "/vendor/mediapipe/vision_wasm_internal.js",
+    wasmBinaryPath: "/vendor/mediapipe/vision_wasm_internal.wasm",
+  }, {
+    baseOptions: {modelAssetPath: "/models/blaze_face_short_range.tflite", delegate: "CPU"},
+    runningMode: "IMAGE",
+    minDetectionConfidence: .5,
+  })).catch(error => { detector = undefined; throw error; });
+  const engine = await detector;
+  if (signal?.aborted) throw signal.reason;
+  return engine.detect(grid).detections.map(({boundingBox: box}) => {
+    if (!box) throw new Error("Incomplete face detection");
+    return { x: box.originX, width: box.width };
+  });
+}
 
 function canvas(width: number, height: number) {
   const c = document.createElement("canvas");
@@ -16,7 +36,8 @@ async function detect(source: HTMLCanvasElement, signal?: AbortSignal) {
   const grid = canvas(Math.floor(width * scale / 8) * 8, Math.floor(height * scale / 8) * 8);
   if (grid.width < 64 || grid.height < 64) throw new Error("Photo too small");
   grid.getContext("2d")!.drawImage(source, 0, 0, grid.width, grid.height);
-  const people = await readPoses(grid, result => orderedPeople(result.landmarks.map((points, n): Person => {
+  const faces = await faceSpans(grid, signal);
+  const people: Person[] = await readPoses(grid, result => orderedPeople(result.landmarks.map((points, n): Person => {
     const m = result.segmentationMasks?.[n];
     if (!m || m.width !== grid.width || m.height !== grid.height) throw new Error("No usable outline");
     const raw = m.getAsFloat32Array();
@@ -27,8 +48,11 @@ async function detect(source: HTMLCanvasElement, signal?: AbortSignal) {
     }
     const {x,y} = torsoPoint(points, grid.width, grid.height);
     return { x, y, mask };
-  })), signal);
-  return { people, width: grid.width, height: grid.height };
+  })), signal).catch(error => {
+    if (faces.length > 1 && error instanceof Error && error.message === "Person out of frame") return [];
+    throw error;
+  });
+  return { people, faces, group: requiresIsolation(people.length, faces.length), width: grid.width, height: grid.height };
 }
 
 async function photoCanvas(file: File, signal?: AbortSignal) {
@@ -49,7 +73,34 @@ export async function groupPhoto(file: File, signal?: AbortSignal) {
   return { source, signal, ...await detect(source, signal) };
 }
 
-export type GroupPhoto = { source: HTMLCanvasElement; signal?: AbortSignal } & Awaited<ReturnType<typeof detect>>;
+type Scan = Awaited<ReturnType<typeof detect>>;
+export type GroupPhoto = { source: HTMLCanvasElement; signal?: AbortSignal } & Omit<Scan, "faces" | "group"> & Partial<Pick<Scan, "faces" | "group">>;
+
+export async function separatePortraits(photo: Awaited<ReturnType<typeof groupPhoto>>) {
+  const { source, faces, people, signal, width } = photo;
+  const files: (File | null)[] = [];
+  if (!photo.group || signal?.aborted) return files;
+  if (faces.length <= people.length) {
+    for (let i = 0; i < people.length && !signal?.aborted; i++) {
+      files.push(await cutout(photo, i).catch(() => null));
+    }
+    return files;
+  }
+  for (const lane of faceLanes(faces, width)) {
+    if (signal?.aborted) break;
+    const left = Math.round(lane.left * source.width / width);
+    const tile = canvas(Math.round(lane.right * source.width / width) - left, source.height);
+    tile.getContext("2d")!.drawImage(source, -left, 0);
+    // Never offer the strip itself. Require a face, a body and a clean isolated portrait.
+    const scan = await detect(tile, signal).catch(() => null);
+    if (!scan || scan.faces.length !== 1 || scan.people.length !== 1) {
+      files.push(null);
+      continue;
+    }
+    files.push(await cutout({source: tile, signal, ...scan}, 0).catch(() => null));
+  }
+  return files;
+}
 
 /** Re-scan around an unmarked tap. A nearby person is never a substitute. Also
  * subtract every outline already seen in the wide view, even if it was missed here. */
@@ -131,7 +182,9 @@ export async function cutout(group: GroupPhoto, selected: number, tapped?: numbe
   }
   pen.putImageData(pixels, 0, 0);
   // Do not trust only the first pass: a connected outline can still contain two people.
-  if ((await detect(out, signal)).people.length !== 1 || signal?.aborted) return null;
+  const review = await detect(out, signal);
+  if (review.group || review.people.length !== 1 || signal?.aborted) return null;
+  if (group.faces?.length && review.faces.length !== 1) return null;
   const blob = await new Promise<Blob | null>(resolve => out.toBlob(resolve, "image/png"));
   return blob && new File([blob], "selected-person.png", { type: blob.type });
 }

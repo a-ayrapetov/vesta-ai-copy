@@ -2,7 +2,10 @@ import { readFileSync } from "node:fs";
 import { afterEach, expect, test, vi } from "vitest";
 
 const create = vi.hoisted(() => vi.fn());
-vi.mock("@mediapipe/tasks-vision", () => ({ PoseLandmarker: { createFromOptions: create } }));
+vi.mock("@mediapipe/tasks-vision", () => ({
+  PoseLandmarker: { createFromOptions: create },
+  FaceDetector: { createFromOptions: async () => ({ detect: () => ({ detections: [] }) }) },
+}));
 
 afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); create.mockReset(); });
 

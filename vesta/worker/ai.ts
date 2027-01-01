@@ -46,6 +46,12 @@ export const outfitEditor = {
 };
 class ModelTimeout extends Error {}
 
+/** Keep private inputs out of gateway logs and caches. Only Vesta may budget a retry. */
+export function aiOptions(env: Env) {
+  if (!env.AI_GATEWAY) return undefined;
+  return { gateway: { id: env.AI_GATEWAY, skipCache: true, collectLog: false, retries: { maxAttempts: 1 as const } } };
+}
+
 export function reserveModel(env: Env, maximum: number) {
   return env.reserveReview ? env.reserveReview(maximum)
     : reserveAI(env.DB, Number(env.AI_DOLLARS_PER_DAY), maximum, env.visitLimits);
@@ -187,7 +193,7 @@ async function run<T>(env: Env, id: string, model: (typeof MODELS)[string], q: Q
     ...model.options,
   };
   const result: any = await Promise.race([
-    env.AI!.run(id as any, input as any),
+    env.AI!.run(id as any, input as any, aiOptions(env)),
     new Promise((_, no) => setTimeout(() => no(new ModelTimeout()), timeout)),
   ]);
   const blocked = terminalReply(result);

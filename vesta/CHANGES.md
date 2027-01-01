@@ -1,5 +1,11 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Group photos and the prepaid Cloudflare account
+
+- Count faces as well as bodies locally. When a close selfie hides a body, try a second scan in disjoint regions, require a unique person in each and verify the masked portrait before offering it. The group does not go to the fitting service. An overlapping pair may still need a different shot. License the unchanged [Google short-range model](https://developers.google.com/edge/mediapipe/solutions/vision/face_detector/web_js) alongside the model in the app.
+- Use the dedicated vesta gateway for prepaid Workers AI with caching and request logging off. Use the gateway header for FLUX because the binding rejects a multipart stream with its JSON gateway option. Check the actual returned image type and dimensions before accepting the final crop. Keep all quality and adult checks.
+- With owner authorization to increase the previous limit, cap estimated AI use at $3 per UTC day and stop new image work at $2.40 or earlier if the review reservation cannot fit. Keep visitor limits. Extra credit purchases and automatic top-ups remain outside the app.
+
 ## 2027-01-01 UTC | A local camera preview for shoulders-up photos
 
 - Use both visible shoulders, face position and the actual silhouette to sketch a top or jacket when the hips are below the frame. Never infer a whole outfit from a headshot. Keep the full-body rules for other pieces.
