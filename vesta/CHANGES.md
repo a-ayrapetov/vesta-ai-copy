@@ -1,5 +1,11 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Reduce the store model's influence on close shirt selfies
+
+- The same linen listing produced strong clothing scores but very low likeness and pose scores in three street trials. A competing face is one possible cause. Only on the single-top Pruna route after confirmation, use the existing on-device pose reader on the public Shopify image. The optional hint contains a bounded top edge and the public image digest. Default to the unmodified reference if the product is unavailable, has changed or lacks one clear pose.
+- For a tightly framed shopper only, the Worker can trim the seller image above the collar. A face low in a wide scene does not qualify. Leave curated references, ordinary FLUX, the shopper and all product and output checks alone. No new AI call in a fitting. A public image read may add latency.
+- Three initial tests and a separate distant-face control failed before their fixes. At 384 by 740, the real browser and Worker fetched identical 27,824-byte linen images. The Cloudflare head reader and the actual preparation function selected 448 by 510 for the street photo, removing the store model's eyes and nose while keeping the jaw and collar. The indoor photo retained the full 340 by 510 reference. The Cloudflare-only button sent no hint and triggered no extra product read. These two checks stopped before image generation. Acceptance and actual likeness gains are unmeasured.
+
 ## 2027-01-01 UTC | Offer dedicated shirt fitting first and stop buying a redraw on a Pruna pose miss
 
 - The prominent solo action always took the general editor path. For one selected top, show the sharing notice and Pruna action first, with Cloudflare only labeled on the separate solo button. No photo goes to Pruna without that specific choice and server eligibility checks. Other items keep their usual flow.

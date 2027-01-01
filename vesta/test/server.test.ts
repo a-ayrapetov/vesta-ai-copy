@@ -2680,6 +2680,47 @@ const changedShirt = async () => {
   data.fill(210, 200*200*4);
   return "data:image/jpeg;base64," + btoa(String.fromCharCode(...save({data,width:200,height:400})));
 };
+test.each(["eligible","stale","wider portrait","distant face","no hint","out of range","rejected output"])("seller portrait: %s keeps the shopper and listing evidence intact",async mode=>{
+  const catalog=Uint8Array.from(atob(PHOTO.split(",")[1]),ch=>ch.charCodeAt(0));
+  const sha=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",catalog)),n=>n.toString(16).padStart(2,"0")).join("");
+  const image=await changedShirt();
+  const tight=mode!=="wider portrait";
+  const {browser,aiCalls}=await server({env:{AI_GATEWAY:"vesta"},ai:c=>{
+    if(c.model==="pruna/p-image-try-on")return {result:{image}};
+    return closeShirt(mode==="rejected output"?{pose:.89}:{},{head:{left:32,right:65,top:mode==="distant face"?30:4,bottom:tight?46:34}})(c);
+  }});
+  const target=garment("White linen shirt");
+  const sellerFrame=mode==="no hint"?undefined:{sha:mode==="stale"?"a".repeat(64):sha,top:mode==="out of range"?310:230};
+  const r=await (await browser()).send("POST","/api/tryon",wear({garments:[target],allowPruna:true,sellerFrame}));
+  const calls=aiCalls.filter(c=>c.model==="pruna/p-image-try-on");
+  expect(calls).toHaveLength(1);
+  expect(calls[0].input.person_image).toBe(PHOTO);
+  const clipped=mode==="eligible"||mode==="rejected output";
+  const bytes=Uint8Array.from(atob(calls[0].input.garment_images[0].split(",")[1]),ch=>ch.charCodeAt(0));
+  const pic=open(bytes);
+  expect([pic.width,pic.height]).toEqual([clipped?331:255,510]);
+  const first=aiCalls.find(c=>c.input.messages?.[0].content.startsWith("Inspect the construction of one shirt"));
+  expect(first?.input.messages[1].content[0].image_url.url).toBe(PHOTO);
+  const match=aiCalls.find(c=>isEyes(c)&&c.input.questions.match3);
+  expect(match?.input.images.at(-1).base64).toBe(PHOTO.split(",")[1]);
+  expect(r.status).toBe(mode==="rejected output"?503:200);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(0);
+});
+test("seller portrait: require a single reliable face above clear shoulders and sleeves",async()=>{
+  const {sellerTop}=await import("../client/sellerFrame");
+  const one=Array.from({length:33},()=>({x:.5,y:.6,visibility:.98}));
+  const set=(indices:number[],x:number,y:number)=>indices.forEach(i=>{one[i]={x,y,visibility:.99};});
+  set([2,5],.42,.16);set([0],.4,.19);set([9,10],.42,.225);
+  set([11],.76,.39);set([12],.29,.36);set([23],.59,.81);set([24],.36,.8);
+  expect(sellerTop([one])).toBe(235);
+  expect(sellerTop([])).toBeUndefined();
+  expect(sellerTop([one,one])).toBeUndefined();
+  for(const [n,attr,value] of [[0,"visibility",.15],[11,"visibility",.1],[23,"visibility",.2],[2,"y",NaN],[0,"y",.24],[12,"y",.27],
+    [9,"y",.32],[10,"x",-.02],[14,"y",.08],[16,"y",.19],[11,"x",.31],[24,"y",.37]] as const){
+    const changed=one.map((p,i)=>i===n?{...p,[attr]:value}:p);
+    expect(sellerTop([changed]),n+" "+attr).toBeUndefined();
+  }
+});
 test.each([["unchanged",PHOTO],["wrong size",TINY]])("dedicated fitting: reject %s provider output before paid review",async(_,image)=>{
   const {browser,aiCalls}=await server({ai:c=>c.model==="pruna/p-image-try-on"?{result:{image}}:closeShirt()(c),env:{AI_GATEWAY:"vesta"}});
   const reply=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));

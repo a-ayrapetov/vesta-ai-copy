@@ -376,7 +376,26 @@ export function arrange(person: Picture, head: Box, garments: ({ name: string; p
   };
 }
 
-export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, garments: Garment[], allowBasics = false, allowPruna = false): Promise<Response> {
+type SellerFrame = {sha:string;top:number};
+
+// Only the dedicated editor can use this optional crop. The caller keeps
+// the original product for construction checks, comparisons and any retry.
+async function portraitShirt(sold: {photo: {base64:string}; picture: Picture}, frame: SellerFrame,
+  body: NonNullable<Awaited<ReturnType<typeof readPerson>>>, height: number) {
+  // A low chin alone can also mean a distant person under a large sky.
+  if (body.hips || body.feet || !body.chin || !body.head || body.chin < height * .4 ||
+      body.head.bottom - body.head.top < height * .5) return;
+  const { picture } = sold;
+  if (picture.width < 160 || picture.width >= picture.height || picture.height < 300 || picture.height > SMALL ||
+      !Number.isInteger(frame.top) || frame.top < 80 || frame.top > 245) return;
+  const bytes = Uint8Array.from(atob(sold.photo.base64),c=>c.charCodeAt(0));
+  const digest = await crypto.subtle.digest("SHA-256",bytes);
+  const sha = Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,"0")).join("");
+  if (sha !== frame.sha) return;
+  return within(picture, SMALL, {left:0, right:picture.width, top:Math.floor(picture.height * frame.top / 1000), bottom:picture.height});
+}
+
+export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, garments: Garment[], allowBasics = false, allowPruna = false, sellerFrame?: SellerFrame): Promise<Response> {
   // All the checks and retries for this picture share the same ceiling. Leave the chat's settings alone.
   const limit = fittingLimit(site);
   const deadline = Date.now() + 70_000;
@@ -643,6 +662,8 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   if (construction === "unclear") throw new HttpError(422, "I couldn't see the front of the store shirt clearly. Choose a listing with the whole chest in view.");
   if (dedicated && !construction) throw new HttpError(503, "I couldn't check the store shirt. Please try again later.");
   if (construction) prompt += " " + shirtDetails(construction);
+  const croppedReference = construction && sellerFrame && !products[0].panel && !frames[0]
+    ? await portraitShirt(visible[0], sellerFrame, body, person.height) : undefined;
   let why = "I couldn't get a picture that really looks like you this time. Try again, or use another photo.";
   let tries = 0, made = 0, canReview = false, refocus = false;
   while (tries++ < 3 && made < 2) {
@@ -682,7 +703,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         const signal = AbortSignal.timeout(until);
         dispatched = true;
         image = await Promise.race([
-          fittedShirt(env, photo, pictures[2], construction, signal),
+          fittedShirt(env, photo, croppedReference ?? pictures[2], construction, signal),
           new Promise<never>((_, reject) => signal.addEventListener("abort", () => reject(new DrawTimeout()), {once:true})),
         ]);
       } else image = await make(model, () => { dispatched = true; });

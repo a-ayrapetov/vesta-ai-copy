@@ -1,3 +1,4 @@
+import { sellerFrame } from "./sellerFrame";
 import { displayable, replayable } from "./recentFitting";
 import { drawPhoto } from "./photoCanvas";
 import { localKey, visitorScope } from "./workspace";
@@ -90,7 +91,9 @@ export async function wear(photo: string, items: Item[], allowBasics: boolean, s
       throw new PhotoReviewRequired(why + " Your photo stayed on this device.", undefined, "local");
     }
   }
-  const res = await send("POST", "tryon", { photo, allowBasics, ...(allowPruna ? {allowPruna:true} : {}), garments: items.map(i => ({
+  const frame = allowPruna && items.length === 1 ? await sellerFrame(items[0].image, signal) : undefined;
+  if (signal?.aborted) throw new Offline();
+  const res = await send("POST", "tryon", { photo, allowBasics, ...(allowPruna ? {allowPruna:true, sellerFrame:frame} : {}), garments: items.map(i => ({
     name:i.name, image:i.image, listedColor:i.listedColor,
     ...(specialistPhoto(i.image) ? {selection:{id:i.id,url:i.url,priceCents:i.priceCents,listedSize:i.listedSize,variantId:i.variantId}} : {}),
   })) }, "image/*", signal);
