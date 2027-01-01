@@ -2662,6 +2662,27 @@ test("local swatch: a reliable store pose still locates the jeans below the mode
     expect(y+h/2).toBeCloseTo(110+185*1.14);
   } finally {vi.doUnmock("../client/bodyPhoto");vi.resetModules()}
 });
+test("shirt framing: flag an edge shoulder only when both positions are clear",async()=>{
+  const {tightShoulders}=await import("../client/subjects");
+  const check=(a:number,b:number,v=1,y=.61)=>{
+    const pts=Array.from({length:33},()=>({x:.5,y:.5,visibility:1}));
+    pts[11]={x:a,y,visibility:v};
+    pts[12]={x:b,y:.57,visibility:.99};
+    return tightShoulders(pts);
+  };
+  expect(check(1,.19)).toBe(true);
+  expect(check(.14,.98)).toBe(true);
+  expect(check(.81,.036)).toBe(true);
+  expect(check(1.06,.19)).toBe(true);
+  expect(check(.80,.22)).toBe(false);
+  expect(check(.84,.33)).toBe(false);
+  expect(check(.98,.16,.45)).toBe(false);
+  expect(check(.98,.16,1,1.05)).toBe(false);
+  expect(check(.98,.94)).toBe(false);
+  expect(check(Number.NaN,.96)).toBe(false);
+  expect(tightShoulders([])).toBe(false);
+});
+
 test("camera sleeve: follow a visible elbow in shoulder coordinates and do not invent a forearm",async()=>{
   const { sleeveEdge }=await import("../client/fittingShape");
   const arm={shoulder:{x:301.5,y:170},elbow:{x:361,y:322},wrist:undefined};

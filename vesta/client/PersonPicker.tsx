@@ -4,6 +4,7 @@ import { hasSoloSubject } from "./subjects";
 import { pickerProblem } from "./photoCanvas";
 import type { GroupPhoto } from "./groupPhoto";
 import { Icon } from "./icons";
+import { PhotoButton } from "./PhotoButton";
 import { PhotoPrivacy } from "./PhotoPrivacy";
 import "./people.css";
 
@@ -29,9 +30,10 @@ function StylingChoices({ choose, disabled }: { choose: (intent: "me" | "look") 
   </div>;
 }
 
-export function PersonPicker({ mode, file, close, onSolo, onCrop, shirt }: {
+export function PersonPicker({ mode, file, close, onSolo, onCrop, shirt, onReplace }: {
   mode: "ask" | "tryon"; file: File; close: () => void;
   shirt?: boolean;
+  onReplace?: (file: File) => void;
   onSolo: (intent?: "look" | "me", allowBasics?: boolean, allowPruna?: boolean) => void;
   onCrop?: (file: File) => void;
 }) {
@@ -99,16 +101,18 @@ export function PersonPicker({ mode, file, close, onSolo, onCrop, shirt }: {
     }
   }, [photo]);
 
+  const tight = mode === "tryon" && shirt && photo?.people.length === 1 && photo.people[0].tight;
   const photoNotice = mode === "ask" ? (styling ? "Tap either choice to send the whole photo to Vesta now." :
     "If anyone is visible, cancel and choose a clearer solo photo. Sending shares the whole photo with Vesta.") :
-    shirt ? "Both choices send this photo to Vesta now for try-on." :
+    shirt ? "The two AI options below send this photo to Vesta now for try-on." :
     "“Use my solo photo” sends this whole photo to Vesta now for try-on.";
   const reviewOptions = mode === "tryon" && <label className="keep coverage">
     <input type="checkbox" checked={allowBasics} onChange={e => setAllowBasics(e.target.checked)} />
     <span>Allow a white T-shirt or blue jeans if needed for coverage. Leave off to skip previews that need them.</span>
   </label>;
-  return createPortal(<dialog className="sheet narrow people" ref={dialog} aria-labelledby="pick-name" onClose={close}
-    onCancel={e => { e.preventDefault(); close(); }}>
+  return createPortal(<dialog className="sheet narrow people" ref={dialog} aria-labelledby="pick-name"
+    onClose={e => { if (e.target === e.currentTarget) close(); }}
+    onCancel={e => { if (e.target === e.currentTarget) { e.preventDefault(); close(); } }}>
     <div className="sheet-in">
       <button type="button" className="round sheet-close" onClick={close} aria-label="Cancel selection"><Icon name="close" /></button>
       <h2 id="pick-name">{choices.length === 1 ? "Is this you?" : choices.length ? "Which one is you?" : styling ? "How should I use this photo?" : "Check your photo"}</h2>
@@ -132,6 +136,10 @@ export function PersonPicker({ mode, file, close, onSolo, onCrop, shirt }: {
           "Continue only if you’re 18 or older and this shows just you."}</p>
         <div ref={frame} className="person-frame" style={{ aspectRatio: photo.source.width / photo.source.height,
           width: "min(100%, " + (35 * photo.source.width / photo.source.height) + "dvh)" }} />
+        {tight && onReplace && <div className="frame-tip">
+          <p id="frame-tip">A shoulder is near the edge. Leave space on both sides for a better try-on.</p>
+          <PhotoButton className="button" onFiles={([file]) => onReplace(file)}>Choose a wider photo</PhotoButton>
+        </div>}
         <p className="photo-notice" id="photo-notice">{photoNotice} Cloudflare AI processes it. We don’t keep it on our servers. <PhotoPrivacy /></p>
         {reviewOptions}
         {styling ? <StylingChoices choose={intent => onSolo(intent)} /> : mode === "ask" ?

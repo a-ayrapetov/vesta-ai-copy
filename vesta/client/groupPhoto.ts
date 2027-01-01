@@ -1,6 +1,6 @@
 import { drawPhoto } from "./photoCanvas";
 import { readPoses } from "./bodyPhoto";
-import { keepFaceDetection, addFaceScan, sameFaceArea, faceTiles, portraitLanes, portraitPadding, protectNeighbors, requiresIsolation, closerView, isolate, orderedPeople, personAt, torsoPoint, type Person } from "./subjects";
+import { keepFaceDetection, addFaceScan, sameFaceArea, faceTiles, portraitLanes, portraitPadding, protectNeighbors, requiresIsolation, closerView, isolate, orderedPeople, personAt, torsoPoint, tightShoulders, type Person } from "./subjects";
 
 let detector: Promise<import("@mediapipe/tasks-vision").FaceDetector> | undefined;
 
@@ -80,7 +80,7 @@ async function detect(source: HTMLCanvasElement, signal?: AbortSignal) {
       mask[i] = Math.max(0, Math.min(255, raw[i] * 255));
     }
     const {x,y} = torsoPoint(points, grid.width, grid.height);
-    return { x, y, mask };
+    return { x, y, mask, tight: tightShoulders(points) };
   })), signal).catch(error => {
     if (faces.length > 1 && error instanceof Error && error.message === "Person out of frame") return [];
     throw error;

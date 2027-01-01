@@ -407,6 +407,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
           </button>}
         </>}
         {solo && <PersonPicker mode="tryon" file={solo.original} close={() => setSolo(undefined)}
+          onReplace={file => { setSolo(undefined); void choose(file); }}
           onCrop={solo.prior ? undefined : file => { setSolo(undefined); void choose(file, solo.preview); }}
           shirt={selected.length === 1 && garmentOf(selected[0].name) === "top"}
           onSolo={(_, basics, allowPruna) => void confirmReview(basics, allowPruna)} />}

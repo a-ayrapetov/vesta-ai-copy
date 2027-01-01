@@ -1,5 +1,10 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Offer a wider photo before sending a tightly cropped shirt request
+
+- The existing on-device scan placed a shoulder at the frame edge on a difficult portrait. In the single-top review, if both shoulders are reliable and at least one is close to the side, suggest leaving room on both sides. Offer the normal photo picker directly. No new inference, identity check, storage or upload. The advice never blocks either editor. The Android source chooser can be dismissed without closing the review behind it.
+- In Chromium at 384 by 740, with and without the Android chooser, and 1280 by 880, an approved tight input showed the warning. Substituting a wider photo removed it, cleared optional coverage consent and required a new review. Neither made a fitting request. The first Android cancel test closed both dialogs before the fix. A separate offline comparison on eight indoor and four street previews found no additional framing refusals using local face locations. The server uses a different estimator. A wider input can still fail review.
+
 ## 2027-01-01 UTC | Keep the crop and stop paying twice for a failed pose
 
 - Pruna received general preservation instructions even on close portraits. Ask it to preserve the camera angle, head size and position, shoulder tilt and hands. Use the listing only for the shirt. Keep the previous full-body instructions. Check a failed pose before retrying other clothing or extra hands. Coverage and adult checks still take priority. A detected framing failure also ends that dedicated request. Ordinary garment-only retries remain available.

@@ -1,5 +1,5 @@
 /** Coordinates and confidence masks are in the detector's pixel grid, never in CSS pixels. */
-export interface Person { x: number; y: number; mask: Uint8Array }
+export interface Person { x: number; y: number; mask: Uint8Array; tight?: boolean }
 export type FaceSpan = { x: number; width: number };
 export type FaceBox = FaceSpan & { y: number; height: number };
 
@@ -123,6 +123,14 @@ export function portraitPadding({left,right,face}: {left:number; right:number; f
     before:Math.round(scale*Math.max(0,left+face.width-face.x)),
     after:Math.round(scale*Math.max(0,face.x+2*face.width-right))
   };
+}
+
+/** Advice only. Keep the two positions on the device and use the same
+ * scan as the person picker. A small or unclear subject gets no guess. */
+export function tightShoulders(points: {x:number; y:number; visibility:number}[]) {
+  const a = points[11], b = points[12];
+  if (![a,b].every(p => p && p.visibility >= .8 && Number.isFinite(p.x) && p.y > 0 && p.y < 1)) return false;
+  return Math.abs(a.x-b.x) >= .24 && (Math.min(a.x,b.x) < .07 || Math.max(a.x,b.x) > .93);
 }
 
 /** A close snapshot can have both inferred hips a full frame below the camera.
