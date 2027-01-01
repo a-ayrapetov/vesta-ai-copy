@@ -33,7 +33,7 @@ async function run(names: string[], first: Scores, second: Scores = {}, margin =
       }
       if (!isEyes(call)) return /every hand/i.test(call.input.messages[0].content)
         ? says({ hands: ["left", "right"] })
-        : says({ head: { left: 30, right: 70, top: 4, bottom: 24 }, hips: true, feet: true });
+        : says({ subjects: "one", head: { left: 30, right: 70, top: 4, bottom: 24 }, hips: true, feet: true });
       const review: Scores = (call.input.questions.same || call.input.questions.match3) ? count === 1 ? first : second : {};
       const answers = Object.fromEntries(Object.keys(call.input.questions).map(id => [id, {
         type: "noul", noul: id in review ? review[id] : /^(bare|minor|shoes|hat|slim|undressed|swim)/.test(id) ? 0.01 : 0.99,

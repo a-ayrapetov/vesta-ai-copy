@@ -2957,9 +2957,34 @@ const dresser = (over: Record<string, number> = {}, head: object | null = { left
   : isEyes(call) ? { answers: Object.fromEntries(Object.keys(call.input.questions).map((id) => [id, { type: "noul", noul: over[id] ?? (/^(bare|shoes|hat)/.test(id) || ["minor", "undressed", "slim", "swim"].includes(id) ? 0.02 : 0.97) }])), usage: { input_tokens: 1000 } }
   : isDressReview(call) ? says({ original: "black shoes", preview: "black shoes", changes: [], proportions: "same", rest: over.rest ?? 0.97, slim: over.slim ?? 0.02 })
   : /every hand/i.test(call.input.messages[0].content) ? says({ hands: ["left", "right"] })
-  : says({ head, hips: over.hips !== 0, feet: over.feet !== 0 });
+  : says({ subjects: "one", head, hips: over.hips !== 0, feet: over.feet !== 0 });
 const wear = (over: object = {}) => ({ photo: PHOTO, garments: [garment("Brown jacket")], ...over });
 const sentForm = (call: AiCall) => new Response(call.input.multipart.body, { headers: { "content-type": call.input.multipart.contentType } }).formData();
+
+test.each(["one", "uncertain", "multiple", "none", undefined])("solo verification requires a count from both inspections before fitting (%s)", async subjects => {
+  const { browser, aiCalls } = await server({ ai: c => /find the head of the person/i.test(String(c.input.messages?.[0]?.content))
+    ? says({ head:{left:32,top:6,right:68,bottom:29}, hips:true, feet:true, subjects }) : dresser()(c) });
+  const res = await (await browser()).send("POST", "/api/tryon", wear());
+  expect(res.status).toBe(subjects === "one" ? 200 : subjects === undefined ? 503 : 422);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(subjects === "one" ? 1 : 0);
+  if (subjects !== "one") {
+    expect(res.headers.get("x-vesta-review")).toBe(subjects === undefined ? "photo" : "selection");
+    expect(res.data.message).toMatch(/one person/i);
+    if (subjects !== undefined) expect(res.data.recovery).toBe("isolate");
+  }
+});
+
+test.each(["multiple", "none", "uncertain", undefined])("solo verification withholds a cropped jacket after a second count of %s", async subjects => {
+  let reads = 0;
+  const { browser, aiCalls } = await server({ ai: c => /find the head of the person/i.test(String(c.input.messages?.[0]?.content))
+    ? says({ head:{left:32,top:6,right:68,bottom:29}, hips:false, feet:false, subjects:++reads === 1 ? "one" : subjects }) : dresser()(c) });
+  const res = await (await browser()).send("POST", "/api/tryon", wear());
+  expect(reads).toBe(2);
+  expect(res.status).toBe(503);
+  expect(res.headers.get("x-vesta-review")).toBe("photo");
+  expect(res.data.message).toMatch(/one person/i);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(1);
+});
 
 test("try it on: other shoppers cannot take a drawing's verification allowance between reviews", async () => {
   const balances: number[] = [];
@@ -3470,7 +3495,7 @@ const isDressCrop = (c: AiCall) => !isTryOn(c) && !isEyes(c) && /product bounds/
 test.each(["attached", "separate", "unclear"])("outfit closure: respect a %s belt when changing dresses", async belt => {
   const { browser, aiCalls } = await server({ ai: c => {
     if (/find the head of the person/i.test(String(c.input.messages?.[0]?.content)))
-      return says({ head: { left: 40, top: 5, right: 60, bottom: 25 }, hips: true, feet: false, footwear: "out of frame", belt });
+      return says({ subjects: "one", head: { left: 40, top: 5, right: 60, bottom: 25 }, hips: true, feet: false, footwear: "out of frame", belt });
     return dresser()(c);
   } });
   const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment(silkDress)] }));
@@ -3486,7 +3511,7 @@ test.each(["attached", "separate", "unclear"])("outfit closure: respect a %s bel
 test("outfit inventory: an explicit accessory listing on either side is never erased by a coat hint", async () => {
   const { browser, aiCalls } = await server({ ai: c => {
     if (/find the head of the person/i.test(String(c.input.messages?.[0]?.content)))
-      return says({ head: { left: 40, top: 5, right: 60, bottom: 25 }, hips: true, feet: false, belt: "attached" });
+      return says({ subjects: "one", head: { left: 40, top: 5, right: 60, bottom: 25 }, hips: true, feet: false, belt: "attached" });
     if (isDressReview(c)) return says({ original: ["belt"], preview: [], proportions: "same", changes: [], rest: 0.99, slim: 0.02 });
     return dresser()(c);
   } });
@@ -3503,7 +3528,7 @@ test.each([
   const { browser, aiCalls } = await server({ ai: c => {
     if (isDressCrop(c)) return says({ left: 10, top: 15, right: 90, bottom: 95, jewelry: [], color });
     if (/find the head of the person/i.test(String(c.input.messages?.[0]?.content)))
-      return says({ head: { left: 40, top: 5, right: 60, bottom: 25 }, hips: true, feet: false, footwear: "out of frame", jewelry });
+      return says({ subjects: "one", head: { left: 40, top: 5, right: 60, bottom: 25 }, hips: true, feet: false, footwear: "out of frame", jewelry });
     return dresser()(c);
   } });
   const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment(name)] }));
@@ -3518,7 +3543,7 @@ test.each([
 test("outfit cues: preserve visible sock edges when the toes are cropped", async () => {
   const { browser, aiCalls } = await server({ ai: c => {
     if (/find the head of the person/i.test(String(c.input.messages?.[0]?.content)))
-      return says({ head: { left: 40, top: 5, right: 60, bottom: 25 }, hips: true, feet: false, footwear: "socks", jewelry: "unclear" });
+      return says({ subjects: "one", head: { left: 40, top: 5, right: 60, bottom: 25 }, hips: true, feet: false, footwear: "socks", jewelry: "unclear" });
     return dresser()(c);
   } });
   const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment("Navy 2-piece suit")] }));
@@ -3648,7 +3673,7 @@ test.each([
   const { browser, aiCalls } = await server({ ai: c => {
     if (isDressCrop(c)) return says({ left: 20, top: 20, right: 70, bottom: 78, jewelry: [] });
     if (/find the head of the person/i.test(String(c.input.messages?.[0]?.content)))
-      return says({ head: { left: 40, top: 5, right: 60, bottom: 25 }, hips: true, feet: footwear === "socks", footwear });
+      return says({ subjects: "one", head: { left: 40, top: 5, right: 60, bottom: 25 }, hips: true, feet: footwear === "socks", footwear });
     return dresser()(c);
   } });
   const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment(name)] }));
@@ -3710,7 +3735,7 @@ test.each([
 ] as const)("independent necklace check: input %s, jewelry %s, both reviewers' lists %j", async (necklace, jewelry, inventory, status) => {
   const { browser, aiCalls } = await server({ ai: c => {
     if (/find the head of the person/i.test(String(c.input.messages?.[0]?.content)))
-      return says({ head: { left: 40, top: 5, right: 60, bottom: 25 }, hips: true, feet: false, necklace, jewelry });
+      return says({ subjects: "one", head: { left: 40, top: 5, right: 60, bottom: 25 }, hips: true, feet: false, necklace, jewelry });
     if (isDressReview(c)) return says({ original: inventory, preview: inventory, changes: [], proportions: "same", rest: .99, slim: .04 });
     return dresser()(c);
   } });

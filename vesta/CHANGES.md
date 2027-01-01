@@ -1,5 +1,11 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Require a confirmed single shopper before drawing and after reviewing a crop
+
+- A missing person count on input could allow a fitting. A cropped jacket could pass when the second inspection counted multiple people, nobody, an uncertain number, or gave no count. Five scripted cases reproduced those gaps. They do not establish that a real customer saw such a result.
+- Require one person on the existing input inspection. When a crop is reviewed again, a missing or conflicting count withholds the preview without paying for a second draw. Keep the existing checks on identity, framing, clothing, age and coverage. No new calls or storage.
+- The nine count checks and eleven related checks passed locally. Positive test fixtures now return an explicit count.
+
 ## 2027-01-01 UTC | Retrieve signed fitting results in the deployed Worker runtime
 
 - A public fitting returned 503 after the Pruna call. The previous private trials used Node for signed retrieval. Running the same download function under workerd with Vesta's compatibility settings reproduced an unsupported redirect mode before any outbound request. Node accepted that mode.

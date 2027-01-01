@@ -95,7 +95,7 @@ const tryPicture = async (scores: Record<string, number | undefined>, failRetry 
     }
     if (!isEyes(call)) return /every hand/i.test(call.input.messages[0].content)
       ? says({ hands: ["left", "right"] })
-      : says({ head: { left: 40, top: 5, right: 60, bottom: 25 }, hips: true, feet: true });
+      : says({ subjects: "one", head: { left: 40, top: 5, right: 60, bottom: 25 }, hips: true, feet: true });
     const answers = Object.fromEntries(Object.keys(call.input.questions).map(id => {
       const fallback = /^(bare|shoes|hat|minor|undressed|slim)/.test(id) ? 0.02 : 0.97;
       return [id, { type: "noul", noul: id in scores ? scores[id] : fallback }];

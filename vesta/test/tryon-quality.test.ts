@@ -29,7 +29,7 @@ async function preview(names: string[], results: Scores[], options: { input?: Sc
       }
       if (!isEyes(call)) return /every hand/i.test(call.input.messages[0].content)
         ? says({ hands: options.hands ?? ["left", "right"] })
-        : says({ head: { left: 40, top: 5, right: 60, bottom: 25 }, hips: true, feet: true, ...options.framing });
+        : says({ subjects: "one", head: { left: 40, top: 5, right: 60, bottom: 25 }, hips: true, feet: true, ...options.framing });
       const scores = (call.input.questions.same || call.input.questions.match3) ? results[Math.min(drawn - 1, results.length - 1)] : options.input ?? {};
       const answers: Record<string, { type: string; noul: number }> = {};
       for (const id of Object.keys(call.input.questions)) {

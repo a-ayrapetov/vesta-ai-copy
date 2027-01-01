@@ -438,7 +438,10 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   if (!found || !body) throw new HttpError(503, "Trying on isn't working right now. Try again in a minute.");
   // The scene reader has the full input, independent of the product references.
   // Disagreement never authorizes a drawing. Only a freshly reviewed crop can start again.
-  if (found.person < 0.5 || (body.subjects && body.subjects !== "one")) {
+  if (!body.subjects) {
+    throw new PreviewMismatch("I couldn't verify one person in your photo just now. Review your photo and try again.");
+  }
+  if (found.person < 0.5 || body.subjects !== "one") {
     throw new PreviewMismatch("I couldn't clearly confirm one person. Choose a solo photo with nobody else in the background.", 422, undefined, "isolate");
   }
   if (found.upperBody < 0.5) throw new HttpError(422, "I couldn't see your upper body clearly. Try a photo with your face and torso in view.");
@@ -824,7 +827,14 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         why = "Trying on isn't working right now. Try again in a minute.";
         break;
       }
-      if ((portrait || croppedShirt) && (after?.hips || after?.feet || after?.subjects !== "one")) {
+      // A crop receives another independent count. A missing or conflicting
+      // count cannot be offset by a high identity score or a better second draw.
+      if (after && after.subjects !== "one") {
+        canReview = true;
+        why = "I couldn't verify one person in the preview. Your original photo is unchanged.";
+        break;
+      }
+      if ((portrait || croppedShirt) && (after?.hips || after?.feet)) {
         canReview = true;
         why = "I couldn't keep the original framing. Use a photo that shows your shoulders and chest.";
         prompt += " Keep the exact original crop. Do not add a waist, hips or feet.";
