@@ -2768,9 +2768,50 @@ test("last fitting: a response arriving after clear cannot re-create a local sho
   last.keep([item],{picture:new Blob(["preview"],{type:"image/jpeg"}),note:"",included:[item]},before);
   expect(last.get([item])).toBeUndefined();
 });
+test.each(["partial","range","review","missing permission","editor","redirect","type","empty"])("first fitting display: withhold %s before creating a preview",async mode=>{
+  vi.resetModules();
+  vi.stubGlobal("matchMedia", () => ({matches:false}));
+  const {wear:request, PhotoReviewRequired}=await import("../client/api");
+  const item={id:"13",image:JACKET,images:[JACKET],name:"Linen shirt",sizes:["M"],about:"",store:"Seller A"};
+  const headers=new Headers({"content-type":"image/jpeg","x-vesta-editor":"flux","x-vesta-included":"0","cache-control":"no-store"});
+  if(mode==="range") headers.set("content-range","bytes 0-1/9");
+  if(mode==="review") headers.set("x-vesta-review","photo");
+  if(mode==="missing permission") headers.set("x-vesta-editor","pruna");
+  if(mode==="editor") headers.set("x-vesta-editor","other");
+  if(mode==="type") headers.set("content-type","image/svg+xml");
+  const reply=new Response(mode==="empty"?"":"preview",{status:mode==="partial"?206:200,headers});
+  if(mode==="redirect") Object.defineProperty(reply,"redirected",{value:true});
+  const fetch=vi.fn(async()=>reply);
+  vi.stubGlobal("fetch",fetch);
+  const address=vi.spyOn(URL,"createObjectURL").mockReturnValue("blob:preview");
+  try {
+    await expect(request(PHOTO,[item],false)).rejects.toBeInstanceOf(PhotoReviewRequired);
+    expect(address).not.toHaveBeenCalled();
+    expect(fetch).toHaveBeenCalledExactlyOnceWith("/api/tryon",expect.objectContaining({redirect:"error"}));
+  }finally{address.mockRestore()}
+});
+test("first fitting display: preserve a legacy result and partial selection but require no-store to reopen",async()=>{
+  vi.resetModules();
+  vi.stubGlobal("matchMedia", () => ({matches:false}));
+  const {wear:request}=await import("../client/api");
+  const item={id:"13",image:JACKET,images:[JACKET],name:"Linen shirt",sizes:["M"],about:"",store:"Seller A"};
+  const other={...item,id:"14",name:"Jeans"};
+  const show=async(headers:Record<string,string>,items=[item])=>{
+    vi.stubGlobal("fetch",async()=>new Response("result",{headers:{"content-type":"image/png",...headers}}));
+    const result=await request(PHOTO,items,false);
+    URL.revokeObjectURL(result.address);
+    return result;
+  };
+  const current={"x-vesta-editor":"flux","x-vesta-included":"0"};
+  expect(await show({})).toMatchObject({included:[item],canReplay:false});
+  expect(await show(current,[item,other])).toMatchObject({included:[item],canReplay:false,note:expect.stringContaining("1 of 2")});
+  for(const control of ["","no-cache","x-no-store","private, no-store","no-store"]){
+    expect((await show({...current,"cache-control":control})).canReplay).toBe(["private, no-store","no-store"].includes(control));
+  }
+});
 test("last fitting: require a complete reviewed response with the expected editor for replay",async()=>{
   const {replayable}=await import("../client/recentFitting");
-  const res=(extra:Record<string,string>={},status=200)=>new Response("result",{status,headers:{"content-type":"image/jpeg","x-vesta-editor":"flux","x-vesta-included":"0,1",...extra}});
+  const res=(extra:Record<string,string>={},status=200)=>new Response("result",{status,headers:{"content-type":"image/jpeg","cache-control":"no-store","x-vesta-editor":"flux","x-vesta-included":"0,1",...extra}});
   expect(replayable(res(),2,false)).toBe(true);
   expect(replayable(res({"x-vesta-editor":"pruna","x-vesta-included":"0"}),1,true)).toBe(true);
   expect(replayable(res({"x-vesta-editor":"pruna","x-vesta-included":"0"}),1,false)).toBe(false);

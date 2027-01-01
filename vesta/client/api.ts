@@ -1,4 +1,4 @@
-import { replayable } from "./recentFitting";
+import { displayable, replayable } from "./recentFitting";
 import { drawPhoto } from "./photoCanvas";
 import { localKey, visitorScope } from "./workspace";
 import type { ChatEvent, ChatRequest, Item, Turn } from "../shared/types";
@@ -32,7 +32,7 @@ async function dispatch(method: string, path: string, body?: unknown, accept = "
   // moment of the original approval. No await before initiating this fetch.
   if (photoAt !== undefined && !queueCurrent(photoAt, QUESTION_LIFETIME)) throw new ExpiredPhoto();
   try {
-    res = await fetch(`/api/${path}`, { method, headers: { accept, ...(visitorScope ? { "x-vesta-visitor": visitorScope } : {}), ...(body ? { "content-type": "application/json" } : {}) }, body: serialized, signal });
+    res = await fetch(`/api/${path}`, { method, ...(path === "tryon" ? {redirect:"error" as const} : {}), headers: { accept, ...(visitorScope ? { "x-vesta-visitor": visitorScope } : {}), ...(body ? { "content-type": "application/json" } : {}) }, body: serialized, signal });
   } catch {
     throw new Offline();
   }
@@ -75,8 +75,10 @@ export async function wear(photo: string, items: Item[], allowBasics: boolean, s
     name:i.name, image:i.image, listedColor:i.listedColor,
     ...(specialistPhoto(i.image) ? {selection:{id:i.id,url:i.url,priceCents:i.priceCents,listedSize:i.listedSize,variantId:i.variantId}} : {}),
   })) }, "image/*", signal);
+  const incomplete = "I couldn't verify the preview. Review your photo before trying again.";
+  if (!displayable(res, items.length, allowPruna)) throw new PhotoReviewRequired(incomplete);
   const blob = await res.blob().catch(() => { throw new Offline(); });
-  if (!blob.type.startsWith("image/")) throw new Offline();
+  if (!blob.size) throw new PhotoReviewRequired(incomplete);
   // A response can arrive after another tab cleared this workspace.
   if (!await isCurrentPage()) throw new StorageError("Your data was deleted.");
   const note = res.headers.get("x-vesta-note") ?? "";

@@ -3,13 +3,19 @@ import type { Item } from "../shared/types";
 export type Preview = { picture: Blob; note: string };
 const lifetime = 10 * 60 * 1000;
 
-// Legacy replies can lack proof of what was rendered. They have no shortcut.
-export function replayable(res: Response, count: number, pruna: boolean) {
+// Validate the delivery before displaying the result, even on its first view.
+export function displayable(res: Response, count: number, pruna: boolean) {
   const editor = res.headers.get("x-vesta-editor");
-  return res.status === 200 && count > 0 && count <= 4 &&
+  return res.status === 200 && !res.redirected && count > 0 && count <= 4 &&
     !res.headers.has("x-vesta-review") && !res.headers.has("content-range") &&
     /^image\/(jpeg|png)$/i.test(res.headers.get("content-type") ?? "") &&
-    (editor === "flux" || (editor === "pruna" && pruna && count === 1)) &&
+    (editor === null || editor === "flux" || (editor === "pruna" && pruna && count === 1));
+}
+
+// Older replies can be displayed without granting permission to reuse them.
+export function replayable(res: Response, count: number, pruna: boolean) {
+  return displayable(res, count, pruna) && res.headers.has("x-vesta-editor") &&
+    res.headers.get("cache-control")?.split(",").some(token => token.trim().toLowerCase() === "no-store") === true &&
     res.headers.get("x-vesta-included") === Array.from({length:count}, (_,i) => i).join(",");
 }
 

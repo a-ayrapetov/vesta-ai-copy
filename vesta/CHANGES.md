@@ -1,5 +1,11 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Check the response before the first fitting display
+
+- Eight simulated replies reached the first display even though they arrived as a partial transfer, had a review flag or a conflicting editor, lacked consent for Pruna, used an unsupported media type, followed a redirect or had no image bytes. One more check found that a response without no-store could get a shortcut. This was a browser contract test, with no evidence of a live incident.
+- The browser refuses a redirect on the fitting upload. Require a complete 200 JPEG or PNG response with no review flag or conflicting editor before creating a temporary address. Reuse requires an explicit no-store directive and complete item and editor information. Preserve valid older replies and the existing warning when the Worker includes fewer pieces than requested.
+- All nine new cases failed before the fix. The 13 focused tests passed afterward. There is no automatic resend, storage or new AI call.
+
 ## 2027-01-01 UTC | Require a confirmed single shopper before drawing and after reviewing a crop
 
 - A missing person count on input could allow a fitting. A cropped jacket could pass when the second inspection counted multiple people, nobody, an uncertain number, or gave no count. Five scripted cases reproduced those gaps. They do not establish that a real customer saw such a result.
