@@ -400,11 +400,7 @@ type SellerFrame = {sha:string;top:number;outline?:ShirtOutline};
 
 // Only the dedicated editor can use this optional crop. The caller keeps
 // the original product for construction checks, comparisons and any retry.
-async function portraitShirt(sold: {photo: {base64:string}; picture: Picture}, frame: SellerFrame,
-  body: NonNullable<Awaited<ReturnType<typeof readPerson>>>, height: number, plain: boolean) {
-  // A low chin alone can also mean a distant person under a large sky.
-  if (body.hips || body.feet || !body.chin || !body.head || body.chin < height * .4 ||
-      body.head.bottom - body.head.top < height * .5) return;
+async function portraitShirt(sold: {photo: {base64:string}; picture: Picture}, frame: SellerFrame, plain: boolean) {
   const { picture } = sold;
   if (picture.width < 160 || picture.width >= picture.height || picture.height < 300 || picture.height > SMALL ||
       !Number.isInteger(frame.top) || frame.top < 80 || frame.top > 245) return;
@@ -688,14 +684,18 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   if (construction === "unclear") throw new HttpError(422, "I couldn't see the front of the store shirt clearly. Choose a listing with the whole chest in view.");
   if (dedicated && !construction) throw new HttpError(503, "I couldn't check the store shirt. Please try again later.");
   if (construction) prompt += " " + shirtDetails(construction);
-  const croppedReference = construction && sellerFrame && !products[0].panel && !frames[0]
-    ? await portraitShirt(visible[0], sellerFrame, body, person.height, portrait) : undefined;
+  // A low chin alone can also mean a distant person under a large sky.
+  const tight = !!construction && !body.hips && !body.feet && !!body.chin && !!body.head &&
+    body.chin >= person.height * .4 && body.head.bottom - body.head.top >= person.height * .5;
+  const croppedReference = tight && sellerFrame && !products[0].panel && !frames[0]
+    ? await portraitShirt(visible[0], sellerFrame, portrait) : undefined;
   let why = "I couldn't get a picture that really looks like you this time. Try again, or use another photo.";
   let tries = 0, made = 0, canReview = false, refocus = false;
-  // A second editor cannot preserve these exact portrait pixels.
-  // Keep the original review reason instead of charging for that switch.
-  let protectedPortrait = false;
-  while (!protectedPortrait && tries++ < 3 && made < 2) {
+  // The general editor produced no usable result in the street selfie trials.
+  // On a tight plain shirt portrait keep the original rejection and require
+  // a fresh confirmation. Never depend on a client hint to stop a redraw.
+  let maxDraws = tight && portrait ? 1 : 2;
+  while (tries++ < 3 && made < maxDraws) {
     const timeLeft = deadline - Date.now();
     if (timeLeft < MIN_DRAW_WINDOW_MS) break;
     const priorMismatch = canReview;
@@ -767,7 +767,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
             why = "The shirt didn't change. Your original photo is unchanged.";
             break;
           }
-          protectedPortrait = true;
+          maxDraws = 1; // A second editor cannot preserve these exact pixels.
           bytes = new Uint8Array(encodePng({...locked,channels:4}));
           image = toBase64([bytes]);
         }
@@ -975,6 +975,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         canReview = true;
         stage = "identity";
         why = "I couldn't get a picture that really looks like you this time. Try again, or use another photo.";
+        if (made >= maxDraws) break; // No need to pay to locate a seller for an unused mask.
         // The model from a store photo took over. Without her head she can't
         if (made === 1 && reference) {
           prompt += " Use the face from image 1 exactly. Keep the hair and head from image 0.";

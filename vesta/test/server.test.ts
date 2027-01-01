@@ -3132,6 +3132,47 @@ test.each(["black and white","color","skin","foreground","uncertain"])("street s
   if(mode!=="color")expect(edits[0].input.prompt).toContain("shirt's real color");
 });
 
+test.each(["pockets","unclear pockets","extra hand","rest","shirt","proportions","identity","coverage",
+  "adult","success","short allowance","wider","distant"] as const)(
+  "close shirt spending: %s",async mode=>{
+    const image=await changedShirt();
+    const broader=mode==="wider"||mode==="distant";
+    const shorter=mode==="short allowance";
+    const head={left:32,right:65,top:mode==="distant"?30:4,bottom:mode==="wider"?34:46};
+    const failure:Record<string,number>=mode==="rest"?{rest:.89}:mode==="shirt"?{match3:.83}:
+      mode==="proportions"?{slim:.36}:mode==="identity"?{face:.84}:mode==="coverage"?{covered:.89}:
+      mode==="adult"?{adult:.12}:{};
+    let attempt=0;
+    const {browser,env,aiCalls}=await server({env:{AI_GATEWAY:"vesta",AI_MODELS:readConfig().vars.AI_MODELS},ai:c=>{
+      if(c.model==="pruna/p-image-try-on"){attempt++;return {result:{image}};}
+      if(isTryOn(c))attempt++;
+      const system=c.input.messages?.[0].content??"";
+      if(attempt===1&&/every hand/i.test(system)&&mode==="extra hand")return says({hands:["left","right","extra"]});
+      if(attempt===1&&system.startsWith("Inspect the construction")&&
+        (mode.includes("pocket")||shorter||broader))
+        return says({evidence:"Reading the chest pocket seams.",pockets:mode==="unclear pockets"?"unclear":"one",collarPoints:"neither"});
+      return closeShirt(attempt===1?failure:{},{head})(c);
+    }});
+    const before=shorter?4_000_000-173_000:0;
+    if(before)await seedSpend(env.DB,before);
+    const res=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));
+    const spend=(await balance(env.DB))-before;
+    expect(aiCalls.filter(c=>c.model==="pruna/p-image-try-on")).toHaveLength(1);
+    expect(aiCalls.filter(isTryOn)).toHaveLength(broader?1:0);
+    expect(spend).toBeGreaterThanOrEqual(31000);
+    if(!broader)expect(spend).toBeLessThan(48000);
+    if(mode==="success"||broader){
+      expect(res.status).toBe(200);
+      expect(res.headers.get("x-vesta-editor")).toBe(broader?"flux":"pruna");
+      return;
+    }
+    expect(res.status).toBe(503);
+    expect(res.data.localOnly).toBeUndefined();
+    expect(res.headers.get("x-vesta-review")).toBe(mode==="adult"||mode==="coverage"?null:"photo");
+    if(mode.includes("pocket")||shorter)expect(res.data.message).toMatch(/pockets/i);
+    if(mode==="identity")expect(aiCalls.filter(c=>/find the head/i.test(c.input.messages?.[0].content))).toHaveLength(2);
+  });
+
 test.each(["eligible","stale","wider portrait","distant face","no hint","out of range","rejected output"])("seller portrait: %s keeps the shopper and listing evidence intact",async mode=>{
   const catalog=Uint8Array.from(atob(PHOTO.split(",")[1]),ch=>ch.charCodeAt(0));
   const sha=Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256",catalog)),n=>n.toString(16).padStart(2,"0")).join("");

@@ -1,5 +1,10 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | One drawing per confirmed close shirt portrait
+
+- A tight plain-shirt portrait could pay for a switch from Pruna to the general editor, including when the first preview failed a pocket check. If the second reservation was declined, the refusal could hide the photo review option. Use the existing tight framing test on the original regardless of whether the browser has a store image hint. End that request after one drawing. Keep the same inspection of a potentially usable preview. A rejected adult or coverage check never enables photo review.
+- Nine of 13 new controls failed first. The same eight tight cases that used 16 drawings now use eight and the small remaining allowance case preserves the pocket refusal. Both wider controls still recover with a second editor. In the simulated eight cases Vesta counted $0.433760 before and $0.272060 after. All 76 focused checks passed. Those are scripted savings. Each of the last five real trials already used one drawing, so these changes cannot explain their costs or prove an improved fitting.
+
 ## 2027-01-01 UTC | Check that a detected face and torso belong together
 
 - One detected face and one detected torso could be on opposite sides of the photo. When they are far apart and the body outline gives too little support at the face, stop before offering the original or separating people. Apply that rule to the closer scans too. During separation check confident eye locations against the original camera area and the isolated outline before adding a border. These are rejection checks on existing local measurements. They cannot authorize an upload.
