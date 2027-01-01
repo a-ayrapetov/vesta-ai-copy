@@ -1,5 +1,11 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Check a visitor’s remaining allowance before uploading a fitting photo
+
+- A visitor who had used all fitting turns could send a photo only to learn that the request could not start. After confirmation, read the current visitor, network, address and site counters without sending the photo, item or measurements. The response contains only a boolean and cannot be cached. A missing or invalid reply leaves the image in the browser. This is an early refusal check only. An available answer cannot guarantee the chosen editor will fit the allowance or override the existing checks on the POST.
+- Preserve the first quality explanation if another draw cannot be funded. When the allowance stops the request, offer on-device comparison and the approximate avatar for supported items. Do not prompt to resend the same photo. No new model requests, user records or changes to prices or limits.
+- Thirteen scripted cases failed before the corresponding fixes. Sixty focused checks passed. At 384 by 740, a simulated unavailable or cacheable answer prevented the fitting POST. A funded control took one POST and three local reopens. A simulated failed pose check followed by a refused reservation retained the pose explanation. Five independent rechecks of a previously approved real preview agreed on face and pose scores. They cannot identify the reason for a different discarded preview.
+
 ## 2027-01-01 UTC | Keep the cropped camera shirt sample inside the fabric
 
 - On a live store listing, stretching the edge of a swatch put a brown patch on the shoulder of a pale shirt. A regression test reproduced sampling too close to the edge. Read a smaller area inside the shirt front, away from the neckline, edge and button strip. Preserve the existing jacket sample. Sample once per piece and reuse it across frames.

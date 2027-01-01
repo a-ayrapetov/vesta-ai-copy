@@ -15,7 +15,7 @@ import { adviceOnly, directPieces, productLimits, railsForFit } from "./rules";
 import { searchShops, ShopError } from "./shop";
 import { answer, withFitNote, type Past } from "./stylist";
 import { fromStore } from "./eyes";
-import { PreviewMismatch, tryOn } from "./tryon";
+import { fittingLimit, minimumDrawing, FittingAllowance, PreviewMismatch, tryOn } from "./tryon";
 import { issueVisit, lock, OPEN_FILES, renew, sign, visitor, visitingEnabled, type LocalVisitor } from "./visitor";
 import { isHate, NEAR_HATE } from "./words";
 
@@ -259,7 +259,7 @@ const VISIT_PAGES = new Set(["/", "/fit", "/closet", "/saved"]);
 const VISIT_FILES = new Set(["/vendor/mediapipe/vision_wasm_internal.js", "/vendor/mediapipe/vision_wasm_internal.wasm",
   "/models/pose_landmarker_full.task", "/models/blaze_face_short_range.tflite", "/models/blaze_face_license.txt"]);
 const VISIT_ACTIONS = new Set(["POST /api/chat", "POST /api/search", "POST /api/similar",
-  "POST /api/tryon", "POST /api/picks", "POST /api/name", "GET /api/ideas"]);
+  "GET /api/tryon-ready", "POST /api/tryon", "POST /api/picks", "POST /api/name", "GET /api/ideas"]);
 
 function requireShopOrigin(request: Request, url: URL) {
   const site = request.headers.get("sec-fetch-site");
@@ -320,6 +320,11 @@ async function visitorAPI(request: Request, env: Env, url: URL, ctx: ExecutionCo
   const day = new Date().toISOString().slice(0, 10);
   const token = async (name: string) => (await sign(env.SESSION_SECRET!, day + ":" + name)).slice(0, 32);
   const limits = { day, device: "browser:" + await token("browser:" + visit.scope), network: "network:" + await token("network:" + network) };
+  if (url.pathname === "/api/tryon-ready") {
+    const available = !!env.AI && await data.canStartFitting(env.DB, limits, network,
+      Number(env.PICTURES_PER_ADDRESS) || 40, fittingLimit(env), minimumDrawing);
+    return Response.json({available}, {headers:{"cache-control":"private, no-store"}});
+  }
   return api(request, { ...env, visitLimits: limits }, ctx, url, "visit:" + visit.scope);
 }
 
@@ -550,6 +555,7 @@ export default {
     } catch (error) {
       if (error instanceof HttpError) return finish(Response.json({
         message: error.message,
+        ...(error instanceof FittingAllowance ? { localOnly: true } : {}),
         ...(error instanceof PreviewMismatch && error.recovery ? { recovery: error.recovery } : {}),
         ...(error instanceof PreviewMismatch && error.unavailable ? { unavailable: error.unavailable } : {}),
       }, {

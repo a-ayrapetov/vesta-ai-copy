@@ -12,7 +12,7 @@ export class Offline extends Error {
 }
 /** The preview failed its final quality check. A new send needs a fresh review. */
 export class PhotoReviewRequired extends Error {
-  constructor(message: string, readonly unavailable?: number[], readonly recovery?: "isolate" | "front") { super(message); }
+  constructor(message: string, readonly unavailable?: number[], readonly recovery?: "isolate" | "front" | "local") { super(message); }
 }
 const PATIENCE_MS = 75_000;
 
@@ -32,14 +32,18 @@ async function dispatch(method: string, path: string, body?: unknown, accept = "
   // moment of the original approval. No await before initiating this fetch.
   if (photoAt !== undefined && !queueCurrent(photoAt, QUESTION_LIFETIME)) throw new ExpiredPhoto();
   try {
-    res = await fetch(`/api/${path}`, { method, ...(path === "tryon" ? {redirect:"error" as const} : {}), headers: { accept, ...(visitorScope ? { "x-vesta-visitor": visitorScope } : {}), ...(body ? { "content-type": "application/json" } : {}) }, body: serialized, signal });
+    res = await fetch(`/api/${path}`, { method, ...(path === "tryon" || path === "tryon-ready" ? {redirect:"error" as const} : {}), headers: { accept, ...(visitorScope ? { "x-vesta-visitor": visitorScope } : {}), ...(body ? { "content-type": "application/json" } : {}) }, body: serialized, signal });
   } catch {
     throw new Offline();
   }
   if (res.ok) return res;
-  const details = await res.json().catch(() => null) as { message?: unknown; unavailable?: unknown; recovery?: unknown } | null;
+  const details = await res.json().catch(() => null) as { message?: unknown; unavailable?: unknown; recovery?: unknown; localOnly?: unknown } | null;
   const message = typeof details?.message === "string" ? details.message.trim() : "";
   const review = res.headers.get("X-Vesta-Review");
+  if (path === "tryon" && method === "POST" && res.status === 503 && details?.localOnly === true && message) {
+    if (!await isCurrentPage()) throw new StorageError("Your data was deleted.");
+    throw new PhotoReviewRequired(message, undefined, "local");
+  }
   if (message && method === "POST" && path === "tryon" &&
       ((res.status === 503 && review === "photo") || (res.status === 422 && review === "selection"))) {
     if (!await isCurrentPage()) throw new StorageError("Your data was deleted.");
@@ -71,6 +75,20 @@ export async function suggestClosetName(id: string, photo: string, immediate = f
 
 /** The shopper's photo, dressed in these pieces. The caller frees the address when done. */
 export async function wear(photo: string, items: Item[], allowBasics: boolean, signal?: AbortSignal, allowPruna = false): Promise<{ address: string; picture: Blob; note: string; included: Item[]; canReplay: boolean }> {
+  if (visitorScope) {
+    // No photo, item or measurements in this request. A tab can close or be
+    // cleared while the read is in flight. send() also rechecks ownership.
+    const ready = await send("GET", "tryon-ready", undefined, undefined, signal).then(async r => {
+      if (r.status !== 200 || r.redirected || !r.headers.get("cache-control")?.split(",").some(v => v.trim().toLowerCase() === "no-store")) return null;
+      return await r.json() as {available?: unknown} | null;
+    }).catch(() => null);
+    if (signal?.aborted) throw new Offline();
+    if (!await isCurrentPage()) throw new StorageError("Your data was deleted.");
+    if (ready?.available !== true) {
+      const why = ready?.available === false ? "AI fitting is unavailable right now." : "I couldn't check whether AI fitting is available.";
+      throw new PhotoReviewRequired(why + " Your photo stayed on this device.", undefined, "local");
+    }
+  }
   const res = await send("POST", "tryon", { photo, allowBasics, ...(allowPruna ? {allowPruna:true} : {}), garments: items.map(i => ({
     name:i.name, image:i.image, listedColor:i.listedColor,
     ...(specialistPhoto(i.image) ? {selection:{id:i.id,url:i.url,priceCents:i.priceCents,listedSize:i.listedSize,variantId:i.variantId}} : {}),

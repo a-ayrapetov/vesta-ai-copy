@@ -12,7 +12,7 @@ import { swimPiece } from "../shared/swim";
  * Photos are never stored or logged, here or by Workers AI.
  */
 import * as z from "zod";
-import { ask, canReviewImage, outfitEditor, shirtEditor, reserveDrawing, type Photo } from "./ai";
+import { ask, canReviewImage, drawingChecks, outfitEditor, shirtEditor, reserveDrawing, type Photo } from "./ai";
 import { spentToday } from "./data";
 import { HttpError, type Env } from "./env";
 import { checkPanel, compare, fullOutfit, inspect, loadPhoto, isGrown, toBase64, type TryOnSelection } from "./eyes";
@@ -35,6 +35,12 @@ const SMALL = 510;
 const PICTURES = 4;
 /** The rest of the daily limit is kept for the chat, which is what people come for. */
 const SHARE_OF_LIMIT = 0.8;
+
+// A positive answer never authorizes spending. The actual editor, reviews and
+// concurrent requests are still admitted atomically when we know the item.
+export const fittingLimit = (env: Env) => (Number(env.AI_DOLLARS_PER_DAY) || 0) * SHARE_OF_LIMIT;
+export const minimumDrawing = drawingChecks + Math.ceil(Math.min(...MODELS.map(m => m.dollars)) * 1e6);
+export class FittingAllowance extends HttpError {}
 
 export type Garment = Parameters<typeof currentListing>[0];
 
@@ -372,13 +378,13 @@ export function arrange(person: Picture, head: Box, garments: ({ name: string; p
 
 export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, garments: Garment[], allowBasics = false, allowPruna = false): Promise<Response> {
   // All the checks and retries for this picture share the same ceiling. Leave the chat's settings alone.
-  const limit = (Number(site.AI_DOLLARS_PER_DAY) || 0) * SHARE_OF_LIMIT;
+  const limit = fittingLimit(site);
   const deadline = Date.now() + 70_000;
   const env: Env = { ...site, AI_DOLLARS_PER_DAY: String(limit), fittingDeadline: deadline };
   if (!env.AI || (await spentToday(env.DB)) >= limit) {
     // The day of the counter ends at midnight UTC, which is early evening in New York
     const hours = Math.ceil(24 - (Date.now() / 3_600_000) % 24);
-    throw new HttpError(503, `Pictures of you are used up for today. They're back in ${hours === 1 ? "an hour" : `${hours} hours`}. Here's your look, laid out meanwhile.`);
+    throw new FittingAllowance(503, `Pictures of you are used up for today. They're back in ${hours === 1 ? "an hour" : `${hours} hours`}. Here's your look, laid out meanwhile.`);
   }
   const parts = garments.map(g => swimPiece(g.name));
   const kinds = garments.map(g => placement(g.name));
@@ -642,6 +648,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   while (tries++ < 3 && made < 2) {
     const timeLeft = deadline - Date.now();
     if (timeLeft < MIN_DRAW_WINDOW_MS) break;
+    const priorMismatch = canReview;
     canReview = false;
     // In repeated dress trials Klein kept the selected shape and fabric better.
     // Dev did better on coordinated sets. Both routes check against the original listing.
@@ -660,7 +667,11 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         model = MODELS[1];
         finish = await reserveDrawing(env, Math.ceil(model.dollars * 1e6));
       }
-      if (!finish) throw new HttpError(503, "There isn't enough AI allowance left to make and check a preview today.");
+      if (!finish) {
+        const message = priorMismatch ? why + " There isn't enough AI allowance for a second preview."
+          : "There isn't enough AI allowance to make and check a preview right now.";
+        throw new FittingAllowance(503, message);
+      }
       const { review } = finish;
       let image: string;
       if (useShirt) {
@@ -923,6 +934,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
       canReview = true;
       prompt += " Important: keep the full width of the waist, belly, hips, arms and thighs of image 0. The clothes are cut in exactly that size; a slimmer body is wrong.";
     } catch (error) {
+      if (error instanceof FittingAllowance) throw error;
       canReview = false;
       if (error instanceof HttpError) {
         why = error.message;

@@ -63,10 +63,12 @@ export function reserveModel(env: Env, maximum: number) {
     : reserveAI(env.DB, Number(env.AI_DOLLARS_PER_DAY), maximum, env.visitLimits);
 }
 
+export const drawingChecks = 315_000 + Math.ceil(65_536 * 0.24);
+
 /** Hold the drawing and its checks together. Refunding before inspection lets
  * another request take the funds between the refund and the next debit. */
 export async function reserveDrawing(env: Env, cost: number) {
-  const checks = 315_000 + Math.ceil(65_536 * 0.24);
+  const checks = drawingChecks;
   if (!Number.isSafeInteger(cost) || cost <= 0 || !Number.isSafeInteger(cost + checks)) throw new RangeError("Invalid drawing price");
   const day = today();
   const limit = Number(env.AI_DOLLARS_PER_DAY);

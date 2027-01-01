@@ -122,11 +122,32 @@ export async function spentToday(db: D1Database): Promise<number> {
 /** The visitor and network share the site's existing UTC day. A single write must admit every
  * counter together, even while the shopper is also trying a second garment in another tab. */
 export interface VisitLimits { day: string; device: string; network: string }
+const visitCaps = { device: 6, network: 12, deviceCost: 500_000, networkCost: 1_000_000 };
+
+// One read, no ticket renewal or allowance reservation. Use the same counters
+// as the upload itself. Only a boolean leaves the Worker.
+export async function canStartFitting(db: D1Database, limits: VisitLimits, address: string, pictures: number, dollars: number, minimum: number) {
+  const site = Math.floor(dollars * 1e6);
+  if (limits.day !== today() || !Number.isSafeInteger(site) || site < minimum) return false;
+  const caps = new Map([
+    ["visit-count:" + limits.device, visitCaps.device - 1],
+    ["visit-count:" + limits.network, visitCaps.network - 1],
+    ["visit-cost:" + limits.device, visitCaps.deviceCost - minimum],
+    ["visit-cost:" + limits.network, visitCaps.networkCost - minimum],
+    ["ai_microdollars", site - minimum],
+    ["pictures:" + address, pictures - 1],
+  ]);
+  const rows = await db.prepare("SELECT name, n FROM counters WHERE day = ? AND name IN (?, ?, ?, ?, ?, ?)")
+    .bind(limits.day, ...caps.keys()).all<{name:string; n:number}>();
+  return rows.results.every(row => row.n <= caps.get(row.name)!);
+}
+
 export async function admitVisit(db: D1Database, day: string, limits: VisitLimits, cost?: { amount: number; site: number }) {
   // The two privacy-preserving IDs rotate at midnight. Never debit new rows with old IDs.
   if (limits.day !== day || day !== today()) return false;
   const prefix = cost ? "visit-cost:" : "visit-count:";
-  const values = cost ? "(?3, 500000), (?4, 1000000), ('ai_microdollars', ?5)" : "(?3, 6), (?4, 12)";
+  const values = cost ? `(?3, ${visitCaps.deviceCost}), (?4, ${visitCaps.networkCost}), ('ai_microdollars', ?5)`
+    : `(?3, ${visitCaps.device}), (?4, ${visitCaps.network})`;
   const result = await db.prepare(
     "WITH budgets(k, ceiling) AS (VALUES " + values + ") " +
     "INSERT INTO counters(day, name, n) SELECT ?1, k, ?2 FROM budgets WHERE NOT EXISTS (" +

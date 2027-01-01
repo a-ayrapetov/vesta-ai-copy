@@ -2338,7 +2338,8 @@ test("close portrait: use the detailed editor first and reject a newly invented 
 });
 test("close portrait: users with a blocked shirt can still reach the local sketch without another upload",async()=>{
   const {default:ui}=await import("../client/TryOn.tsx?raw");
-  expect(ui).toMatch(/const offerAvatar = .*retry === "front".*canSketch/);
+  expect(ui).toMatch(/const localChoices = .*retry === "front".*retry === "local"/);
+  expect(ui).toMatch(/const offerAvatar = localChoices && .*canSketch/);
 });
 test("fitting recovery: offer an immediate avatar for supported clothing ahead of a second upload", async () => {
   const { canSketch } = await import("../client/fittingShape");
@@ -5315,6 +5316,92 @@ test("visitor mode never imports, writes or deletes personal data and leaves a m
   expect(aiCalls).toHaveLength(0);
 });
 
+test("fitting allowance: keep the first review reason when a second draw cannot be funded",async()=>{
+  const image=await changedShirt();
+  const {browser,aiCalls,env}=await server({env:{AI_GATEWAY:"vesta",AI_DOLLARS_PER_DAY:"0.4625"},
+    ai:c=>c.model==="pruna/p-image-try-on"?{result:{image}}:closeShirt({pose:.89})(c)});
+  const reply=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));
+  expect(reply.status).toBe(503);
+  expect(aiCalls.filter(c=>c.model.includes("pruna"))).toHaveLength(1);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(0);
+  expect(await balance(env.DB)).toBeLessThan(40000);
+  expect(reply.headers.get("x-vesta-review")).toBeNull();
+  expect(reply.data.message).toMatch(/pose.*allowance/i);
+  expect(reply.data.localOnly).toBe(true);
+});
+test("fitting allowance: check a visitor before sending a photo, never charge for checking",async()=>{
+  const {browser,env,aiCalls}=await server({env:visitorEnv,ai:()=>says({name:"Blue jeans"})});
+  const one=await browser(false), two=await browser(false), three=await browser(false);
+  const first=await beginVisitor(one), second=await beginVisitor(two), third=await beginVisitor(three);
+  const ready=async(b:TestBrowser,h:typeof first,available:boolean)=>{
+    const r=await b.send("GET","/api/tryon-ready",undefined,h);
+    expect(r.status).toBe(200);
+    expect(r.headers.get("cache-control")).toContain("no-store");
+    expect(r.data).toEqual({available});
+  };
+  expect((await one.send("GET","/api/tryon-ready")).status).toBe(403);
+  await ready(one,first,true);
+  await ready(one,first,true);
+  expect((await env.DB.prepare("SELECT n FROM counters WHERE name LIKE 'visit-%'").all()).results).toEqual([]);
+  for(const [b,h] of [[one,first],[two,second]] as const){
+    await ready(b,h,true);
+    for(let i=0;i<6;i++)expect((await b.send("POST","/api/name",{photo:PHOTO},h)).status).toBe(200);
+    await ready(b,h,false);
+  }
+  await ready(three,third,false);
+  expect(aiCalls).toHaveLength(12);
+  expect((await three.send("POST","/api/tryon",wear(),third)).status).toBe(429);
+  expect(aiCalls).toHaveLength(12);
+});
+test.each(["site","visitor","address","picture"])("fitting allowance: %s exhaustion blocks a photo before inference",async scope=>{
+  const {browser,env,aiCalls}=await server({env:{...visitorEnv,PICTURES_PER_ADDRESS:"1",AI_DOLLARS_PER_DAY:"3"},ai:()=>says({name:"Jeans"})});
+  const b=await browser(false), h=await beginVisitor(b);
+  if(scope==="site")await seedSpend(env.DB,2100000);
+  if(scope==="picture")await b.send("POST","/api/tryon",wear(),h);
+  if(scope==="visitor"||scope==="address"){
+    await b.send("POST","/api/name",{photo:PHOTO},h);
+    await env.DB.prepare("UPDATE counters SET n = ? WHERE name LIKE ?").bind(scope==="visitor"?180000:680000,
+      scope==="visitor"?"visit-cost:browser:%":"visit-cost:network:%").run();
+  }
+  const before=aiCalls.length;
+  const r=await b.send("GET","/api/tryon-ready",undefined,h);
+  expect(r.status).toBe(200);
+  expect(r.data).toEqual({available:false});
+  expect(aiCalls).toHaveLength(before);
+});
+test.each(["unavailable","invalid","partial","cacheable","aborted","ready","late-limit"])("fitting allowance: visitor client %s",async state=>{
+  vi.resetModules();
+  vi.stubGlobal("matchMedia",()=>({matches:false}));
+  vi.doMock("../client/workspace",()=>({visitorScope:"a".repeat(32),localKey:(s:string)=>s}));
+  try{
+    const {wear:request}=await import("../client/api");
+    const item={id:"13",image:JACKET,images:[JACKET],name:"Linen shirt",sizes:["M"],about:"",store:"Seller A"};
+    const stop=new AbortController();
+    const calls:{path:string;method:string;body?:unknown}[]=[];
+    vi.stubGlobal("fetch",async(path:string,init:RequestInit)=>{
+      calls.push({path,method:init.method!,body:init.body});
+      if(path==="/api/tryon-ready"){
+        if(state==="aborted")stop.abort();
+        return Response.json({available:state==="invalid"?"yes":state!=="unavailable"},{
+          status:state==="partial"?206:200,headers:{"cache-control":state==="cacheable"?"public":"private, no-store"}
+        });
+      }
+      if(state==="late-limit")return Response.json({message:"No more drawings",localOnly:true},{status:503});
+      return new Response("image",{headers:{"content-type":"image/jpeg","x-vesta-editor":"pruna","x-vesta-included":"0","cache-control":"no-store"}});
+    });
+    const run=request(PHOTO,[item],false,stop.signal,true);
+    if(state==="ready"){
+      const result=await run;
+      URL.revokeObjectURL(result.address);
+      expect(result.canReplay).toBe(true);
+    }else if(state==="aborted")await expect(run).rejects.toThrow();
+    else await expect(run).rejects.toMatchObject({recovery:"local"});
+    expect(calls[0]).toEqual({path:"/api/tryon-ready",method:"GET",body:undefined});
+    const posted=state==="ready"||state==="late-limit";
+    expect(calls).toHaveLength(posted?2:1);
+    if(posted)expect(calls[1]).toMatchObject({path:"/api/tryon",method:"POST"});
+  }finally{vi.doUnmock("../client/workspace");vi.resetModules()}
+});
 test("visitor mode enforces a daily limit by device and address before paid work, keeping store searches available", async () => {
   const { browser, env, aiCalls } = await server({ env: visitorEnv, ai: () => says({ name: "Blue jeans" }) });
   const [one, two, three] = await Promise.all([browser(false), browser(false), browser(false)]);

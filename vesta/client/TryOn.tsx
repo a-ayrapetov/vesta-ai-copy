@@ -92,7 +92,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
   useEffect(() => {
     if (problem) refusal.current?.focus();
   }, [problem]);
-  const [retry, setRetry] = useState<"offline" | "review" | "selection" | "isolate" | "front">();
+  const [retry, setRetry] = useState<"offline" | "review" | "selection" | "isolate" | "front" | "local">();
   const [solo, setSolo] = useState<{ original: File; preview: string; prior?: string }>();
   const [reading, setReading] = useState(false);
   const version = useRef(0);
@@ -313,7 +313,8 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
   const finishedLook = !!picture && multiple;
   const choosing = multiple && (!photo || !!problem);
   const pieces = picture ? includedItems : items;
-  const offerAvatar = !!problem && (retry === "review" || retry === "front") && selected.some(item => canSketch(item.name));
+  const localChoices = !!problem && (retry === "review" || retry === "front" || retry === "local");
+  const offerAvatar = localChoices && selected.some(item => canSketch(item.name));
   const photoAction = (
     <>
       {!photo && last && last === me && recent.get(selected) && <button type="button" className="button main" disabled={reading || writing} onClick={() => void reopen()}>
@@ -338,7 +339,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
         </button>
         <span className="quiet small-print">See a sketch with My Fit measurements. No photo upload.</span>
       </div>}
-      {problem && (retry === "review" || retry === "front") && request && !solo && !reading && (
+      {localChoices && request && !solo && !reading && (
         <PhotoComparison photo={request.photo} items={request.items} />
       )}
       {photo && !problem && (picture
