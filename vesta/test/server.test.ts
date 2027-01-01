@@ -5529,6 +5529,45 @@ test.each(["site","visitor","address","picture"])("fitting allowance: %s exhaust
   expect(r.data).toEqual({available:false});
   expect(aiCalls).toHaveLength(before);
 });
+test.each(["removed at readiness","replaced at product","deleted in crop","current saved photo","independent new photo"])("saved fitting dispatch: %s",async state=>{
+  vi.resetModules();
+  vi.stubGlobal("matchMedia",()=>({matches:false}));
+  vi.doMock("../client/workspace",()=>({visitorScope:"a".repeat(32),localKey:(s:string)=>s}));
+  try {
+    const store=await import("../client/store");
+    const {wear:request}=await import("../client/api");
+    const item={id:"13",image:JACKET,images:[JACKET],name:"Linen shirt",sizes:["M"],about:"",store:"Seller A"};
+    expect(await store.replacePhoto(undefined,PHOTO)).toBe(true);
+    const calls:string[]=[];
+    const during=async (path:string,init:RequestInit)=>{
+      calls.push(path);
+      if(path==="/api/tryon-ready"){
+        if(state==="removed at readiness")await store.replacePhoto(PHOTO,undefined);
+        return Response.json({available:true},{headers:{"cache-control":"private, no-store"}});
+      }
+      if(path.startsWith("https:")){
+        if(state==="replaced at product")await store.replacePhoto(PHOTO,TINY);
+        if(state==="deleted in crop"||state==="independent new photo")await store.replacePhoto(PHOTO,undefined);
+        return new Response(null,{status:404});
+      }
+      expect(path).toBe("/api/tryon");
+      expect(JSON.parse(String(init.body))).not.toHaveProperty("savedSource");
+      return new Response("image",{headers:{"content-type":"image/jpeg","x-vesta-editor":"pruna","x-vesta-included":"0","cache-control":"no-store"}});
+    };
+    vi.stubGlobal("fetch",during);
+    const independent=state==="independent new photo";
+    const source=independent?undefined:PHOTO;
+    const job=request(state==="deleted in crop"||independent?TINY:PHOTO,[item],false,undefined,state!=="removed at readiness",source);
+    if(state==="current saved photo"||independent){
+      const response=await job;
+      URL.revokeObjectURL(response.address);
+      expect(calls.filter(p=>p==="/api/tryon")).toHaveLength(1);
+    } else {
+      await expect(job).rejects.toThrow(/saved photo changed/i);
+      expect(calls).not.toContain("/api/tryon");
+    }
+  } finally {vi.doUnmock("../client/workspace");vi.resetModules()}
+});
 test.each(["unavailable","invalid","partial","cacheable","aborted","cancel during listing","ready","late-limit"])("fitting allowance: visitor client %s",async state=>{
   vi.resetModules();
   vi.stubGlobal("matchMedia",()=>({matches:false}));

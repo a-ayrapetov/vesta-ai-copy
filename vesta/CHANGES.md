@@ -1,5 +1,10 @@
 # What changed in Vesta, and why
 
+## 2027-01-01 UTC | Honor saved-photo removal right up to the fitting upload
+
+- A second tab could remove a saved picture while availability or the store image was loading. A delayed confirmation could still send the old bytes. Preserve the saved source separately from the confirmed crop and recheck both the photo and reset marker inside the final device database read. Start the upload in that same callback only on a match. Never serialize the saved source into the request. A deletion after the network starts cannot recall sent bytes.
+- If the source changed, drop the stale review and require a new selection. A separately chosen temporary photo stays independent. Three tests reproduced obsolete sends before the fix. All 21 focused controls passed after the change, including deletion during availability, replacement while the store image loads, removal of a crop's source, cancellation and unchanged-photo controls.
+
 ## 2027-01-01 UTC | Check the public shirt request and sample the fabric of long pants
 
 - The full suite caught two routes where the expected request sequence omitted the new store read. Verify the initial availability check, one public image GET with omitted credentials, no referrer or body, and the confirmed fitting POST. Refuse to send after cancellation during the read. Unavailable and invalid allowance replies still make no store request. A missing product hint leaves the original fitting inputs unchanged.

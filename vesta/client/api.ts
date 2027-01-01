@@ -6,7 +6,7 @@ import type { ChatEvent, ChatRequest, Item, Turn } from "../shared/types";
 import { specialistPhoto } from "../shared/specialist";
 import { fitSummarySchema, type BodyProfileInput } from "../shared/bodyProfile";
 import { fitContext } from "../worker/fit";
-import { isCurrentPage, StorageError, whileUnnamed, reviewedFit, withFit, sameFit, withQuestion, queueCurrent, QUESTION_LIFETIME } from "./store";
+import { isCurrentPage, StorageError, whileSavedPhoto, whileUnnamed, reviewedFit, withFit, sameFit, withQuestion, queueCurrent, QUESTION_LIFETIME } from "./store";
 
 /** No connection, or one that never answers, as in a tunnel. Then the same thing can simply be sent again later. */
 export class Offline extends Error {
@@ -76,7 +76,7 @@ export async function suggestClosetName(id: string, photo: string, immediate = f
 }
 
 /** The shopper's photo, dressed in these pieces. The caller frees the address when done. */
-export async function wear(photo: string, items: Item[], allowBasics: boolean, signal?: AbortSignal, allowPruna = false): Promise<{ address: string; picture: Blob; note: string; included: Item[]; canReplay: boolean }> {
+export async function wear(photo: string, items: Item[], allowBasics: boolean, signal?: AbortSignal, allowPruna = false, savedSource?: string): Promise<{ address: string; picture: Blob; note: string; included: Item[]; canReplay: boolean }> {
   if (visitorScope) {
     // No photo, item or measurements in this request. A tab can close or be
     // cleared while the read is in flight. send() also rechecks ownership.
@@ -93,10 +93,18 @@ export async function wear(photo: string, items: Item[], allowBasics: boolean, s
   }
   const frame = allowPruna && items.length === 1 ? await sellerFrame(items[0].image, signal) : undefined;
   if (signal?.aborted) throw new Offline();
-  const res = await send("POST", "tryon", { photo, allowBasics, ...(allowPruna ? {allowPruna:true, sellerFrame:frame} : {}), garments: items.map(i => ({
+  const payload = { photo, allowBasics, ...(allowPruna ? {allowPruna:true, sellerFrame:frame} : {}), garments: items.map(i => ({
     name:i.name, image:i.image, listedColor:i.listedColor,
     ...(specialistPhoto(i.image) ? {selection:{id:i.id,url:i.url,priceCents:i.priceCents,listedSize:i.listedSize,variantId:i.variantId}} : {}),
-  })) }, "image/*", signal);
+  })) };
+  // The local source may be a group from which only the confirmed crop is
+  // sent. It never belongs in the payload. Check it after both async reads.
+  const res = savedSource === undefined
+    ? await send("POST", "tryon", payload, "image/*", signal)
+    : await whileSavedPhoto(savedSource, () => {
+        if (signal?.aborted) throw new Offline();
+        return dispatch("POST", "tryon", payload, "image/*", signal);
+      });
   const incomplete = "I couldn't verify the preview. Review your photo before trying again.";
   if (!displayable(res, items.length, allowPruna)) throw new PhotoReviewRequired(incomplete);
   const blob = await res.blob().catch(() => { throw new Offline(); });

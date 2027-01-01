@@ -521,6 +521,35 @@ if (typeof window !== "undefined") {
 // A message alone cannot prove a sleeping tab did not miss a deletion.
 export const canCheckDeletion = revision.then(original => original !== null, () => false);
 
+export class SavedPhotoChanged extends StorageError {
+  constructor() { super("Your saved photo changed in another tab. Nothing was sent. Choose a photo again."); }
+}
+
+/** Run the send from inside the final read callback, while a competing tab's
+ * deletion or replacement cannot commit. The callback must start fetch before
+ * yielding. No network response is awaited by the transaction. */
+export async function whileSavedPhoto<T>(source: string, start: () => Promise<T>): Promise<T> {
+  if (!await isCurrentPage()) throw new StorageError("Your data was deleted.");
+  const db = await opened;
+  const original = await revision;
+  if (!db) {
+    if (forgotten || memory.get("notes")!.get("me") !== source) throw new SavedPhotoChanged();
+    return start();
+  }
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction("notes","readonly");
+    const notes = tx.objectStore("notes");
+    const marker = notes.get(RESET);
+    const saved = notes.get("me");
+    tx.onabort = () => reject(new StorageError("I couldn't check your saved photo. Nothing was sent."));
+    saved.onsuccess = () => {
+      if (marker.result !== original) retire(true);
+      if (forgotten || saved.result !== source) return reject(new SavedPhotoChanged());
+      try { resolve(start()); } catch (err) { reject(err); }
+    };
+  });
+}
+
 /** A stale tab must never replace or remove a photo saved in another tab. */
 export async function replacePhoto(expected: string | undefined, next: string | undefined): Promise<boolean> {
   let matched = false;

@@ -81,7 +81,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
   const rows = items.flatMap((_, index) => excluded.includes(index) ? [] : [index + 1]);
   const selected = rows.map(row => items[row - 1]);
   // A send belongs to one confirmed photo and piece list. Editing the list cannot trigger it.
-  const [request, setRequest] = useState<{ photo: string; items: Item[]; rows: number[]; allowBasics: boolean; allowPruna: boolean; local?: Preview }>();
+  const [request, setRequest] = useState<{ photo: string; items: Item[]; rows: number[]; allowBasics: boolean; allowPruna: boolean; savedSource?: string; local?: Preview }>();
   const photo = request?.photo;
   const [picture, setPicture] = useState<string>();
   const [made, setMade] = useState<File>();
@@ -118,7 +118,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
 
   const forgetSaved = (latest?: string) => {
     if (me === saved) rememberMe(undefined);
-    if (saved && photo === saved && !picture) retirePhoto();
+    if (saved && (photo === saved || request?.savedSource === saved) && !picture) retirePhoto();
     if (latest || last === saved) setLast(latest);
     setSaved(latest);
   };
@@ -157,7 +157,7 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     const started = recent.generation();
     const result = request.local
       ? Promise.resolve({ ...request.local, address: URL.createObjectURL(request.local.picture), included: request.items, canReplay: false })
-      : wear(request.photo, request.items, request.allowBasics, stop.signal, request.allowPruna);
+      : wear(request.photo, request.items, request.allowBasics, stop.signal, request.allowPruna, request.savedSource);
     result.then(
       (done) => {
         address = done.address;
@@ -170,6 +170,13 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
       },
       (e: Error) => {
         if (gone) return;
+        if (e instanceof store.SavedPhotoChanged) {
+          setLast(undefined);
+          setSaved(undefined);
+          setRequest(undefined);
+          setProblem(e.message);
+          return;
+        }
         // A lost response does not prove the server never received the photo.
         if (e instanceof Offline) setRetry("offline");
         if (e instanceof PhotoReviewRequired && e.unavailable) {
@@ -184,10 +191,10 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     return () => { gone = true; stop.abort(); URL.revokeObjectURL(address); };
   }, [request]);
 
-  const usePhoto = (preview: string, basics = false, allowPruna = false) => {
-    if (preview !== saved) rememberMe(preview);
+  const usePhoto = (preview: string, basics = false, allowPruna = false, savedSource?: string) => {
+    if (!savedSource && preview !== saved) rememberMe(preview);
     setSolo(undefined);
-    setRequest({ photo: preview, items: selected, rows, allowBasics: basics, allowPruna });
+    setRequest({ photo: preview, items: selected, rows, allowBasics: basics, allowPruna, savedSource });
   };
 
   // A replacement may fail to decode or be cancelled. Retire the old request
@@ -268,9 +275,9 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     const current = ++version.current;
     setReading(true);
     try {
-      if (!await currentPhoto(request.photo, current)) return;
+      if (!await currentPhoto(request.savedSource ?? request.photo, current)) return;
       setRetry(undefined);
-      setRequest({ ...request });
+      setRequest({ ...request, savedSource: request.savedSource ?? (request.photo === saved ? saved : undefined) });
     } catch {
       if (version.current === current) setProblem("I couldn't check this photo. Nothing was sent this time. Try again or choose a photo.");
     } finally {
@@ -284,7 +291,8 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     setReading(true);
     try {
       const blob = await fileFrom(source);
-      if (await currentPhoto(source, current)) setSolo({ original: new File([blob], "review-photo", { type: blob.type }), preview: source });
+      const prior = source === request?.photo && source !== request.savedSource ? request.savedSource : undefined;
+      if (await currentPhoto(prior ?? source, current)) setSolo({ original: new File([blob], "review-photo", { type: blob.type }), preview: source, prior });
     } catch {
       if (version.current === current) setProblem("I couldn't open that photo. Choose a different one.");
     } finally {
@@ -299,7 +307,8 @@ export function TryOn({ items, onBack }: { items: Item[]; onBack?: () => void })
     setReading(true);
     try {
       if (!await currentPhoto(solo.prior ?? solo.preview, current)) return;
-      usePhoto(solo.preview, basics, allowPruna);
+      const fromSaved = (solo.prior ?? solo.preview) === saved || solo.preview === saved;
+      usePhoto(solo.preview, basics, allowPruna, fromSaved ? saved : undefined);
     } catch {
       if (version.current === current) setStorageIssue("I couldn't check this photo. Choose a photo again.");
     } finally {
