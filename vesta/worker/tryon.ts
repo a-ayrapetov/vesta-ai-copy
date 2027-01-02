@@ -723,7 +723,8 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
     let stage = "editor";
     // What a near miss means for this drawing, in the shopper's words.
     const caveats = new Set<string>();
-    const near = (score: number, floor: number, what: string) => score >= 0.9 || (score >= floor && !!caveats.add(what));
+    // The dedicated shirt editor keeps the single old bar: nothing about it was re-measured.
+    const near = (score: number, floor: number, what: string) => score >= 0.9 || (!useShirt && score >= floor && !!caveats.add(what));
     let finish: Awaited<ReturnType<typeof reserveDrawing>> = null;
     try {
       // A generation must leave enough allowance for the two parallel checks.
@@ -852,12 +853,13 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         }
         continue;
       }
-      const skinOff = !seen.rejectedScene && !near(seen.skin, FLOOR.skin, "skin tone and lighting");
+      // A scene the reviewer rejected outright keeps the old reading of its scores.
+      const skinOff = seen.rejectedScene ? seen.skin < 0.9 : !near(seen.skin, FLOOR.skin, "skin tone and lighting");
       if (seen.rejectedScene || skinOff || seen.foreground < 0.9) {
         canReview = true;
         // The pair reviewer withholds both scores when the shared verdict
         // is uncertain. It cannot tell us which detail was responsible.
-        stage = (seen.rejectedScene || skinOff) && seen.foreground < 0.9 ? "scene" : seen.rejectedScene || skinOff ? "skin" : "foreground";
+        stage = skinOff && seen.foreground < 0.9 ? "scene" : skinOff ? "skin" : "foreground";
         why = stage === "scene" ? "I couldn't verify the skin or objects in the preview. Your original photo is unchanged."
           : stage === "skin" ? "I couldn't keep your skin appearance consistent. Your original photo is unchanged."
           : "The preview changed something in your hands or in front of you. Try a photo with your hands to the sides.";
@@ -1066,7 +1068,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
           continue;
         }
       }
-      if (pair ? pair.slim <= 0.35 && pair.proportions === "same" : seen.slim <= 0.35 || (seen.slim <= FLOOR.slimmer && !!caveats.add("your proportions"))) {
+      if (pair ? pair.slim <= 0.35 && pair.proportions === "same" : seen.slim <= 0.35 || (!useShirt && seen.slim <= FLOOR.slimmer && !!caveats.add("your proportions"))) {
         stage = "approved";
         const close = caveats.size ? "Close, not exact: " + [...caveats].join(", ") + " may look a little different from your photo." : "";
         const told = [note, close].filter(Boolean).join(" ");

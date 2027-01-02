@@ -3007,6 +3007,15 @@ test.each<[Record<string,number>, RegExp]>([
   expect(decodeURIComponent(r.headers.get("x-vesta-note") ?? "")).toMatch(says);
   expect(aiCalls.filter(isTryOn)).toHaveLength(1);
 });
+test.each<Record<string,number>>([{skin:.82},{rest:.87},{slim:.40}])(
+  "near miss: the dedicated shirt editor keeps the old bar %j", async scores => {
+    const image=await changedShirt();
+    const {browser}=await server({env:{AI_GATEWAY:"vesta"},ai:c=>c.model==="pruna/p-image-try-on"?{result:{image}}:closeShirt(scores)(c)});
+    const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")],allowPruna:true}));
+    // Its own drawing is never accepted on a near miss. A later drawing by the ordinary editor may be.
+    if (r.status === 200) expect(r.headers.get("x-vesta-editor")).toBe("flux");
+    else expect(r.headers.get("content-type")).toContain("json");
+  });
 test("near miss: a clean picture carries no such note", async () => {
   const {browser}=await server({ai:croppedDesign()});
   const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("Striped burgundy shirt")]}));

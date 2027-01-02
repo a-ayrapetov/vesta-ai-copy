@@ -44,3 +44,24 @@ describe("origin: goods that are not clothing stay out of a clothing search", ()
   }
   it("keeps a flag when the shopper asked for one", () => expect(notClothing("Kosovo Desk Flags", "kosovo flags")).toBe(false));
 });
+
+describe("origin: review findings, 2027-01-02", () => {
+  for (const plain of ["traditional shirt, not russian", "folk blouse without ukrainian embroidery", "shoes for a lehenga", "mexico national team shirt",
+    "highland cow embroidered shirt", "scots pine heritage shirt", "belt to wear with a kilt"]) {
+    it(`does not start a tradition check: ${plain}`, () => expect(asksTradition(plain)).toBeUndefined());
+  }
+  it("keeps a child's piece when the shopper asked for a child", () => {
+    const girls = { title: "Girls' Russian Folk Dance Sarafan Dress", seller: "Barre & Bow", description: "", usp: [], features: [] };
+    const russian = asksTradition("little girls traditional russian dress")!;
+    expect(originVerdict(russian, girls).kind).toBe("skip");
+    expect(originVerdict(russian, girls, true).kind).toBe("match");
+  });
+  it("a listing with odd metadata does not break the search", () => {
+    const russian = asksTradition("kosovorotka")!;
+    expect(() => originVerdict(russian, { title: "Kosovorotka shirt", usp: "text" as any, features: { a: 1 } as any })).not.toThrow();
+  });
+  for (const title of ["Chocolate Linen Trouser", "Candy Stripe Overalls", "Doll Collar Tunic", "Candy Pink Poncho", "Chocolate Satin Corset"]) {
+    it(`keeps clothing named after a sweet or a doll: ${title}`, () => expect(notClothing(title, "dress")).toBe(false));
+  }
+});
+

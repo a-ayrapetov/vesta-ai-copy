@@ -19,7 +19,7 @@ import { answer, withFitNote, type Past } from "./stylist";
 import { fromStore } from "./eyes";
 import { fittingLimit, minimumDrawing, FittingAllowance, PreviewMismatch, tryOn } from "./tryon";
 import { issueVisit, lock, OPEN_FILES, renew, sign, visitor, visitingEnabled, type LocalVisitor } from "./visitor";
-import { detectAudience, isHate, NEAR_HATE } from "./words";
+import { detectAudience, extractColorTerms, isHate, NEAR_HATE } from "./words";
 
 const MAX_BODY = 6 * 1024 * 1024;
 const MAX_PHOTO = 4 * 1024 * 1024;
@@ -242,24 +242,38 @@ async function catalog(message: string, storefront = false): Promise<CatalogAnsw
   const verified = pieces.some(p => p.verifyProduct) ? pieces : [];
   const sizing = storefront || requestedSize ? { sizeOffers: true, requestedSize } : {};
   const tradition = asksTradition(query);
-  if (tradition) return { ...await traditional(query, message, tradition, sizing), requestedSize };
+  if (tradition) return { ...await traditional(query, message, tradition, { ...sizing, offerColors: piece?.offerColors }), requestedSize };
   const items = await searchShops({ query, limit: 10, offerColors: piece?.offerColors, ...priceBounds(query), ...sizing },
     { forKids: FOR_KIDS.test(message), pieces: verified });
   if (items.length || !requestedSize) return { items, requestedSize };
-  // An empty page with no reason sends people away. Say what was missing and offer the same search without it.
-  const broader = query.replace(/(?:,\s*|\s+)(?:in\s+)?(?:(?:us|uk|eu)\s+)?sizes?\s+[\w./-]+/i, "").replace(/\s+/g, " ").trim();
-  return { items, requestedSize, ...(broader && broader !== query ? { broader } : {}),
-    note: "No seller here lists size " + requestedSize.toUpperCase() + " with a price for this. Many sellers use their own size labels, so check the size chart in store." };
+  return { items, requestedSize, ...sizeMiss(query, requestedSize) };
+}
+
+/** An empty page with no reason sends people away. Say what was missing and offer the same search without it.
+ * Only the words "size <label>" the shopper typed are removed: "plus size dress size 14" stays a plus size dress. */
+function sizeMiss(query: string, requestedSize: string) {
+  const label = requestedSize.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const typed = new RegExp("(?:,\\s*|\\s+)(?:in\\s+)?(?:(?:us|uk|eu)\\s+)?size\\s+" + label + "(?![\\w./-])", "gi");
+  const hits = query.match(typed) ?? [];
+  const broader = hits.length === 1 ? query.replace(typed, "").replace(/\s+/g, " ").trim() : "";
+  return { ...(broader.length >= 2 && broader !== query ? { broader } : {}),
+    note: "I couldn't find a seller listing size " + requestedSize.toUpperCase() + " with a price for this right now. Many sellers use their own size labels, so check the size chart in store." };
 }
 
 /** Only what a seller's own listing supports counts as a match for a named tradition. */
-async function traditional(query: string, message: string, tradition: NonNullable<ReturnType<typeof asksTradition>>, sizing: { sizeOffers?: boolean; requestedSize?: string }) {
+async function traditional(query: string, message: string, tradition: NonNullable<ReturnType<typeof asksTradition>>,
+  sizing: { sizeOffers?: boolean; requestedSize?: string; offerColors?: { required: string[]; excluded: string[] } }) {
   const kind = /\b(?:dress(?:es)?|gowns?|sarafans?)\b|плать|сарафан/iu.test(query) ? "dress"
     : /\b(?:shirts?|blouses?|tops?)\b|рубах|рубаш|сороч/iu.test(query) ? "top" : "any";
   const extra = tradition.searches.filter(s => kind === "any" || s.kind === kind).map(s => s.query)
     .filter(q => !query.toLowerCase().includes(q)).slice(0, 3);
-  const { items, others } = await searchTradition({ query, limit: 10, ...priceBounds(query), ...sizing }, tradition, extra,
+  // A garment name such as "kosovorotka" is not a known piece, so read a color straight from the request.
+  const colors = extractColorTerms(query.toLowerCase());
+  const offerColors = sizing.offerColors ?? (colors.length ? { required: colors, excluded: [] } : undefined);
+  const { items, others, matched } = await searchTradition({ query, limit: 10, ...priceBounds(query), ...sizing, offerColors }, tradition, extra,
     detectAudience(query), FOR_KIDS.test(message));
+  // The pieces exist. Only the asked size is missing: give that reason and the one-tap way out.
+  if (!items.length && matched && sizing.requestedSize) return { items, ...sizeMiss(query, sizing.requestedSize) };
   const labels = Object.keys(others), left = Object.values(others).reduce((a, b) => a + b, 0);
   const list = labels.length > 1 ? labels.slice(0, -1).join(", ") + " and " + labels.at(-1) : labels[0];
   const what = kind === "dress" ? "dresses" : kind === "top" ? "shirts" : "pieces";

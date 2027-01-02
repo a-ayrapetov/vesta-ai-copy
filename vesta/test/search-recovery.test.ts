@@ -132,3 +132,62 @@ describe("a requested size", () => {
     expect(storeCalls.filter(c => c.id)).toEqual([]);
   });
 });
+
+describe("review findings, 2027-01-02", () => {
+  const jacket = { title: "Black leather jacket", seller: "Moto Store", description: "", usp: [], features: [] } as unknown as Listing;
+  const limited = { result: { isError: true, content: [{ text: "rate limited" }], _meta: { "com.shopify/error": { code: "rate_limited", retry_after: 60 } } } };
+
+  test("a throttled exact-size lookup never pauses the store search itself", async () => {
+    const sized = product(jacket, ["S", "M", "L"], "S");
+    const { search, storeCalls } = await shop(c => c.id ? limited : page(c.query.includes("boots") ? [{ ...product(jacket, ["M"], "M"), title: "Black boots" }] : [sized]));
+    const first = await search("black leather jacket size M");
+    expect(first.items).toEqual([]);
+    const next = await search("black boots");
+    expect(next.items).toHaveLength(1);
+    expect(storeCalls.filter(c => c.id).length).toBeLessThanOrEqual(8);
+  });
+
+  test("failed size lookups are not remembered as a real empty result", async () => {
+    const sized = product(jacket, ["S", "M", "L"], "S");
+    let fail = true;
+    const { search } = await shop(c => c.id
+      ? (fail ? { error: { message: "busy" } } : { result: { structuredContent: { product: { ...sized, selected: c.selected, variants: [variant(7, "Moto Store", "M", 20900)] } } } })
+      : page([sized]));
+    expect((await search("black leather jacket size M")).items).toEqual([]);
+    fail = false;
+    expect((await search("black leather jacket size M")).items).toHaveLength(1);
+  });
+
+  test("at most eight exact-size lookups for one search, both pages together", async () => {
+    const many = Array.from({ length: 10 }, () => product(jacket, ["S", "M"], "S")).map((p, i) => ({ ...p, title: "Black leather jacket " + i }));
+    const more = Array.from({ length: 10 }, () => product(jacket, ["S", "M"], "S")).map((p, i) => ({ ...p, title: "Black leather jacket b" + i }));
+    const { search, storeCalls } = await shop(c => c.id ? { error: { message: "busy" } }
+      : { result: { structuredContent: { products: c.pagination.cursor ? more : many, pagination: { has_next_page: !c.pagination.cursor, cursor: "next" } } } });
+    await search("black leather jacket size M");
+    expect(storeCalls.filter(c => c.id).length).toBeLessThanOrEqual(8);
+  });
+
+  test("the offer to search without the size keeps the product's own words", async () => {
+    const { search } = await shop(() => page([]));
+    expect((await search("plus size dress size 14")).broader).toBe("plus size dress");
+    expect((await search("king size robe size L")).broader).toBe("king size robe");
+  });
+
+  test("a named tradition with a size nobody lists gives the size reason, not a tradition one", async () => {
+    const tel = recorded("telnyashka").map(l => product(l, ["S", "L"], "S"));
+    const { search } = await shop(() => page(tel));
+    const found = await search("telnyashka size 6XL");
+    expect(found.items).toEqual([]);
+    expect(found.note).toMatch(/size 6XL/i);
+    expect(found.broader).toBe("telnyashka");
+  });
+
+  test("a color asked with a tradition is respected", async () => {
+    const kos = recorded("kosovorotka")[0];
+    const red = { ...product(kos), options: [{ name: "Color", values: [{ label: "Red" }] }] };
+    (red.variants[0].options as any[]).push({ name: "Color", label: "Red" });
+    const { search } = await shop(() => page([red]));
+    expect((await search("black kosovorotka")).items).toEqual([]);
+  });
+});
+

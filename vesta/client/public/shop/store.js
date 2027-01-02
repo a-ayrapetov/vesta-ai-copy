@@ -329,7 +329,7 @@ function leaveView() {
     hint.textContent = "Try again to search stores.";
     retry.hidden = false;
   }
-  views[position] = { current, items, defaultSize, size: size.value, price: price.value, sort: sort.value,
+  views[position] = { current, items, defaultSize, reason, broader, size: size.value, price: price.value, sort: sort.value,
     emptyResults: statusLine.textContent === "No matches", status: statusLine.textContent, hint: hint.textContent, retry: !retry.hidden, y: window.scrollY };
 }
 
@@ -358,6 +358,9 @@ window.addEventListener("popstate", ({ state }) => {
   query.value = current = view.current;
   items = view.items;
   defaultSize = view.defaultSize;
+  // The reason belongs to its own search. Going back must not show another search's words.
+  reason = view.reason ?? "";
+  broader = view.broader ?? "";
   retry.hidden = !view.retry;
   showResults();
   showList(view);

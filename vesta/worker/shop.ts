@@ -198,7 +198,10 @@ type CatalogBatch = { items: CatalogItem[]; partial?: boolean };
 const cache = new Map<string, { at: number; items: CatalogItem[] }>();
 const pending = new Map<string, { at: number; result: Promise<CatalogBatch> }>();
 let retryAt = 0;
+/** The exact-size lookup is optional. Its throttling must never stop the search itself. */
+let sizesRetryAt = 0;
 export function clearShopCache() {
+  sizesRetryAt = 0;
   originCache.clear();
   cache.clear();
   pending.clear();
@@ -248,18 +251,20 @@ const sizeOption = (options: any) => Array.isArray(options) ? options.find((o: a
 
 /** A seller can list size M while the search shows only its XXS offer. Ask the store for the
  * exact offer of up to eight such products. The shopper sees a size only with its own price and link. */
-async function exactSizes(products: any[], bounds: Pick<ShopQuery, "requestedSize" | "sizeOffers" | "requirePricedSize" | "minPriceCents" | "maxPriceCents">): Promise<any[]> {
+type SizeLookups = { left: number; failed: boolean };
+async function exactSizes(products: any[], bounds: Pick<ShopQuery, "requestedSize" | "sizeOffers" | "requirePricedSize" | "minPriceCents" | "maxPriceCents">, lookups: SizeLookups): Promise<any[]> {
   const wanted = bounds.requestedSize?.toLowerCase();
   if (!wanted || !(bounds.sizeOffers || bounds.requirePricedSize)) return products;
   const sizeOf = (v: any) => plain(sizeOption(v?.options)?.label).toLowerCase();
-  let asked = 0;
   return Promise.all(products.map(async (product) => {
     const option = sizeOption(product?.options);
     const listed = Array.isArray(option?.values) ? option.values.find((v: any) =>
       plain(v?.label).toLowerCase() === wanted && v?.exists !== false && v?.available !== false) : undefined;
-    if (!listed || !Array.isArray(product.variants) || product.variants.some((v: any) => sizeOf(v) === wanted) || asked >= 8) return product;
-    asked++;
-    const exact = await fetchProduct(String(product.id), String(option.name), plain(listed.label), bounds).catch(() => null);
+    if (!listed || !Array.isArray(product.variants) || product.variants.some((v: any) => sizeOf(v) === wanted)) return product;
+    // A lookup that could not be made or failed leaves the answer unknown, not "no such size".
+    if (lookups.left <= 0) { lookups.failed = true; return product; }
+    lookups.left--;
+    const exact = await fetchProduct(String(product.id), String(option.name), plain(listed.label), bounds).catch(() => { lookups.failed = true; return null; });
     // A request can be dropped. Trust only an answer that names the size on the offer itself.
     const offer = Array.isArray(exact?.variants) ? exact.variants.find((v: any) => sizeOf(v) === wanted) : undefined;
     const confirmed = Array.isArray(exact?.selected) && exact.selected.some((o: any) => /size/i.test(o?.name ?? "") && plain(o?.label).toLowerCase() === wanted);
@@ -268,7 +273,8 @@ async function exactSizes(products: any[], bounds: Pick<ShopQuery, "requestedSiz
 }
 
 const originCache = new Map<string, { at: number; found: OriginBatch }>();
-export interface OriginBatch { items: CatalogItem[]; others: Record<string, number> }
+/** `matched` counts listings of the tradition before size and price were applied. */
+export interface OriginBatch { items: CatalogItem[]; others: Record<string, number>; matched: number }
 
 /** A request that names a tradition. Each product is kept only when the seller's own listing supports it;
  * pieces from another tradition are counted, never shown as matches. */
@@ -276,7 +282,7 @@ export async function searchTradition(asked: ShopQuery, tradition: Tradition, ex
   const key = JSON.stringify([tradition.label, asked, extra, audience, forKids]);
   const hit = originCache.get(key);
   if (hit && Date.now() - hit.at < CACHE_MS) return hit.found;
-  const pages = await Promise.allSettled([asked.query!, ...extra].map(query => fetchPage({ ...asked, query })));
+  const pages = await Promise.allSettled([asked.query!, ...extra].map(query => firstPage({ ...asked, query })));
   const base = pages[0];
   if (base.status === "rejected" && pages.every(p => p.status === "rejected")) throw base.reason;
   const seen = new Set<string>(), names = new Set<string>();
@@ -293,7 +299,7 @@ export async function searchTradition(asked: ShopQuery, tradition: Tradition, ex
       const verdict = originVerdict(tradition, {
         title, seller: plain(product?.variants?.[0]?.seller?.name), description: plain(product?.description?.plain).slice(0, 1500),
         usp: product?.metadata?.unique_selling_points, features: product?.metadata?.top_features,
-      });
+      }, forKids);
       if (verdict.kind === "other") others[verdict.label] = (others[verdict.label] ?? 0) + 1;
       if (verdict.kind !== "match") continue;
       const dept = detectAudience(title);
@@ -302,19 +308,27 @@ export async function searchTradition(asked: ShopQuery, tradition: Tradition, ex
     }
   }
   const items: CatalogItem[] = [];
-  for (const product of await exactSizes(kept, asked)) {
+  const lookups: SizeLookups = { left: 8, failed: false };
+  for (const product of await exactSizes(kept, asked, lookups)) {
     const item = toItem(product, "USD", asked);
     if (!item || names.has(item.name.toLowerCase())) continue;
     names.add(item.name.toLowerCase());
     items.push(item);
   }
-  const found = { items: items.slice(0, PAGE), others };
-  if (pages.every(p => p.status === "fulfilled")) {
+  const found = { items: items.slice(0, PAGE), others, matched: kept.length };
+  if (pages.every(p => p.status === "fulfilled") && !lookups.failed) {
     if (originCache.size >= 100) originCache.clear();
     originCache.set(key, { at: Date.now(), found });
   }
   return found;
 }
+
+/** One retry on a passing store fault, as the ordinary search has always done. */
+const firstPage = (q: ShopQuery) => fetchPage(q).catch(async (error) => {
+  if (!(error instanceof ShopError) || !error.retryable) throw error;
+  await new Promise((done) => setTimeout(done, 300 + Math.random() * 300));
+  return fetchPage(q);
+});
 
 async function loadItems(q: ShopQuery, direct?: DirectCatalog): Promise<CatalogBatch> {
   // Aliases apply only to a confirmed numeric jacket offer. Standard clothing
@@ -353,18 +367,20 @@ async function loadItems(q: ShopQuery, direct?: DirectCatalog): Promise<CatalogB
       }
     }
   }
-  collect(direct ? await exactSizes(first.products, bounds) : first.products);
+  const lookups: SizeLookups = { left: 8, failed: false };
+  collect(direct ? await exactSizes(first.products, bounds, lookups) : first.products);
   if (first.cursor && (direct ? firstMatch.size < pieces.length : (q.limit ?? 0) > PAGE)) {
     // Keep a usable first page on throttling. Never cache an outage as no matches.
     const next = fetchPage(q, first.cursor);
     const second = direct && !items.length ? await next : await next.catch(() => null);
-    if (second) collect(direct ? await exactSizes(second.products, bounds) : second.products);
+    if (second) collect(direct ? await exactSizes(second.products, bounds, lookups) : second.products);
     else if (direct) return { items: items.slice(0, PAGE), partial: true };
   }
   if (!direct) return { items };
   // A page of tees must not push the only matching stockings past the display limit.
   const leads = [...firstMatch.values()];
-  return { items: [...leads, ...items.filter(item => !leads.includes(item))].slice(0, PAGE) };
+  // An unanswered size lookup is not a real "no". Do not remember the page as complete.
+  return { items: [...leads, ...items.filter(item => !leads.includes(item))].slice(0, PAGE), ...(lookups.failed ? { partial: true } : {}) };
 }
 
 function retryDelay(header: string | null): number {
@@ -404,7 +420,7 @@ async function fetchPage(q: ShopQuery, cursor?: string): Promise<{ products: any
 
 /** The search shows one offer per product. This reads the offer for one exact option, such as a size. */
 async function fetchProduct(id: string, name: string, label: string, bounds: Pick<ShopQuery, "minPriceCents" | "maxPriceCents">): Promise<any> {
-  if (Date.now() < retryAt) throw new ShopError("Store search temporarily limited");
+  if (Date.now() < retryAt || Date.now() < sizesRetryAt) throw new ShopError("Store search temporarily limited");
   // The same price limits as the search. The offer is checked again when it is read.
   const price = bounds.maxPriceCents || bounds.minPriceCents
     ? { price: { ...(bounds.minPriceCents ? { min: bounds.minPriceCents } : {}), ...(bounds.maxPriceCents ? { max: bounds.maxPriceCents } : {}) } } : {};
@@ -415,6 +431,10 @@ async function fetchProduct(id: string, name: string, label: string, bounds: Pic
 }
 
 async function shopCall(tool: "search_catalog" | "get_product", catalog: object): Promise<any> {
+  const pause = tool === "search_catalog" ? pauseCatalog : (ms: number): never => {
+    sizesRetryAt = Math.max(sizesRetryAt, Date.now() + (ms || 30_000));
+    throw new ShopError("Size lookup temporarily limited");
+  };
   try {
     const res = await fetch(ENDPOINT, {
       method: "POST",
@@ -439,11 +459,11 @@ async function shopCall(tool: "search_catalog" | "get_product", catalog: object)
           },
         },
       }),
-      signal: AbortSignal.timeout(TIMEOUT_MS),
+      signal: AbortSignal.timeout(tool === "search_catalog" ? TIMEOUT_MS : 4_000),
     });
     const delay = retryDelay(res.headers.get("retry-after"));
     if (!res.ok) {
-      if (res.status === 429 || delay) pauseCatalog(delay);
+      if (res.status === 429 || delay) pause(delay);
       throw new ShopError(`HTTP ${res.status}`, res.status === 408 || res.status >= 500);
     }
     const body: any = await res.json();
@@ -452,7 +472,7 @@ async function shopCall(tool: "search_catalog" | "get_product", catalog: object)
     const seconds = detail?.retry_after;
     const wait = Number.isInteger(seconds) && seconds >= 1 && seconds <= 3600 ? seconds * 1000 : 0;
     if (detail?.code === "rate_limited" || meta?.["com.shopify/upstream_status"] === 429 || wait ||
-        (delay && (body.error || body.result?.isError))) pauseCatalog(Math.max(wait, delay));
+        (delay && (body.error || body.result?.isError))) pause(Math.max(wait, delay));
     if (body.error || body.result?.isError) {
       // Older Shop responses can report temporary failures only in text.
       // Do not log arbitrary upstream messages, which may echo a shopper's query.
@@ -460,7 +480,7 @@ async function shopCall(tool: "search_catalog" | "get_product", catalog: object)
         const message = String(body.error?.message ?? body.result?.content?.[0]?.text ?? "");
         if (/\brate[-_ ]limited\b|\bHTTP 429\b/i.test(message)) {
           const after = Number(/retry after (\d+)\s*s/i.exec(message)?.[1]);
-          pauseCatalog(after >= 1 && after <= 3600 ? after * 1000 : 0);
+          pause(after >= 1 && after <= 3600 ? after * 1000 : 0);
         }
         if (/\b(?:busy|temporarily unavailable|upstream timeout)\b/i.test(message)) {
           console.error("Shopify Catalog is busy");
