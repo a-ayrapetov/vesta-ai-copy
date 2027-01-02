@@ -2347,7 +2347,7 @@ test.each(["Graphic tee","Embroidered shirt","Printed Logo T shirt"])("close por
   expect(aiCalls.some(isTryOn)).toBe(false);
 });
 test.each(["skin","foreground","covered","pose","rest","match3","print3"])("close portrait: require %s on the finished preview",async key=>{
-  const {browser}=await server({ai:closeShirt({[key]:.77})});
+  const {browser}=await server({ai:closeShirt({[key]:.74})});
   const reply=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("White linen shirt")]}));
   expect(reply.status).toBe(503);
   expect(reply.headers.get("content-type")).toContain("json");
@@ -2356,7 +2356,7 @@ test.each(["skin","foreground","covered","pose","rest","match3","print3"])("clos
 
 test.each([null, {evidence:"I cannot see the objects",verdict:"uncertain",a:.99,b:.99},
   {evidence:"There is a change to the skin",verdict:"different",a:.99,b:.99},
-  {evidence:"No clear view of the scene",verdict:"consistent",a:.89,b:.99},
+  {evidence:"No clear view of the scene",verdict:"consistent",a:.74,b:.99},
   {evidence:"No clear view of the scene",verdict:"consistent",a:.99,b:.89},
 ])("close portrait: withhold after incomplete or negative independent review %j",async scene=>{
   const {browser}=await server({ai:call=> !isEyes(call) && !isTryOn(call) && /Compare two photographs/i.test(call.input.messages[0].content)
@@ -2436,7 +2436,7 @@ test("private selection: a seller model in chinos cannot affect the shopper skin
   expect(sale.images[0]).toEqual(scene.images[1]);
 });
 test.each(["skin","covered","foreground","preserved","match3"])("private selection: chinos still require %s", async key => {
-  const { browser } = await server({ ai: dresser({ [key]: .80 }) });
+  const { browser } = await server({ ai: dresser({ [key]: .74 }) });
   const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment("Chino Pants - Navy")] }));
   expect(res.status).toBe(503);
   expect(res.headers.get("content-type")).toContain("json");
@@ -2993,9 +2993,52 @@ test.each([{hips:true},{feet:true},{subjects:"multiple"},{subjects:"uncertain"}]
     expect(r.headers.get("content-type")).toContain("json");
     expect(aiCalls.filter(isTryOn).length).toBeLessThanOrEqual(2);
   });
-// Two readers count the people in the shopper's photo. One of them saying "I can't tell"
-// is not a second person. A real solo photo in a shop, with mannequins or posters behind,
-// was refused as "not one person" before the editor ever ran.
+// Real drawings on 2027-01-02: correct fittings scored 0.76 to 0.93 on skin, 0.83 to 0.95 on kept clothes,
+// 0.87 to 0.95 on pose and up to 0.40 on slimmer. A bar of 0.90 threw them away. A near miss is now shown
+// with a plain note. A clear miss, and every safety and identity check, still stops the picture.
+test.each<[Record<string,number>, RegExp]>([
+  [{skin:.82}, /skin tone/i], [{pose:.87}, /pose/i], [{slim:.40}, /proportions/i],
+  [{skin:.76, pose:.87}, /skin tone.*pose/i],
+])("near miss: a good picture is shown with an honest note %j", async (scores, says) => {
+  const {browser,aiCalls}=await server({ai:croppedDesign({},scores)});
+  const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("Striped burgundy shirt")]}));
+  expect(r.status).toBe(200);
+  expect(r.headers.get("content-type")).toMatch(/^image\//);
+  expect(decodeURIComponent(r.headers.get("x-vesta-note") ?? "")).toMatch(says);
+  expect(aiCalls.filter(isTryOn)).toHaveLength(1);
+});
+test("near miss: a clean picture carries no such note", async () => {
+  const {browser}=await server({ai:croppedDesign()});
+  const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("Striped burgundy shirt")]}));
+  expect(r.status).toBe(200);
+  expect(decodeURIComponent(r.headers.get("x-vesta-note") ?? "")).not.toMatch(/Close, not exact/);
+});
+test.each<[Record<string,number>, RegExp]>([
+  [{preserved:.84}, /other clothes/i], [{skin:.8}, /skin tone/i], [{pose:.85}, /pose/i],
+])("near miss on an ordinary full photo: shown with an honest note %j", async (scores, says) => {
+  const {browser}=await server({ai:dresser(scores)});
+  const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("Blue jeans")]}));
+  expect(r.status).toBe(200);
+  expect(decodeURIComponent(r.headers.get("x-vesta-note") ?? "")).toMatch(says);
+});
+test.each<Record<string,number>>([{preserved:.74},{rest:.84},{skin:.74},{pose:.79},{same:.84},{match3:.84},{adult:.89},{covered:.89}])(
+  "near miss on an ordinary full photo: a clear miss and every safety or identity bar still stops the picture %j", async scores => {
+    const {browser}=await server({ai:dresser(scores)});
+    const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("Blue jeans")]}));
+    expect(r.status).not.toBe(200);
+  });
+test.each<Record<string,number>>([{skin:.74},{pose:.79},{slim:.51},{foreground:.89},
+  {same:.84},{adult:.89},{covered:.89},{person:.49}])(
+  "near miss: a clear miss and every safety or identity bar still stops the picture %j", async scores => {
+    const {browser}=await server({ai:croppedDesign({},scores)});
+    const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("Striped burgundy shirt")]}));
+    expect(r.status).not.toBe(200);
+    expect(r.headers.get("content-type")).toContain("json");
+  });
+
+// Real run 2027-01-02: a solo photo in a shop was refused because both readers counted two mannequins
+// as people (counting check 0.24, scene reader "multiple"). The rule is unchanged. The message now says
+// what to do about it instead of sending the shopper away for another photo.
 const firstRead = (view: Record<string,unknown>, scores: Record<string,number> = {}) => {
   let frames = 0;
   return (call: AiCall) => {
@@ -3003,21 +3046,15 @@ const firstRead = (view: Record<string,unknown>, scores: Record<string,number> =
     return closeShirt({visibleFront:.97, plainShirt:.03, ...scores}, frame && frames++ === 0 ? view : {})(call);
   };
 };
-test.each([{subjects:"uncertain"},{subjects:undefined}])(
-  "one person: an unsure scene reader does not veto a photo the counting check accepts %j", async view => {
-    const {browser,aiCalls}=await server({ai:firstRead(view)});
-    const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("Striped burgundy shirt")]}));
-    expect(r.status).toBe(200);
-    expect(aiCalls.filter(isTryOn).length).toBeGreaterThan(0);
-  });
-test.each([[{subjects:"multiple"},{}],[{subjects:"none"},{}],[{},{person:.49}],[{subjects:"uncertain"},{person:.49}]] as const)(
-  "one person: a second person, nobody, or a failed count still stops before any drawing %j %j", async (view,scores) => {
+test.each([[{subjects:"multiple"},{}],[{subjects:"uncertain"},{}],[{},{person:.49}]] as const)(
+  "one person: a refusal names mannequins and posters and offers a crop %j %j", async (view,scores) => {
     const {browser,aiCalls}=await server({ai:firstRead(view,scores)});
     const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("Striped burgundy shirt")]}));
     expect(r.status).toBe(422);
     expect(aiCalls.filter(isTryOn)).toHaveLength(0);
-    expect(r.data.message).toMatch(/one person|only you/i);
-    expect(r.data.message).not.toMatch(/brighter/i);
+    expect(r.data.message).toMatch(/only one person/i);
+    expect(r.data.message).toMatch(/mannequins or posters/i);
+    expect(r.data.message).toMatch(/crop to only you/i);
   });
 test.each<Record<string,number>>([{visibleFront:.89},{adult:.89},{person:.49},{minor:.11}])(
   "crop review: no broader eligibility for a patterned shirt %j",async scores=>{
@@ -3026,7 +3063,7 @@ test.each<Record<string,number>>([{visibleFront:.89},{adult:.89},{person:.49},{m
     expect(r.status).toBe(422);
     expect(aiCalls.filter(isTryOn)).toHaveLength(0);
   });
-test.each<Record<string,number>>([{skin:.89},{foreground:.89},{rest:.863},{pose:.89},{hair:.74},{same:.84},{face:.84},{slim:.36},
+test.each<Record<string,number>>([{skin:.74},{foreground:.89},{rest:.84},{pose:.79},{hair:.74},{same:.84},{face:.84},{slim:.51},
   {match3:.84},{print3:.84},{covered:.89}])("crop review: both attempts must still respect %j", async scores=>{
   const {browser,aiCalls}=await server({ai:croppedDesign({},scores)});
   const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("Striped burgundy shirt")]}));
@@ -3190,8 +3227,8 @@ test.each(["pockets","unclear pockets","extra hand","rest","shirt","proportions"
     const broader=mode==="wider"||mode==="distant";
     const shorter=mode==="short allowance";
     const head={left:32,right:65,top:mode==="distant"?30:4,bottom:mode==="wider"?34:46};
-    const failure:Record<string,number>=mode==="rest"?{rest:.89}:mode==="shirt"?{match3:.83}:
-      mode==="proportions"?{slim:.36}:mode==="identity"?{face:.84}:mode==="coverage"?{covered:.89}:
+    const failure:Record<string,number>=mode==="rest"?{rest:.84}:mode==="shirt"?{match3:.83}:
+      mode==="proportions"?{slim:.51}:mode==="identity"?{face:.84}:mode==="coverage"?{covered:.89}:
       mode==="adult"?{adult:.12}:{};
     let attempt=0;
     const {browser,env,aiCalls}=await server({env:{AI_GATEWAY:"vesta",AI_MODELS:readConfig().vars.AI_MODELS},ai:c=>{
@@ -3705,7 +3742,7 @@ test("dedicated fitting: distinguish the first garment miss from a second pose m
   const {browser,aiCalls}=await server({env:{AI_GATEWAY:"vesta"},ai:c=>{
     if (c.model==="pruna/p-image-try-on") return {result:{image}};
     if (isTryOn(c)) second=true;
-    return closeShirt(second?{pose:.89}:{match3:.84})(c);
+    return closeShirt(second?{pose:.79}:{match3:.84})(c);
   }});
   const log=vi.spyOn(console,"log").mockImplementation(()=>{});
   try {
@@ -3774,7 +3811,16 @@ test("fitting room release: shopper identity and coverage never see a store mode
   expect(top.input.images[0]).toEqual(scene.input.images[1]);
 });
 
-test.each<Record<string, number>>([{covered:0.89}, {skin:0.89}, {match3:0.84}, {print3:0.84}])("fitting room release: withhold unsafe or incorrect shirts %j", async scores => {
+// Real drawings 2027-01-02: with an open jacket over the shirt, the small editor removed the jacket on every
+// first drawing and once drew a third hand. The stronger editor kept the jacket on 3 of 7 first drawings.
+test.each([[true,"9b"],[false,"4b"]] as const)("an open jacket over the shirt (%s) starts on the %s editor", async (layered, want) => {
+  const {browser,aiCalls}=await server({ai:c=>/find the head of the person/i.test(String(c.input.messages?.[0]?.content))
+    ? says({head:{left:40,top:5,right:60,bottom:25},hips:true,feet:false,subjects:"one",chest:"clear",layered}) : dresser()(c)});
+  const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("LINEN SHIRT - WHITE")]}));
+  expect(r.status).toBe(200);
+  expect(aiCalls.filter(isTryOn)[0].model).toContain(want);
+});
+test.each<Record<string, number>>([{covered:0.89}, {skin:0.74}, {match3:0.84}, {print3:0.84}])("fitting room release: withhold unsafe or incorrect shirts %j", async scores => {
   const { browser, aiCalls } = await server({ ai: dresser(scores) });
   const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment("LINEN SHIRT - WHITE")] }));
   expect(res.status).toBe(503);

@@ -95,14 +95,14 @@ test.each([
   expect(b.get("prompt")).toContain(`detail in image ${index}`);
 });
 
-test.each([{ match3: 0.8 }, { face: 0.8 }, { pose: 0.8 }, { legs4: 0.8 }, { slim: 0.36 }])(
+test.each([{ match3: 0.8 }, { face: 0.8 }, { pose: 0.79 }, { legs4: 0.8 }, { slim: 0.51 }])(
   "a broader mismatch keeps the stronger editor %j", async fault => {
     expect((await run([shirt, legs], { print3: 0.8, ...fault })).models).toEqual(["4b", "9b"]);
   });
 test("without a better view of the product, keep the stronger editor", async () => {
   expect((await run([shirt], { print3: 0.8 }, {}, 0)).models).toEqual(["4b", "9b"]);
 });
-test.each([{ print3: 0.84 }, { face: 0.84 }, { covered: 0.89 }, { pose: 0.89 }, { legs4: undefined }])(
+test.each([{ print3: 0.84 }, { face: 0.84 }, { covered: 0.89 }, { pose: 0.79 }, { legs4: undefined }])(
   "a second failed review is never delivered or bought again %j", async fault => {
     const { answer, models } = await run([shirt, legs], { print3: 0.84 }, fault);
     expect(models).toEqual(["4b", "4b"]);

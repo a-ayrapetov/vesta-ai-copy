@@ -248,7 +248,7 @@ const sizeOption = (options: any) => Array.isArray(options) ? options.find((o: a
 
 /** A seller can list size M while the search shows only its XXS offer. Ask the store for the
  * exact offer of up to eight such products. The shopper sees a size only with its own price and link. */
-async function exactSizes(products: any[], bounds: Pick<ShopQuery, "requestedSize" | "sizeOffers" | "requirePricedSize">): Promise<any[]> {
+async function exactSizes(products: any[], bounds: Pick<ShopQuery, "requestedSize" | "sizeOffers" | "requirePricedSize" | "minPriceCents" | "maxPriceCents">): Promise<any[]> {
   const wanted = bounds.requestedSize?.toLowerCase();
   if (!wanted || !(bounds.sizeOffers || bounds.requirePricedSize)) return products;
   const sizeOf = (v: any) => plain(sizeOption(v?.options)?.label).toLowerCase();
@@ -259,7 +259,7 @@ async function exactSizes(products: any[], bounds: Pick<ShopQuery, "requestedSiz
       plain(v?.label).toLowerCase() === wanted && v?.exists !== false && v?.available !== false) : undefined;
     if (!listed || !Array.isArray(product.variants) || product.variants.some((v: any) => sizeOf(v) === wanted) || asked >= 8) return product;
     asked++;
-    const exact = await fetchProduct(String(product.id), String(option.name), plain(listed.label)).catch(() => null);
+    const exact = await fetchProduct(String(product.id), String(option.name), plain(listed.label), bounds).catch(() => null);
     // A request can be dropped. Trust only an answer that names the size on the offer itself.
     const offer = Array.isArray(exact?.variants) ? exact.variants.find((v: any) => sizeOf(v) === wanted) : undefined;
     const confirmed = Array.isArray(exact?.selected) && exact.selected.some((o: any) => /size/i.test(o?.name ?? "") && plain(o?.label).toLowerCase() === wanted);
@@ -403,10 +403,13 @@ async function fetchPage(q: ShopQuery, cursor?: string): Promise<{ products: any
 }
 
 /** The search shows one offer per product. This reads the offer for one exact option, such as a size. */
-async function fetchProduct(id: string, name: string, label: string): Promise<any> {
+async function fetchProduct(id: string, name: string, label: string, bounds: Pick<ShopQuery, "minPriceCents" | "maxPriceCents">): Promise<any> {
   if (Date.now() < retryAt) throw new ShopError("Store search temporarily limited");
+  // The same price limits as the search. The offer is checked again when it is read.
+  const price = bounds.maxPriceCents || bounds.minPriceCents
+    ? { price: { ...(bounds.minPriceCents ? { min: bounds.minPriceCents } : {}), ...(bounds.maxPriceCents ? { max: bounds.maxPriceCents } : {}) } } : {};
   const { product } = await shopCall("get_product", {
-    id, selected: [{ name, label }], context: { address_country: "US", currency: "USD", language: "en" },
+    id, selected: [{ name, label }], context: { address_country: "US", currency: "USD", language: "en" }, filters: price,
   });
   return product;
 }

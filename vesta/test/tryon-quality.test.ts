@@ -74,7 +74,7 @@ test("a tee retains its coat and print checks on a single-piece retry", async ()
   expect(checks[0].questions.rest.instructions).toMatch(/original coat/i);
 });
 
-test.each([{ print3: 0.84 }, { print3: undefined }, { legs4: 0.84 }, { legs4: undefined }, { pose: 0.89 }])(
+test.each([{ print3: 0.84 }, { print3: undefined }, { legs4: 0.84 }, { legs4: undefined }, { pose: 0.79 }])(
   "generic product confidence cannot override missing visual evidence %j", async fault => {
     const { answer } = await preview(separates, [fault]);
     expect(answer.status).toBe(503);
@@ -223,7 +223,7 @@ test.each([{ bare3: 0.99 }, { visibleLegs: 0.1 }])("hosiery omission requires a 
 });
 test.each([false, true])("shirt and hosiery agree about the selected layers before and after retry, jacket %s", async jacket => {
   const names = jacket ? [...separates, "Remind Me Later Faux Leather Jacket - Black"] : separates;
-  const { answer, checks, aiCalls } = await preview(names, [{ rest: 0.89 }, { rest: 0.9 }]);
+  const { answer, checks, aiCalls } = await preview(names, [{ rest: 0.84 }, { rest: 0.9 }]);
   expect(answer.status).toBe(200);
   expect(checks).toHaveLength(2);
   for (const [attempt, call] of aiCalls.filter(isTryOn).entries()) {
@@ -262,7 +262,7 @@ test("a preflight refusal discloses only positions and safe reasons", async () =
   expect(answer.data.message).not.toContain(separates[1]);
   expect(checks).toHaveLength(0);
 });
-test.each([{rest:0.89},{match4:0.84},{covered:0.89},{same:0.1,face:0.1},{minor:0.95}])("tee and hosiery reject an unverified pair %j", async fault => {
+test.each([{rest:0.84},{match4:0.84},{covered:0.89},{same:0.1,face:0.1},{minor:0.95}])("tee and hosiery reject an unverified pair %j", async fault => {
   const { answer } = await preview(separates, [fault]);
   expect(answer.status).toBe(503);
 });
@@ -417,7 +417,7 @@ test("a denied first product and cropped shoes require fresh confirmation for th
   expect(solo.productChecks[0].questions.match4).toBeUndefined();
 });
 
-test.each<Scores>([{ face: 0.84 }, { face: undefined }, { rest: 0.89 }, { rest: undefined }, { adult: 0.89 }, { minor: 0.11 }, { person: 0.49 }])(
+test.each<Scores>([{ face: 0.84 }, { face: undefined }, { rest: 0.84 }, { rest: undefined }, { adult: 0.89 }, { minor: 0.11 }, { person: 0.49 }])(
   "high similarity and product match cannot excuse failed output checks %j", async fault => {
     const { answer } = await preview(["Red jacket"], [{ same: 0.99, match3: 0.99, ...fault }]);
     expect(answer.status).toBe(503);
@@ -507,7 +507,7 @@ test.each([halves, [...halves].reverse(), ["Bikini set", "Sandals"], [...halves,
     expect(q.lowerMatch.instructions).toContain("image " + (3 + Math.max(0, names.indexOf(halves[1]))));
     expect(aiCalls.some(c => /side by side/i.test(c.input.messages?.[0].content ?? ""))).toBe(true);
   });
-test.each([{ upperMatch: 0.84 }, { lowerMatch: undefined }, { selectedOnly: 0.89 }, { pose: 0.89 }, { covered: 0.89 }])(
+test.each([{ upperMatch: 0.84 }, { lowerMatch: undefined }, { selectedOnly: 0.89 }, { pose: 0.79 }, { covered: 0.89 }])(
   "reject incomplete, obscured or altered swim replacement %j", async fault => {
     expect((await preview(halves, [fault])).answer.status).toBe(503);
   });
@@ -533,7 +533,7 @@ test.each([{ minor: 0.95 }, { adult: 0.1 }, { bareInput: 0.95 }, { covered2: 0.0
   });
 
 test.each(["Blue jeans", ...halves])("single selection %s requires independent pose evidence on each attempt", async name => {
-  const { answer, checks } = await preview([name], [{ pose: 0.89 }, { pose: undefined }]);
+  const { answer, checks } = await preview([name], [{ pose: 0.79 }, { pose: undefined }]);
   expect(answer.status).toBe(503);
   expect(checks).toHaveLength(2);
   for (const check of checks) expect(check.questions.pose.instructions).toMatch(/limb/);

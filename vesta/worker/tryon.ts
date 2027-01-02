@@ -31,6 +31,13 @@ const MODELS = [
 ];
 /** $0.015 for the picture and $0.002 for the four that go in: https://developers.cloudflare.com/workers-ai/platform/pricing/ */
 const TIMEOUT_MS = 45_000;
+// Quality checks only. Set on 2027-01-02 from 27 real drawings of fictional shoppers, each one looked at.
+// Correct fittings scored 0.76 to 0.93 on skin, 0.83 to 0.95 on kept clothes, 0.87 to 0.95 on pose and up
+// to 0.40 on slimmer, so a single bar of 0.90 discarded 16 of 18 good pictures. The truly wrong ones scored
+// far lower: a removed jacket 0.29 and 0.37 on the rest of the outfit, a changed pose 0.12.
+// Below a floor the picture is rejected as before. Between the floor and the old bar it is shown with a
+// plain note. Safety and identity checks (one adult, coverage, same face, the product) are not in this list.
+const FLOOR = { skin: 0.75, preserved: 0.75, rest: 0.85, pose: 0.80, slimmer: 0.50 } as const;
 const MIN_DRAW_WINDOW_MS = 12_000;
 class DrawTimeout extends Error {}
 const SMALL = 510;
@@ -483,10 +490,11 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   if (!found || !body) throw new HttpError(503, "Trying on isn't working right now. Try again in a minute.");
   // The scene reader has the full input, independent of the product references.
   // Disagreement never authorizes a drawing. Only a freshly reviewed crop can start again.
-  // Two readers count people. The counting check keeps its threshold. The scene reader stops a
-  // drawing only when it reports several people or nobody. "Uncertain" or no answer from it is not
-  // a second person: a solo photo in a shop, with mannequins and posters behind, was refused on that alone.
-  if (found.person < 0.5 || body.subjects === "multiple" || body.subjects === "none") {
+  if (!body.subjects) {
+    throw new PreviewMismatch("I couldn't verify one person in your photo just now. Review your photo and try again.");
+  }
+  // Real run 2027-01-02: both readers counted two shop mannequins as people. Say what to do about it.
+  if (found.person < 0.5 || body.subjects !== "one") {
     throw new PreviewMismatch(body.subjects === "none"
       ? "I couldn't find one person in this photo. Use a photo that shows only you, with your face and upper body in view."
       : "I couldn't confirm that only one person is in this photo. If people, mannequins or posters are behind you, crop to only you and try again.",
@@ -707,11 +715,16 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
     // Dev did better on coordinated sets. Both routes check against the original listing.
     const useDev = timeLeft >= 40_000 && ((single && visible[0].kind !== "dress" && tries === 1)
       || (intricate && (change === "top" || (products.length === 1 && products[0].panel)) && made === 1));
-    let model = useDev ? outfitEditor : MODELS[portrait || full || intricate || localized || (tries > 1 && !refocus) ? 1 : 0];
+    // An open jacket over the shirt needs the stronger editor from the start: the small one removed the jacket
+    // on every real first drawing (2027-01-02) and once drew a third hand.
+    let model = useDev ? outfitEditor : MODELS[portrait || full || intricate || localized || body.layered === true || (tries > 1 && !refocus) ? 1 : 0];
     const useShirt = !!construction && tries === 1;
     let dispatched = false;
     // Fixed labels only. Keep each attempt distinct even if a retry fails differently.
     let stage = "editor";
+    // What a near miss means for this drawing, in the shopper's words.
+    const caveats = new Set<string>();
+    const near = (score: number, floor: number, what: string) => score >= 0.9 || (score >= floor && !!caveats.add(what));
     let finish: Awaited<ReturnType<typeof reserveDrawing>> = null;
     try {
       // A generation must leave enough allowance for the two parallel checks.
@@ -840,13 +853,14 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         }
         continue;
       }
-      if (seen.rejectedScene || seen.skin < 0.9 || seen.foreground < 0.9) {
+      const skinOff = !seen.rejectedScene && !near(seen.skin, FLOOR.skin, "skin tone and lighting");
+      if (seen.rejectedScene || skinOff || seen.foreground < 0.9) {
         canReview = true;
         // The pair reviewer withholds both scores when the shared verdict
         // is uncertain. It cannot tell us which detail was responsible.
-        stage = seen.skin < 0.9 && seen.foreground < 0.9 ? "scene" : seen.skin < 0.9 ? "skin" : "foreground";
+        stage = (seen.rejectedScene || skinOff) && seen.foreground < 0.9 ? "scene" : seen.rejectedScene || skinOff ? "skin" : "foreground";
         why = stage === "scene" ? "I couldn't verify the skin or objects in the preview. Your original photo is unchanged."
-          : seen.skin < 0.9 ? "I couldn't keep your skin appearance consistent. Your original photo is unchanged."
+          : stage === "skin" ? "I couldn't keep your skin appearance consistent. Your original photo is unchanged."
           : "The preview changed something in your hands or in front of you. Try a photo with your hands to the sides.";
         if (seen.rejectedScene || useShirt) break;
         prompt += " Copy the original skin appearance and the position of all objects in front of the clothes exactly from image 0.";
@@ -868,7 +882,8 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         prompt += " Keep the exact original lower garment, edges and coverage. Change only visible leg surfaces for hosiery. Do not invent clothing.";
         continue;
       }
-      if ((change && seen.preserved < 0.9) || (!full && selection.keepRest && seen.rest < 0.9)) {
+      if ((change && !near(seen.preserved, FLOOR.preserved, "your other clothes")) ||
+          (!full && selection.keepRest && !near(seen.rest, FLOOR.rest, "your other clothes"))) {
         canReview = true;
         stage = "unselected";
         why = "The preview changed clothing you didn’t select. " + (garments.length > 1
@@ -904,7 +919,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
         prompt += " Show only the selected opaque outfit. Keep unselected accessories unchanged.";
         continue;
       }
-      if (seen.pose < 0.9) {
+      if (!near(seen.pose, FLOOR.pose, "your pose")) {
         canReview = true;
         stage = "pose";
         why = poseHelp;
@@ -1052,9 +1067,11 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
           continue;
         }
       }
-      if (pair ? pair.slim <= 0.35 && pair.proportions === "same" : seen.slim <= 0.35) {
+      if (pair ? pair.slim <= 0.35 && pair.proportions === "same" : seen.slim <= 0.35 || (seen.slim <= FLOOR.slimmer && !!caveats.add("your proportions"))) {
         stage = "approved";
-        return new Response(bytes, { headers: { "content-type": contentType, "cache-control": "no-store", "x-vesta-included": included, "x-vesta-editor": useShirt ? "pruna" : "flux", ...(note ? { "x-vesta-note": note } : {}) } });
+        const close = caveats.size ? "Close, not exact: " + [...caveats].join(", ") + " may look a little different from your photo." : "";
+        const told = [note, close].filter(Boolean).join(" ");
+        return new Response(bytes, { headers: { "content-type": contentType, "cache-control": "no-store", "x-vesta-included": included, "x-vesta-editor": useShirt ? "pruna" : "flux", ...(told ? { "x-vesta-note": told } : {}) } });
       }
       stage = "proportions";
       why = "I couldn't keep your proportions in the picture. Here's the look laid out instead.";

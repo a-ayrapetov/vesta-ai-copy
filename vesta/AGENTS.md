@@ -63,3 +63,4 @@ Reader: any coding agent (Cursor, Claude Code, Codex). The human steers: she dec
 - A model fills in a form from the top: ask what it sees before what it decides. It copies examples word for word.
 - Reproduce a wrong answer with the same words, several times, before and after the fix.
 - Test with ordinary phone photos, a selfie first.
+- Never test fitting with AI-generated people (owner's standing rule, 2027-01-01). Real photos of real people only, all sorts: singles, groups, bad light, the worst ones. A made-up person flatters the editor and the checks. Keep every real photo and every result off the repository.
