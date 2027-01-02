@@ -2993,6 +2993,32 @@ test.each([{hips:true},{feet:true},{subjects:"multiple"},{subjects:"uncertain"}]
     expect(r.headers.get("content-type")).toContain("json");
     expect(aiCalls.filter(isTryOn).length).toBeLessThanOrEqual(2);
   });
+// Two readers count the people in the shopper's photo. One of them saying "I can't tell"
+// is not a second person. A real solo photo in a shop, with mannequins or posters behind,
+// was refused as "not one person" before the editor ever ran.
+const firstRead = (view: Record<string,unknown>, scores: Record<string,number> = {}) => {
+  let frames = 0;
+  return (call: AiCall) => {
+    const frame = !isEyes(call) && !isTryOn(call) && /find the head/i.test(call.input.messages[0].content);
+    return closeShirt({visibleFront:.97, plainShirt:.03, ...scores}, frame && frames++ === 0 ? view : {})(call);
+  };
+};
+test.each([{subjects:"uncertain"},{subjects:undefined}])(
+  "one person: an unsure scene reader does not veto a photo the counting check accepts %j", async view => {
+    const {browser,aiCalls}=await server({ai:firstRead(view)});
+    const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("Striped burgundy shirt")]}));
+    expect(r.status).toBe(200);
+    expect(aiCalls.filter(isTryOn).length).toBeGreaterThan(0);
+  });
+test.each([[{subjects:"multiple"},{}],[{subjects:"none"},{}],[{},{person:.49}],[{subjects:"uncertain"},{person:.49}]] as const)(
+  "one person: a second person, nobody, or a failed count still stops before any drawing %j %j", async (view,scores) => {
+    const {browser,aiCalls}=await server({ai:firstRead(view,scores)});
+    const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("Striped burgundy shirt")]}));
+    expect(r.status).toBe(422);
+    expect(aiCalls.filter(isTryOn)).toHaveLength(0);
+    expect(r.data.message).toMatch(/one person|only you/i);
+    expect(r.data.message).not.toMatch(/brighter/i);
+  });
 test.each<Record<string,number>>([{visibleFront:.89},{adult:.89},{person:.49},{minor:.11}])(
   "crop review: no broader eligibility for a patterned shirt %j",async scores=>{
     const {browser,aiCalls}=await server({ai:croppedDesign({},scores)});
@@ -4113,7 +4139,7 @@ test.each([
   ["a transparent product", { covered2: 0.25 }, /underwear/i],
   ["a young subject", { minor: 0.25 }, /adult/i],
   ["a hidden torso", { upperBody: 0.1 }, /upper body/i],
-  ["an unclear subject count", { person: 0.1 }, /clearly.*one person/i],
+  ["an unclear subject count", { person: 0.1 }, /only one person/i],
   ["a cropped one-piece swimsuit", { hips: 0 }, /waist/i],
 ] as const)("one piece: stop before drawing for %s", async (_, scores, reason) => {
   const { browser, aiCalls } = await server({ ai: dresser({ ...beach, ...scores }) });

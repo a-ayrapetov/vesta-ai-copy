@@ -483,11 +483,14 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
   if (!found || !body) throw new HttpError(503, "Trying on isn't working right now. Try again in a minute.");
   // The scene reader has the full input, independent of the product references.
   // Disagreement never authorizes a drawing. Only a freshly reviewed crop can start again.
-  if (!body.subjects) {
-    throw new PreviewMismatch("I couldn't verify one person in your photo just now. Review your photo and try again.");
-  }
-  if (found.person < 0.5 || body.subjects !== "one") {
-    throw new PreviewMismatch("I couldn't clearly confirm one person. Choose a solo photo with nobody else in the background.", 422, undefined, "isolate");
+  // Two readers count people. The counting check keeps its threshold. The scene reader stops a
+  // drawing only when it reports several people or nobody. "Uncertain" or no answer from it is not
+  // a second person: a solo photo in a shop, with mannequins and posters behind, was refused on that alone.
+  if (found.person < 0.5 || body.subjects === "multiple" || body.subjects === "none") {
+    throw new PreviewMismatch(body.subjects === "none"
+      ? "I couldn't find one person in this photo. Use a photo that shows only you, with your face and upper body in view."
+      : "I couldn't confirm that only one person is in this photo. If people, mannequins or posters are behind you, crop to only you and try again.",
+      422, undefined, "isolate");
   }
   if (found.upperBody < 0.5) throw new HttpError(422, "I couldn't see your upper body clearly. Try a photo with your face and torso in view.");
   // Without the head to go by, the model makes up a different person
