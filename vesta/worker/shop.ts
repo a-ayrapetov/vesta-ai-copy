@@ -3,7 +3,8 @@
  * Uses Shop MCP (https://shopify.dev/docs/agents/shop-mcp). No account and no key.
  * Requests up to two pages. Shop can throttle both HTTP and successful MCP responses.
  */
-import { extractColorTerms, isFake, isHate } from "./words";
+import { detectAudience, extractColorTerms, isFake, isHate } from "./words";
+import { notClothing, originVerdict, type Tradition } from "./origin";
 import { KIDS } from "../shared/asked";
 import { listedColor, sellerId, variantId } from "../shared/offer";
 import type { Item } from "../shared/types";
@@ -198,6 +199,7 @@ const cache = new Map<string, { at: number; items: CatalogItem[] }>();
 const pending = new Map<string, { at: number; result: Promise<CatalogBatch> }>();
 let retryAt = 0;
 export function clearShopCache() {
+  originCache.clear();
   cache.clear();
   pending.clear();
   retryAt = 0;
@@ -242,6 +244,78 @@ export async function searchShops(asked: ShopQuery, direct?: DirectCatalog): Pro
   }
 }
 
+const sizeOption = (options: any) => Array.isArray(options) ? options.find((o: any) => /size/i.test(o?.name ?? "")) : undefined;
+
+/** A seller can list size M while the search shows only its XXS offer. Ask the store for the
+ * exact offer of up to eight such products. The shopper sees a size only with its own price and link. */
+async function exactSizes(products: any[], bounds: Pick<ShopQuery, "requestedSize" | "sizeOffers" | "requirePricedSize">): Promise<any[]> {
+  const wanted = bounds.requestedSize?.toLowerCase();
+  if (!wanted || !(bounds.sizeOffers || bounds.requirePricedSize)) return products;
+  const sizeOf = (v: any) => plain(sizeOption(v?.options)?.label).toLowerCase();
+  let asked = 0;
+  return Promise.all(products.map(async (product) => {
+    const option = sizeOption(product?.options);
+    const listed = Array.isArray(option?.values) ? option.values.find((v: any) =>
+      plain(v?.label).toLowerCase() === wanted && v?.exists !== false && v?.available !== false) : undefined;
+    if (!listed || !Array.isArray(product.variants) || product.variants.some((v: any) => sizeOf(v) === wanted) || asked >= 8) return product;
+    asked++;
+    const exact = await fetchProduct(String(product.id), String(option.name), plain(listed.label)).catch(() => null);
+    // A request can be dropped. Trust only an answer that names the size on the offer itself.
+    const offer = Array.isArray(exact?.variants) ? exact.variants.find((v: any) => sizeOf(v) === wanted) : undefined;
+    const confirmed = Array.isArray(exact?.selected) && exact.selected.some((o: any) => /size/i.test(o?.name ?? "") && plain(o?.label).toLowerCase() === wanted);
+    return offer && confirmed ? { ...product, variants: [...product.variants, offer] } : product;
+  }));
+}
+
+const originCache = new Map<string, { at: number; found: OriginBatch }>();
+export interface OriginBatch { items: CatalogItem[]; others: Record<string, number> }
+
+/** A request that names a tradition. Each product is kept only when the seller's own listing supports it;
+ * pieces from another tradition are counted, never shown as matches. */
+export async function searchTradition(asked: ShopQuery, tradition: Tradition, extra: string[], audience: Audience, forKids: boolean): Promise<OriginBatch> {
+  const key = JSON.stringify([tradition.label, asked, extra, audience, forKids]);
+  const hit = originCache.get(key);
+  if (hit && Date.now() - hit.at < CACHE_MS) return hit.found;
+  const pages = await Promise.allSettled([asked.query!, ...extra].map(query => fetchPage({ ...asked, query })));
+  const base = pages[0];
+  if (base.status === "rejected" && pages.every(p => p.status === "rejected")) throw base.reason;
+  const seen = new Set<string>(), names = new Set<string>();
+  const others: Record<string, number> = {};
+  const kept: any[] = [];
+  for (const result of pages) {
+    if (result.status !== "fulfilled") continue;
+    for (const product of result.value.products) {
+      const id = String(product?.id);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const title = plain(product?.title);
+      if (!forKids && KIDS.test(title)) continue;
+      const verdict = originVerdict(tradition, {
+        title, seller: plain(product?.variants?.[0]?.seller?.name), description: plain(product?.description?.plain).slice(0, 1500),
+        usp: product?.metadata?.unique_selling_points, features: product?.metadata?.top_features,
+      });
+      if (verdict.kind === "other") others[verdict.label] = (others[verdict.label] ?? 0) + 1;
+      if (verdict.kind !== "match") continue;
+      const dept = detectAudience(title);
+      if (audience !== "any" && dept !== "any" && dept !== audience) continue;
+      kept.push(product);
+    }
+  }
+  const items: CatalogItem[] = [];
+  for (const product of await exactSizes(kept, asked)) {
+    const item = toItem(product, "USD", asked);
+    if (!item || names.has(item.name.toLowerCase())) continue;
+    names.add(item.name.toLowerCase());
+    items.push(item);
+  }
+  const found = { items: items.slice(0, PAGE), others };
+  if (pages.every(p => p.status === "fulfilled")) {
+    if (originCache.size >= 100) originCache.clear();
+    originCache.set(key, { at: Date.now(), found });
+  }
+  return found;
+}
+
 async function loadItems(q: ShopQuery, direct?: DirectCatalog): Promise<CatalogBatch> {
   // Aliases apply only to a confirmed numeric jacket offer. Standard clothing
   // sizes, shoes and waist sizes keep their existing matching rules.
@@ -264,6 +338,7 @@ async function loadItems(q: ShopQuery, direct?: DirectCatalog): Promise<CatalogB
       // Check the complete title before clipping or deduplicating the display name.
       const title = direct ? plain(product?.title) : "";
       if (direct && !direct.forKids && KIDS.test(title)) continue;
+      if (direct && notClothing(title, q.query ?? "")) continue;
       if (sizedBoots && !/\bboots?\b/i.test(title) &&
           /\b(?:sandals?|sneakers?|loafers?|slippers?|flats?|pumps?|socks?|clogs?|flip[ -]?flops?)\b/i.test(title)) continue;
       for (const [index, piece] of pieces.entries()) {
@@ -278,12 +353,12 @@ async function loadItems(q: ShopQuery, direct?: DirectCatalog): Promise<CatalogB
       }
     }
   }
-  collect(first.products);
+  collect(direct ? await exactSizes(first.products, bounds) : first.products);
   if (first.cursor && (direct ? firstMatch.size < pieces.length : (q.limit ?? 0) > PAGE)) {
     // Keep a usable first page on throttling. Never cache an outage as no matches.
     const next = fetchPage(q, first.cursor);
     const second = direct && !items.length ? await next : await next.catch(() => null);
-    if (second) collect(second.products);
+    if (second) collect(direct ? await exactSizes(second.products, bounds) : second.products);
     else if (direct) return { items: items.slice(0, PAGE), partial: true };
   }
   if (!direct) return { items };
@@ -322,6 +397,21 @@ async function fetchPage(q: ShopQuery, cursor?: string): Promise<{ products: any
     filters,
     pagination: { limit: PAGE, ...(cursor ? { cursor } : {}) },
   };
+  const { products, pagination } = await shopCall("search_catalog", catalog);
+  if (!Array.isArray(products)) throw new ShopError("Unexpected catalog reply");
+  return { products, cursor: pagination?.has_next_page ? pagination.cursor : undefined };
+}
+
+/** The search shows one offer per product. This reads the offer for one exact option, such as a size. */
+async function fetchProduct(id: string, name: string, label: string): Promise<any> {
+  if (Date.now() < retryAt) throw new ShopError("Store search temporarily limited");
+  const { product } = await shopCall("get_product", {
+    id, selected: [{ name, label }], context: { address_country: "US", currency: "USD", language: "en" },
+  });
+  return product;
+}
+
+async function shopCall(tool: "search_catalog" | "get_product", catalog: object): Promise<any> {
   try {
     const res = await fetch(ENDPOINT, {
       method: "POST",
@@ -330,14 +420,14 @@ async function fetchPage(q: ShopQuery, cursor?: string): Promise<{ products: any
         Accept: "application/json, text/event-stream",
         "MCP-Protocol-Version": PROTOCOL,
         "Mcp-Method": "tools/call",
-        "Mcp-Name": "search_catalog",
+        "Mcp-Name": tool,
       },
       body: JSON.stringify({
         jsonrpc: "2.0",
         id: 1,
         method: "tools/call",
         params: {
-          name: "search_catalog",
+          name: tool,
           arguments: { catalog },
           _meta: {
             "io.modelcontextprotocol/protocolVersion": PROTOCOL,
@@ -376,9 +466,7 @@ async function fetchPage(q: ShopQuery, cursor?: string): Promise<{ products: any
       }
       throw new ShopError("Catalog rejected search", detail?.code === "upstream_unavailable");
     }
-    const { products, pagination } = body.result?.structuredContent ?? {};
-    if (!Array.isArray(products)) throw new ShopError("Unexpected catalog reply");
-    return { products, cursor: pagination?.has_next_page ? pagination.cursor : undefined };
+    return body.result?.structuredContent ?? {};
   } catch (error) {
     if (error instanceof ShopError) throw error;
     throw new ShopError("Store search connection failed", true);

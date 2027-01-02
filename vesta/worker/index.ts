@@ -13,12 +13,13 @@ import { HttpError, type Env } from "./env";
 import { getIdeas, refreshIdeas } from "./ideas";
 import { mcp } from "./mcp";
 import { adviceOnly, directPieces, productLimits, railsForFit } from "./rules";
-import { searchShops, ShopError } from "./shop";
+import { asksTradition } from "./origin";
+import { searchShops, searchTradition, ShopError } from "./shop";
 import { answer, withFitNote, type Past } from "./stylist";
 import { fromStore } from "./eyes";
 import { fittingLimit, minimumDrawing, FittingAllowance, PreviewMismatch, tryOn } from "./tryon";
 import { issueVisit, lock, OPEN_FILES, renew, sign, visitor, visitingEnabled, type LocalVisitor } from "./visitor";
-import { isHate, NEAR_HATE } from "./words";
+import { detectAudience, isHate, NEAR_HATE } from "./words";
 
 const MAX_BODY = 6 * 1024 * 1024;
 const MAX_PHOTO = 4 * 1024 * 1024;
@@ -227,7 +228,9 @@ async function storefront(request: Request, env: Env, url: URL): Promise<Respons
   return new Response(request.method === "HEAD" ? null : page, { headers });
 }
 
-async function catalog(message: string, storefront = false) {
+type CatalogAnswer = { items: Awaited<ReturnType<typeof searchShops>>; requestedSize?: string; note?: string; broader?: string };
+
+async function catalog(message: string, storefront = false): Promise<CatalogAnswer> {
   if (isHate(message) || NEAR_HATE.test(message)) throw new HttpError(400, "Try a different description.");
   const query = productLimits(message);
   if (adviceOnly(query)) return { items: [], requestedSize: undefined };
@@ -238,9 +241,34 @@ async function catalog(message: string, storefront = false) {
   // companions still have their own garment, color and exclusion checks.
   const verified = pieces.some(p => p.verifyProduct) ? pieces : [];
   const sizing = storefront || requestedSize ? { sizeOffers: true, requestedSize } : {};
+  const tradition = asksTradition(query);
+  if (tradition) return { ...await traditional(query, message, tradition, sizing), requestedSize };
   const items = await searchShops({ query, limit: 10, offerColors: piece?.offerColors, ...priceBounds(query), ...sizing },
     { forKids: FOR_KIDS.test(message), pieces: verified });
-  return { items, requestedSize };
+  if (items.length || !requestedSize) return { items, requestedSize };
+  // An empty page with no reason sends people away. Say what was missing and offer the same search without it.
+  const broader = query.replace(/(?:,\s*|\s+)(?:in\s+)?(?:(?:us|uk|eu)\s+)?sizes?\s+[\w./-]+/i, "").replace(/\s+/g, " ").trim();
+  return { items, requestedSize, ...(broader && broader !== query ? { broader } : {}),
+    note: "No seller here lists size " + requestedSize.toUpperCase() + " with a price for this. Many sellers use their own size labels, so check the size chart in store." };
+}
+
+/** Only what a seller's own listing supports counts as a match for a named tradition. */
+async function traditional(query: string, message: string, tradition: NonNullable<ReturnType<typeof asksTradition>>, sizing: { sizeOffers?: boolean; requestedSize?: string }) {
+  const kind = /\b(?:dress(?:es)?|gowns?|sarafans?)\b|плать|сарафан/iu.test(query) ? "dress"
+    : /\b(?:shirts?|blouses?|tops?)\b|рубах|рубаш|сороч/iu.test(query) ? "top" : "any";
+  const extra = tradition.searches.filter(s => kind === "any" || s.kind === kind).map(s => s.query)
+    .filter(q => !query.toLowerCase().includes(q)).slice(0, 3);
+  const { items, others } = await searchTradition({ query, limit: 10, ...priceBounds(query), ...sizing }, tradition, extra,
+    detectAudience(query), FOR_KIDS.test(message));
+  const labels = Object.keys(others), left = Object.values(others).reduce((a, b) => a + b, 0);
+  const list = labels.length > 1 ? labels.slice(0, -1).join(", ") + " and " + labels.at(-1) : labels[0];
+  const what = kind === "dress" ? "dresses" : kind === "top" ? "shirts" : "pieces";
+  const note = items.length
+    ? "Showing " + items.length + (items.length === 1 ? " piece" : " pieces") + " the sellers describe as " + tradition.label + "." +
+      (left ? " Left out " + left + " " + list + (left === 1 ? " piece" : " pieces") + " the store search also returned." : "")
+    : "I couldn't verify any " + tradition.label + " " + what + " in the stores right now." +
+      (left ? " The store search returned " + list + " pieces instead, and I won't show those as " + tradition.label + "." : "");
+  return { items, note };
 }
 
 /** No visitor cookie, private profile, uploads or AI fallback on this endpoint. */
@@ -259,8 +287,8 @@ async function storeSearch(request: Request, env: Env, url: URL): Promise<Respon
     throw new HttpError(429, "Too many searches at once. Try again in a minute.");
   }
   const { message } = await body(request, z.strictObject({ message: z.string().trim().min(2).max(140) }), 1024);
-  const { items, requestedSize } = await catalog(message, true);
-  return Response.json({ items: items.slice(0, 10), requestedSize }, { headers: { "cache-control": "no-store" } });
+  const { items, requestedSize, note, broader } = await catalog(message, true);
+  return Response.json({ items: items.slice(0, 10), requestedSize, note, broader }, { headers: { "cache-control": "no-store" } });
 }
 
 const VISIT_PAGES = new Set(["/", "/fit", "/closet", "/saved"]);
@@ -356,7 +384,7 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, 
     case "POST search": {
       const { message } = await body(request, z.strictObject({ message: z.string().trim().min(1).max(2000) }));
       await throttle(request, env, "search", owner, "Too many searches at once. Try again in a minute.");
-      const { items: matches, requestedSize } = await catalog(message);
+      const { items: matches, requestedSize, note } = await catalog(message);
       // A direct result can go straight into Saved. Keep only the size linked to this offer.
       const items = !requestedSize ? matches : matches.map(({ sizeOffers, ...item }) => ({
         ...item, listedSize: item.featuredSize ?? undefined,
@@ -364,7 +392,7 @@ async function api(request: Request, env: Env, ctx: ExecutionContext, url: URL, 
       }));
       const turn = {
         step: "done", chatId: "", by: "store", ask: message,
-        reply: items.length ? "Here's what I found in stores." : "No matches. Try fewer words or a different color.",
+        reply: note ?? (items.length ? "Here's what I found in stores." : "No matches. Try fewer words or a different color."),
         rails: items.length ? [{ label: "Store results", items }] : [],
       };
       return new Response(JSON.stringify(turn) + "\n", {

@@ -5,7 +5,7 @@ const form = byId("search"), query = byId("query"), results = byId("results");
 const statusLine = byId("status"), hint = byId("hint"), products = byId("products");
 const filters = byId("filters"), size = byId("size"), price = byId("price"), sort = byId("sort");
 const retry = byId("retry"), money = new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" });
-let items = [], current = "", defaultSize = "", pending;
+let items = [], current = "", defaultSize = "", reason = "", broader = "", pending;
 
 function secure(value) {
   try {
@@ -226,9 +226,15 @@ function render() {
   const visible = offersFor(size.value, ceiling);
   if (sort.value) visible.sort((a, b) => (sort.value === "low" ? 1 : -1) * (a.item.priceCents - b.item.priceCents));
   statusLine.textContent = visible.length ? visible.length + (visible.length === 1 ? " result" : " results") : "No matches";
-  hint.textContent = visible.length ? "Prices per item. Check stock in store." :
-    items.length ? "Try another size or reset the filters." : "Try a broader search, like “boots” or “linen shirt”.";
-  if (!items.length) {
+  hint.textContent = visible.length ? (reason || "Prices per item. Check stock in store.") :
+    items.length ? "Try another size or reset the filters." : (reason || "Try a broader search, like “boots” or “linen shirt”.");
+  if (!items.length && broader) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = "Search without the size";
+    button.onclick = () => search(broader);
+    hint.append(" ", button);
+  } else if (!items.length && !reason) {
     // Only offer a broader search for plain descriptions. Keep budgets, sizes,
     // exclusions, brands and multi-piece requests intact.
     const category = current.match(/^(?:(?:black|brown|tan|white|red|blue|navy|grey|gray|green|pink|beige|leather|suede|cotton|linen|denim|silk|wool|ankle|knee-high) +){1,3}(boots?|sneakers?|sandals?|jackets?|coats?|dresses|dress|shirts?|t-shirts?|jeans|skirts?|sweaters?|hoodies?)$/i);
@@ -378,6 +384,7 @@ async function search(words) {
   pending = request;
   current = words;
   items = [];
+  reason = broader = "";
   defaultSize = "";
   filters.hidden = retry.hidden = true;
   products.replaceChildren();
@@ -398,6 +405,9 @@ async function search(words) {
     items = data.items.filter(item => secure(item.url) && item.name &&
       Number.isFinite(item.priceCents) && item.priceCents >= 0 && item.currency === "USD");
     defaultSize = data.requestedSize ?? "";
+    // The server says why a page is short or empty. Show its words, never a generic tip, in their place.
+    reason = typeof data.note === "string" ? data.note.slice(0, 300) : "";
+    broader = typeof data.broader === "string" && data.broader.length >= 2 && data.broader.length <= 140 ? data.broader : "";
     showList();
   } catch (error) {
     if (request !== pending) return;
