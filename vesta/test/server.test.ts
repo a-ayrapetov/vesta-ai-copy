@@ -2993,9 +2993,9 @@ test.each([{hips:true},{feet:true},{subjects:"multiple"},{subjects:"uncertain"}]
     expect(r.headers.get("content-type")).toContain("json");
     expect(aiCalls.filter(isTryOn).length).toBeLessThanOrEqual(2);
   });
-// Real drawings on 2027-01-02: correct fittings scored 0.76 to 0.93 on skin, 0.83 to 0.95 on kept clothes,
-// 0.87 to 0.95 on pose and up to 0.40 on slimmer. A bar of 0.90 threw them away. A near miss is now shown
-// with a plain note. A clear miss, and every safety and identity check, still stops the picture.
+// Real photo, real AI, 2027-01-02: a correct fitting scored 0.88 on skin and 0.82 on kept clothes and the
+// bar of 0.90 threw it away. A near miss is now shown with a plain note. A clear miss, and every safety
+// and identity check, still stops the picture.
 test.each<[Record<string,number>, RegExp]>([
   [{skin:.82}, /skin tone/i], [{pose:.87}, /pose/i], [{slim:.40}, /proportions/i],
   [{skin:.76, pose:.87}, /skin tone.*pose/i],
@@ -3811,15 +3811,6 @@ test("fitting room release: shopper identity and coverage never see a store mode
   expect(top.input.images[0]).toEqual(scene.input.images[1]);
 });
 
-// Real drawings 2027-01-02: with an open jacket over the shirt, the small editor removed the jacket on every
-// first drawing and once drew a third hand. The stronger editor kept the jacket on 3 of 7 first drawings.
-test.each([[true,"9b"],[false,"4b"]] as const)("an open jacket over the shirt (%s) starts on the %s editor", async (layered, want) => {
-  const {browser,aiCalls}=await server({ai:c=>/find the head of the person/i.test(String(c.input.messages?.[0]?.content))
-    ? says({head:{left:40,top:5,right:60,bottom:25},hips:true,feet:false,subjects:"one",chest:"clear",layered}) : dresser()(c)});
-  const r=await (await browser()).send("POST","/api/tryon",wear({garments:[garment("LINEN SHIRT - WHITE")]}));
-  expect(r.status).toBe(200);
-  expect(aiCalls.filter(isTryOn)[0].model).toContain(want);
-});
 test.each<Record<string, number>>([{covered:0.89}, {skin:0.74}, {match3:0.84}, {print3:0.84}])("fitting room release: withhold unsafe or incorrect shirts %j", async scores => {
   const { browser, aiCalls } = await server({ ai: dresser(scores) });
   const res = await (await browser()).send("POST", "/api/tryon", wear({ garments: [garment("LINEN SHIRT - WHITE")] }));

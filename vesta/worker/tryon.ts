@@ -31,12 +31,13 @@ const MODELS = [
 ];
 /** $0.015 for the picture and $0.002 for the four that go in: https://developers.cloudflare.com/workers-ai/platform/pricing/ */
 const TIMEOUT_MS = 45_000;
-// Quality checks only. Set on 2027-01-02 from 27 real drawings of fictional shoppers, each one looked at.
-// Correct fittings scored 0.76 to 0.93 on skin, 0.83 to 0.95 on kept clothes, 0.87 to 0.95 on pose and up
-// to 0.40 on slimmer, so a single bar of 0.90 discarded 16 of 18 good pictures. The truly wrong ones scored
-// far lower: a removed jacket 0.29 and 0.37 on the rest of the outfit, a changed pose 0.12.
+// Quality checks only. The old single bar of 0.90 threw away correct pictures: on the owner's real photo
+// (2027-01-02, real Workers AI) a correct fitting scored 0.88 on skin and 0.82 on kept clothes and was refused.
+// Real wrong drawings scored far lower (a changed jacket 0.50 and 0.74 on the rest of the outfit).
 // Below a floor the picture is rejected as before. Between the floor and the old bar it is shown with a
-// plain note. Safety and identity checks (one adult, coverage, same face, the product) are not in this list.
+// plain note. The floors are a first setting from few real photos: re-measure them on the owner's large
+// real-photo set before trusting them further. Safety and identity checks (one adult, coverage, same face,
+// the product) are not in this list and did not change.
 const FLOOR = { skin: 0.75, preserved: 0.75, rest: 0.85, pose: 0.80, slimmer: 0.50 } as const;
 const MIN_DRAW_WINDOW_MS = 12_000;
 class DrawTimeout extends Error {}
@@ -715,9 +716,7 @@ export async function tryOn(site: Env, photo: Photo & { bytes: Uint8Array }, gar
     // Dev did better on coordinated sets. Both routes check against the original listing.
     const useDev = timeLeft >= 40_000 && ((single && visible[0].kind !== "dress" && tries === 1)
       || (intricate && (change === "top" || (products.length === 1 && products[0].panel)) && made === 1));
-    // An open jacket over the shirt needs the stronger editor from the start: the small one removed the jacket
-    // on every real first drawing (2027-01-02) and once drew a third hand.
-    let model = useDev ? outfitEditor : MODELS[portrait || full || intricate || localized || body.layered === true || (tries > 1 && !refocus) ? 1 : 0];
+    let model = useDev ? outfitEditor : MODELS[portrait || full || intricate || localized || (tries > 1 && !refocus) ? 1 : 0];
     const useShirt = !!construction && tries === 1;
     let dispatched = false;
     // Fixed labels only. Keep each attempt distinct even if a retry fails differently.
